@@ -2,6 +2,7 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge, Button, Card, Message, Page } from '@/components/ui';
+import { OperatorSelect } from '@/components/OperatorSelect';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
@@ -216,7 +217,9 @@ export default function HistoryScreen() {
       </View>
 
       {tab !== 'recharges' ? null : isSuper ? (
-        <OperatorFilter selected={operatorId} onSelect={setOperatorId} />
+        <View style={{ marginTop: 4, marginBottom: 6 }}>
+          <OperatorSelect label="Made by" value={operatorId} onChange={setOperatorId} noneLabel="All operators" />
+        </View>
       ) : (
         <Text style={styles.note}>Showing only recharges you made.</Text>
       )}
@@ -258,69 +261,6 @@ export default function HistoryScreen() {
         </>
       )}
     </Page>
-  );
-}
-
-// ---- Super users only: pick which operator's recharges to show ----
-type StaffMember = { id: string; full_name: string; role: string; is_active: boolean };
-
-function OperatorFilter({ selected, onSelect }: { selected: string | null; onSelect: (id: string | null) => void }) {
-  const [staffList, setStaffList] = useState<StaffMember[]>([]);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    // Includes people who no longer work here: their old recharges still count.
-    supabase
-      .from('staff')
-      .select('id, full_name, role, is_active')
-      .order('is_active', { ascending: false })
-      .order('full_name')
-      .then(({ data }) => setStaffList((data ?? []) as StaffMember[]));
-  }, []);
-
-  const options: { id: string | null; label: string; inactive?: boolean }[] = [
-    { id: null, label: 'All operators' },
-    ...staffList.map((s) => ({ id: s.id, label: s.full_name, inactive: !s.is_active })),
-  ];
-
-  const current = options.find((o) => o.id === selected) ?? options[0];
-
-  function choose(id: string | null) {
-    onSelect(id);
-    setOpen(false);
-  }
-
-  return (
-    <View style={{ marginTop: 4, marginBottom: 6 }}>
-      {/* The closed box: shows who is selected, tap to open the list */}
-      <Pressable onPress={() => setOpen(!open)} style={styles.select}>
-        <Text style={styles.selectLabel}>Made by</Text>
-        <Text style={styles.selectValue} numberOfLines={1}>
-          {current.label}
-          {current.inactive ? ' (inactive)' : ''}
-        </Text>
-        <Text style={styles.selectArrow}>{open ? '▲' : '▼'}</Text>
-      </Pressable>
-
-      {open ? (
-        <View style={styles.dropdown}>
-          {options.map((o, i) => (
-            <Pressable
-              key={o.id ?? 'all'}
-              onPress={() => choose(o.id)}
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                styles.option,
-                i > 0 && styles.optionBorder,
-                (pressed || hovered || o.id === selected) && styles.optionActive,
-              ]}>
-              <Text style={[styles.optionCode, { flex: 1 }]}>{o.label}</Text>
-              {o.inactive ? <Badge text="Inactive" /> : null}
-              {o.id === selected ? <Text style={styles.tick}>✓</Text> : null}
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-    </View>
   );
 }
 
@@ -559,21 +499,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     alignItems: 'center',
   },
-  select: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: '#fff',
-  },
-  selectLabel: { fontSize: 14, color: colors.muted },
-  selectValue: { flex: 1, fontSize: 16, fontWeight: '700', color: colors.text },
-  selectArrow: { fontSize: 12, color: colors.muted },
-  tick: { fontSize: 16, fontWeight: '800', color: colors.primary },
   rangeOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   rangeText: { fontSize: 14, fontWeight: '600', color: colors.text },
   rangeTextOn: { color: colors.primaryText },

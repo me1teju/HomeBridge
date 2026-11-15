@@ -213,11 +213,12 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] **Done when:** you can create a student and a recharge through the server and see them in the database (`scripts/phase2-test.mjs`: 10/10 passed, 2026-11-15)
 
 ### Phase 3: Admin app (3 weeks)
-- [ ] Login, student IDs, contacts, blocking
-- [ ] Recharge with 50 / 100 / 200 buttons, and the recharge log
+- [x] Login, student IDs, contacts, blocking
+- [x] Recharge with 50 / 100 / 200 buttons, and the recharge log (with 15-minute undo)
 - [x] Recharge and call history (filters: student by ID/name, dates, operator for super users)
-- [ ] Device list
-- [ ] **Done when:** an operator can recharge and every entry shows up in the history
+- [x] Device list: kiosks assigned to operators; super users add, assign, set PINs, switch off/on (also in bulk)
+- [x] Staff screen (super users): make operators active or inactive
+- [x] **Done when:** an operator can recharge and every entry shows up in the history (tested 2026-11-15)
 
 ### Phase 4: Kiosk app basics (2–3 weeks)
 - [ ] ID login, contacts, balance, logout, 2-minute auto-logout
@@ -270,6 +271,8 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - **Adding students in the Supabase dashboard is allowed** (single rows or CSV import with `student_code` and `full_name`). A database trigger tidies and checks the ID, and forces the starting balance to 0, so tokens only ever come from a logged recharge.
 - **Undo a recharge (2026-11-15):** operators can undo their **own** recharges, super users can undo **anyone's**, only **within 15 minutes**, and only if the student hasn't spent those tokens. The original recharge row is never changed; a row in `recharge_reversals` records the undo.
 - **Who sees recharges:** operators see only their **own**; super users see **everyone's**.
+- **Kiosks belong to operators (2026-11-15):** each kiosk is assigned to at most one operator (`kiosks.operator_id`); an operator can have many. Operators **see only their own kiosks**, read-only. Only **super users** can add, rename, assign, set/reset PINs, and switch kiosks off/on (one at a time, or all of one operator's at once). Kiosks are never deleted, only switched off. A kiosk counts as **active** if it checked in within the last 5 minutes.
+- **Staff active/inactive (2026-11-15):** super users switch staff on/off in the Staff screen (`set_staff_active`). Inactive staff are locked out at once (all rules check `is_staff()` = active). When deactivating an operator, their kiosks can be moved to another active operator. You can't deactivate yourself or the last active super user. Adding new staff is still done in the Supabase dashboard (adding from the app needs an Edge Function, later).
 
 ## 8. Open questions
 

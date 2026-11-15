@@ -12,6 +12,7 @@ const MENU: { title: string; note: string; superUserOnly?: boolean; href?: Href 
   { title: 'Recharge', note: '50 / 100 / 200 tokens', href: '/recharge' as Href },
   { title: 'History', note: 'Recharges and calls', href: '/history' as Href },
   { title: 'Kiosks', note: 'Active and inactive devices', href: '/kiosks' as Href },
+  { title: 'Staff', note: 'Make operators active or inactive', superUserOnly: true, href: '/staff' as Href },
 ];
 
 export default function HomeScreen() {

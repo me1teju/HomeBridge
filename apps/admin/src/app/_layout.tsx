@@ -11,7 +11,7 @@ function Screens() {
   if (!ready) return <Loading />;
 
   const loggedIn = staff !== null;
-  const isSuper = staff?.role === 'super_user'; // used later for super-user-only screens
+  const isSuper = staff?.role === 'super_user';
 
   return (
     <Stack
@@ -36,10 +36,15 @@ function Screens() {
         <Stack.Screen name="students/[id]" options={{ headerShown: true, title: 'Student' }} />
         <Stack.Screen name="recharge" options={{ headerShown: true, title: 'Recharge' }} />
         <Stack.Screen name="history" options={{ headerShown: true, title: 'History' }} />
-        <Stack.Screen name="kiosks" options={{ headerShown: true, title: 'Kiosks' }} />
+        <Stack.Screen name="kiosks/index" options={{ headerShown: true, title: 'Kiosks' }} />
 
-        {/* Later: super-user-only screens (trends and analysis) go inside
-            <Stack.Protected guard={isSuper}> ... </Stack.Protected> */}
+        {/* Super users only. (The server refuses these actions for operators anyway.)
+            Later: trends and analysis screens go here too. */}
+        <Stack.Protected guard={isSuper}>
+          <Stack.Screen name="kiosks/new" options={{ headerShown: true, title: 'Add kiosk' }} />
+          <Stack.Screen name="kiosks/[id]" options={{ headerShown: true, title: 'Kiosk' }} />
+          <Stack.Screen name="staff" options={{ headerShown: true, title: 'Staff' }} />
+        </Stack.Protected>
       </Stack.Protected>
     </Stack>
   );
