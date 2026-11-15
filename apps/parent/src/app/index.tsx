@@ -1,11 +1,18 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Message } from '@/components/ui';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
+import {
+  CALLS_SUPPORTED,
+  isCallingAccountOn,
+  isOverlayDone,
+  openCallingAccounts,
+  openOverlaySettings,
+} from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
@@ -28,6 +35,19 @@ export default function HomeScreen() {
       refresh();
     }, [refresh]),
   );
+
+  // Backup to the ringing: while the app is open, show calls that are ringing for me.
+  const [ringing, setRinging] = useState<Ringing[]>([]);
+  useEffect(() => {
+    if (!home) return;
+    const check = async () => {
+      const { data } = await supabase.rpc('parent_ringing_calls');
+      setRinging((data ?? []) as Ringing[]);
+    };
+    check();
+    const t = setInterval(check, 4000);
+    return () => clearInterval(t);
+  }, [home]);
 
   if (!home) return null;
   const students = home.students;
@@ -62,6 +82,12 @@ export default function HomeScreen() {
             ) : null}
           </Pressable>
         </View>
+
+        {CALLS_SUPPORTED ? <CallSetupCard /> : null}
+
+        {ringing.map((r) => (
+          <IncomingCard key={r.call_id} call={r} onDone={() => setRinging((l) => l.filter((x) => x.call_id !== r.call_id))} />
+        ))}
 
         {students.length === 0 ? (
           <View style={styles.card}>
@@ -103,6 +129,96 @@ export default function HomeScreen() {
         </Pressable>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+// One-time setup so calls ring and open the app (Android settings).
+function CallSetupCard() {
+  const [account, setAccount] = useState(true);
+  const [overlay, setOverlay] = useState(true);
+
+  const check = useCallback(async () => {
+    setAccount(await isCallingAccountOn());
+    setOverlay(await isOverlayDone());
+  }, []);
+  // Check when the screen is shown (e.g. coming back from Settings).
+  useFocusEffect(
+    useCallback(() => {
+      check();
+    }, [check]),
+  );
+
+  if (account && overlay) return null;
+  return (
+    <View style={styles.setup}>
+      <Text style={styles.setupTitle}>Set up calls (one time)</Text>
+      <Text style={styles.sub}>So your phone rings and opens HomeBridge when your child calls.</Text>
+      {!account ? (
+        <SetupStep
+          n={1}
+          text={'Allow HomeBridge calls: switch on "HomeBridge" in Calling accounts.'}
+          button="Open Calling accounts"
+          onPress={async () => {
+            await openCallingAccounts();
+            check();
+          }}
+        />
+      ) : null}
+      {!overlay ? (
+        <SetupStep
+          n={account ? 1 : 2}
+          text={'Let calls open the app: switch on "Allow display over other apps" for HomeBridge.'}
+          button="Open setting"
+          onPress={async () => {
+            await openOverlaySettings();
+            check();
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function SetupStep({ n, text, button, onPress }: { n: number; text: string; button: string; onPress: () => void }) {
+  return (
+    <View style={styles.step}>
+      <Text style={styles.stepText}>
+        {n}. {text}
+      </Text>
+      <Pressable style={styles.stepButton} onPress={onPress}>
+        <Text style={styles.stepButtonText}>{button}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+type Ringing = { call_id: string; call_type: 'audio' | 'video'; student_name: string };
+
+function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
+  return (
+    <View style={styles.incoming}>
+      <MaterialIcons name={call.call_type === 'video' ? 'videocam' : 'call'} size={30} color="#fff" />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.incomingTitle}>{call.student_name} is calling</Text>
+        <Text style={styles.incomingSub}>{call.call_type === 'video' ? 'Video call' : 'Audio call'}</Text>
+      </View>
+      <Pressable
+        style={[styles.incomingButton, { backgroundColor: colors.danger }]}
+        onPress={async () => {
+          onDone();
+          await supabase.rpc('parent_decline_call', { p_call_id: call.call_id });
+        }}>
+        <MaterialIcons name="call-end" size={24} color="#fff" />
+      </Pressable>
+      <Pressable
+        style={[styles.incomingButton, { backgroundColor: '#fff' }]}
+        onPress={() => {
+          onDone();
+          router.push({ pathname: '/call', params: { id: call.call_id } });
+        }}>
+        <MaterialIcons name="call" size={24} color={colors.success} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -208,6 +324,38 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   callMeText: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  setup: {
+    backgroundColor: '#fff8e6',
+    borderColor: '#f3d48a',
+    borderWidth: 1,
+    borderRadius: radius,
+    padding: 16,
+    marginBottom: 16,
+  },
+  setupTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
+  step: { marginTop: 12 },
+  stepText: { fontSize: 15, color: colors.text },
+  stepButton: {
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    backgroundColor: colors.primary,
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  stepButtonText: { color: '#fff', fontWeight: '800' },
+  incoming: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.success,
+    borderRadius: radius,
+    padding: 16,
+    marginBottom: 16,
+  },
+  incomingTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  incomingSub: { color: '#e6f6ec', fontSize: 14, marginTop: 2 },
+  incomingButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   logout: { marginTop: 32, alignSelf: 'center', padding: 10 },
   logoutText: { color: colors.danger, fontWeight: '700', fontSize: 15 },
 });

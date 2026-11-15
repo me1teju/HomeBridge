@@ -29,3 +29,7 @@ supabase/.branches/
 .DS_Store
 Thumbs.db
 *.log
+
+# Firebase / Google private keys must never be committed
+*firebase-adminsdk*.json
+*service-account*.json

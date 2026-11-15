@@ -1,0 +1,132 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import CallMedia from '@/components/CallMedia';
+import { endCallScreen, markCallActive } from '@/lib/incoming';
+import { supabase } from '@/lib/supabase';
+import { colors } from '@/lib/theme';
+
+// The parent's side of a call. Parents are never charged; the student's
+// tokens are counted by the server from the moment this phone joins.
+
+type Answer = {
+  call_id: string;
+  room: string;
+  slot: number;
+  call_type: 'audio' | 'video';
+  student_name: string;
+  livekit_url: string;
+  token: string;
+};
+
+function clock(secs: number) {
+  const s = Math.max(0, Math.floor(secs));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function goHome() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/');
+}
+
+export default function CallScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [call, setCall] = useState<Answer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ended, setEnded] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const joinedAt = useRef(Date.now());
+  const ending = useRef(false);
+
+  // Answer: the server checks we were invited and the call is still on.
+  useEffect(() => {
+    if (!id) return goHome();
+    (async () => {
+      const { data, error } = await supabase.functions.invoke('answer-call', { body: { call_id: id } });
+      if (error) {
+        let msg = 'Could not join the call.';
+        try {
+          const body = await (error as { context?: Response }).context?.json();
+          if (body?.error) msg = body.error;
+        } catch {}
+        endCallScreen(id);
+        return setError(msg);
+      }
+      joinedAt.current = Date.now();
+      markCallActive(id);
+      setCall(data as Answer);
+    })();
+  }, [id]);
+
+  useEffect(() => {
+    if (!call || ended) return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [call, ended]);
+
+  const hangUp = useCallback(() => {
+    if (ending.current || !id) return;
+    ending.current = true;
+    endCallScreen(id); // also stops the system call screen
+    setEnded(true);
+  }, [id]);
+
+  useEffect(() => {
+    if (!ended) return;
+    const t = setTimeout(goHome, 4000);
+    return () => clearTimeout(t);
+  }, [ended]);
+
+  if (error || ended) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        <Text style={styles.title}>{error ? "Couldn't join" : 'Call ended'}</Text>
+        <Text style={styles.sub}>{error ?? `${clock((now - joinedAt.current) / 1000)}`}</Text>
+        <Pressable style={styles.back} onPress={goHome}>
+          <Text style={styles.backText}>Back</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+
+  if (!call) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        <ActivityIndicator size="large" color="#fff" />
+        <Text style={styles.sub}>Connecting…</Text>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <View style={styles.screen}>
+      <CallMedia
+        serverUrl={call.livekit_url}
+        token={call.token}
+        video={call.call_type === 'video'}
+        contactName={call.student_name}
+        onDisconnected={hangUp}
+        onHangUp={hangUp}
+      />
+      <SafeAreaView style={styles.top} edges={['top']}>
+        <Text style={styles.name}>{call.student_name}</Text>
+        <Text style={styles.state}>
+          {call.call_type === 'video' ? 'Video' : 'Audio'} call · {clock((now - joinedAt.current) / 1000)}
+        </Text>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#1b2a41' },
+  center: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
+  title: { fontSize: 28, fontWeight: '800', color: '#fff' },
+  sub: { fontSize: 18, color: '#dfe7ff', textAlign: 'center' },
+  back: { marginTop: 20, backgroundColor: '#fff', paddingHorizontal: 40, paddingVertical: 14, borderRadius: 12 },
+  backText: { fontSize: 18, fontWeight: '800', color: colors.primary },
+  top: { position: 'absolute', top: 0, left: 0, right: 0, padding: 20, backgroundColor: 'rgba(0,0,0,0.35)' },
+  name: { fontSize: 26, fontWeight: '800', color: '#fff' },
+  state: { fontSize: 18, color: '#dfe7ff', marginTop: 2 },
+});

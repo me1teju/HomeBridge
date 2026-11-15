@@ -1,11 +1,28 @@
-import { Stack } from 'expo-router';
+import '@/lib/livekit-setup'; // phones: switch on the calling engine first
+import { router, Stack } from 'expo-router';
+import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { registerForPush, setupCalls, takeAnsweredCall, whenAnswered } from '@/lib/incoming';
 import { colors } from '@/lib/theme';
 
 function Screens() {
   const { ready, home, needsProfile } = useAuth();
+  const loggedIn = home !== null;
+
+  // Logged in: get ready to ring, save this phone's push address, and open
+  // the call screen when a call is answered (also one answered while the app was closed).
+  useEffect(() => {
+    if (!loggedIn) return;
+    (async () => {
+      await setupCalls();
+      await registerForPush();
+      whenAnswered((callId) => router.push({ pathname: '/call', params: { id: callId } }));
+      const waiting = await takeAnsweredCall();
+      if (waiting) router.push({ pathname: '/call', params: { id: waiting } });
+    })();
+  }, [loggedIn]);
 
   if (!ready) {
     return (
@@ -15,7 +32,6 @@ function Screens() {
     );
   }
 
-  const loggedIn = home !== null;
   return (
     <Stack
       screenOptions={{
@@ -41,6 +57,7 @@ function Screens() {
       <Stack.Protected guard={loggedIn}>
         <Stack.Screen name="index" />
         <Stack.Screen name="notifications" options={{ headerShown: true, title: 'Notifications' }} />
+        <Stack.Screen name="call" options={{ gestureEnabled: false }} />
       </Stack.Protected>
     </Stack>
   );

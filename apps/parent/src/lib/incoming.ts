@@ -1,0 +1,20 @@
+// Browser / Expo Go version: no ringing (that needs the phone build).
+// The phone version is incoming.native.ts.
+export const CALLS_SUPPORTED = false;
+export async function setupCalls() {}
+export function whenAnswered(_handler: (callId: string) => void) {}
+export async function takeAnsweredCall(): Promise<string | null> {
+  return null;
+}
+export function markCallActive(_callId: string) {}
+export function endCallScreen(_callId: string) {}
+export async function handlePush(_msg: unknown) {}
+export async function registerForPush() {}
+export async function isCallingAccountOn() {
+  return true;
+}
+export async function openCallingAccounts() {}
+export async function isOverlayDone() {
+  return true;
+}
+export async function openOverlaySettings() {}

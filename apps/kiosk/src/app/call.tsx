@@ -58,6 +58,7 @@ const END_TEXT: Record<string, string> = {
   hung_up: 'Call ended',
   parent_left: 'Your family member hung up',
   no_answer: 'No answer',
+  declined: 'Your family member is busy right now',
   no_balance: 'Call ended: no tokens left',
   session_ended: 'Call ended: you were logged out',
   replaced: 'Call ended',
