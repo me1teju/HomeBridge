@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth';
 
 const MIN_PASSWORD = 8;
 
-// Two steps: (1) enter email → we send a 6-digit code,
+// Two steps: (1) enter email → we email a code (6–10 digits, set in Supabase),
 //            (2) enter the code + a new password → logged in.
 export default function ForgotPasswordScreen() {
   const { sendResetCode, resetPassword } = useAuth();
@@ -20,21 +20,40 @@ export default function ForgotPasswordScreen() {
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  function clearCodeForm() {
+    setCode('');
+    setPassword('');
+    setConfirm('');
+    setError(null);
+    setInfo(null);
+  }
+
+  // Used both for the first code and for "Send a new code".
   async function onSendCode() {
     if (email.trim() === '' || busy) return;
+    const isResend = step === 'code';
     setBusy(true);
-    setError(null);
+    clearCodeForm();
     const message = await sendResetCode(email);
     setBusy(false);
     if (message) return setError(message);
-    setInfo(`We sent a 6-digit code to ${email.trim()}. It may take a minute; check spam too.`);
+    setInfo(
+      isResend
+        ? `New code sent to ${email.trim()}. Older codes no longer work, so use the newest email.`
+        : `We sent a code to ${email.trim()}. It may take a minute; check spam too.`,
+    );
     setStep('code');
+  }
+
+  function onChangeEmail() {
+    clearCodeForm();
+    setStep('email');
   }
 
   async function onSave() {
     if (busy) return;
     setError(null);
-    if (!/^\d{6}$/.test(code.trim())) return setError('Enter the 6-digit code from the email.');
+    if (!/^\d{6,10}$/.test(code.trim())) return setError('Enter the code from the email.');
     if (password.length < MIN_PASSWORD)
       return setError(`New password must be at least ${MIN_PASSWORD} characters.`);
     if (password !== confirm) return setError('The two passwords do not match.');
@@ -71,9 +90,9 @@ export default function ForgotPasswordScreen() {
           <Title subtitle={email.trim()}>Set a new password</Title>
           <Message text={info} kind="success" />
           <Field
-            label="6-digit code"
+            label="Code from the email"
             value={code}
-            onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
+            onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 10))}
             placeholder="123456"
             keyboardType="number-pad"
             inputMode="numeric"
@@ -101,7 +120,8 @@ export default function ForgotPasswordScreen() {
           />
           <Message text={error} />
           <Button title="Save new password" onPress={onSave} busy={busy} />
-          <Button variant="link" title="Send a new code" onPress={() => setStep('email')} />
+          <Button variant="link" title="Send a new code" onPress={onSendCode} disabled={busy} />
+          <Button variant="link" title="Use a different email" onPress={onChangeEmail} disabled={busy} />
         </>
       )}
 

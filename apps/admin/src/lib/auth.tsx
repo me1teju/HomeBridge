@@ -116,7 +116,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         token: code.trim(),
         type: 'recovery',
       });
-      if (error || !data.user) return 'That code is wrong or has expired.';
+      if (error || !data.user) {
+        console.warn('Reset code rejected:', error?.code, error?.message); // visible in the dev terminal
+        return 'That code is wrong or has expired. Use the code from the newest email.';
+      }
 
       const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
       if (updateError) {
