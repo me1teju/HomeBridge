@@ -62,6 +62,13 @@ export default function StudentScreen() {
             <Badge text={`Blocked${student.blocked_reason ? ': ' + student.blocked_reason : ''}`} tone="danger" />
           </View>
         ) : null}
+        <Button
+          title="See recharge and call history"
+          variant="secondary"
+          onPress={() => router.push({ pathname: '/history', params: { studentId: student.id, code: student.student_code, name: student.full_name },
+            })
+          }
+        />
       </Card>
 
       <DetailsCard student={student} onSaved={load} />

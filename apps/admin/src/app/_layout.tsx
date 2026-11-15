@@ -35,6 +35,7 @@ function Screens() {
         <Stack.Screen name="students/new" options={{ headerShown: true, title: 'Add student' }} />
         <Stack.Screen name="students/[id]" options={{ headerShown: true, title: 'Student' }} />
         <Stack.Screen name="recharge" options={{ headerShown: true, title: 'Recharge' }} />
+        <Stack.Screen name="history" options={{ headerShown: true, title: 'History' }} />
 
         {/* Later: super-user-only screens (trends and analysis) go inside
             <Stack.Protected guard={isSuper}> ... </Stack.Protected> */}

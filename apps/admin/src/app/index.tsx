@@ -10,7 +10,7 @@ import { colors, radius } from '@/lib/theme';
 const MENU: { title: string; note: string; superUserOnly?: boolean; href?: Href }[] = [
   { title: 'Students', note: 'Add, edit, block, contacts', href: '/students' as Href },
   { title: 'Recharge', note: '50 / 100 / 200 tokens', href: '/recharge' as Href },
-  { title: 'History', note: 'Recharges and calls' },
+  { title: 'History', note: 'Recharges and calls', href: '/history' as Href },
   { title: 'Kiosks', note: 'Active and inactive devices' },
 ];
 
