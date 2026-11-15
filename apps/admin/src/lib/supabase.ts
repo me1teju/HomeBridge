@@ -1,4 +1,6 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
+import { AppState, Platform } from 'react-native';
 
 // Public values only (from apps/admin/.env). The secret key never goes in an app.
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -10,10 +12,18 @@ if (!url || !key) {
 
 export const supabase = createClient(url, key, {
   auth: {
-    // Spec: "Login, asked every time the app opens". So we don't save the
-    // login on the device; closing the app logs you out.
-    persistSession: false,
+    // Remember the login on this device until "Log out" is pressed.
+    storage: AsyncStorage,
+    persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: false,
   },
 });
+
+// On phones, only keep the login fresh while the app is open on screen.
+if (Platform.OS !== 'web') {
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') supabase.auth.startAutoRefresh();
+    else supabase.auth.stopAutoRefresh();
+  });
+}

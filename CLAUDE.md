@@ -77,7 +77,7 @@ HomeBridge/
 - Two roles: admins see and manage everything; operators can only recharge.
 
 **Screens**
-1. Login, asked every time the app opens.
+1. Login (stays logged in on that device until "Log out"), with "Forgot password" by emailed 6-digit code. A wrong password and an unknown email show different messages.
 2. Student IDs: create, edit, delete, block, and each student's 3 contacts.
 3. Token recharge: type a student ID to see the balance, then tap 50, 100 or 200.
 4. Recharge and call history.
