@@ -10,8 +10,28 @@ import { prettyTokens, type Student } from '@/lib/types';
 
 const AMOUNTS = [50, 100, 200] as const;
 
-type Done = { code: string; name: string; amount: number; newBalance: number };
-type LogRow = { id: number; student_code: string; amount: number; new_balance: number; created_at: string };
+const UNDO_MINUTES = 15; // must match the server rule in revert_recharge()
+
+type Done = { rechargeId: number; createdAt: string; code: string; name: string; amount: number; newBalance: number };
+type Reversal = { id: number; created_at: string };
+type LogRow = {
+  id: number;
+  student_code: string;
+  amount: number;
+  new_balance: number;
+  created_at: string;
+  // one-to-one link: an object (or null), but accept a list just in case
+  recharge_reversals: Reversal | Reversal[] | null;
+};
+
+function isReverted(r: LogRow) {
+  const rev = r.recharge_reversals;
+  return Array.isArray(rev) ? rev.length > 0 : rev !== null;
+}
+
+function canStillUndo(createdAt: string, now: number) {
+  return now - new Date(createdAt).getTime() < UNDO_MINUTES * 60 * 1000;
+}
 
 export default function RechargeScreen() {
   const { staff } = useAuth();
@@ -22,6 +42,14 @@ export default function RechargeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [today, setToday] = useState<LogRow[]>([]);
+  const [undoing, setUndoing] = useState<number | null>(null); // recharge id being undone
+  const [now, setNow] = useState(Date.now());
+
+  // Re-check every 20 s so "Undo" buttons disappear once 15 minutes pass.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(t);
+  }, []);
 
   // Find the student as the ID is typed (after a short pause).
   useEffect(() => {
@@ -59,7 +87,7 @@ export default function RechargeScreen() {
     midnight.setHours(0, 0, 0, 0);
     const { data } = await supabase
       .from('recharges')
-      .select('id, student_code, amount, new_balance, created_at')
+      .select('id, student_code, amount, new_balance, created_at, recharge_reversals(id, created_at)')
       .eq('staff_id', staff.id)
       .gte('created_at', midnight.toISOString())
       .order('created_at', { ascending: false });
@@ -94,6 +122,8 @@ export default function RechargeScreen() {
     if (error) return setError(error.message);
 
     setDone({
+      rechargeId: data.id,
+      createdAt: data.created_at,
       code: data.student_code,
       name: student.full_name,
       amount: data.amount,
@@ -107,7 +137,34 @@ export default function RechargeScreen() {
     setCode('');
   }
 
-  const todayTotal = today.reduce((sum, r) => sum + r.amount, 0);
+  // Undo a recharge (server checks: own recharge or super user, within 15 min, tokens unspent).
+  async function onUndo(rechargeId: number, studentCode: string, amount: number) {
+    const ok = await confirm(
+      `Undo recharge of ${amount}?`,
+      `${studentCode} will lose ${amount} tokens.\nGive ₹${amount} back to the student.`,
+      'Undo',
+    );
+    if (!ok) return;
+    setUndoing(rechargeId);
+    setError(null);
+    const { error } = await supabase.rpc('revert_recharge', { p_recharge_id: rechargeId });
+    setUndoing(null);
+    if (error) {
+      setError(error.message);
+      return false;
+    }
+    loadToday();
+    return true;
+  }
+
+  async function onUndoDone() {
+    if (!done) return;
+    const undone = await onUndo(done.rechargeId, done.code, done.amount);
+    if (undone) nextStudent();
+  }
+
+  const counted = today.filter((r) => !isReverted(r));
+  const todayTotal = counted.reduce((sum, r) => sum + r.amount, 0);
 
   return (
     <Page>
@@ -121,7 +178,16 @@ export default function RechargeScreen() {
           </Text>
           <Text style={styles.doneLabel}>New balance</Text>
           <Text style={styles.doneBalance}>{prettyTokens(done.newBalance)}</Text>
-          <Button title="Next student" onPress={nextStudent} />
+          <Message text={error} />
+          <Button title="Next student" onPress={nextStudent} disabled={undoing !== null} />
+          {canStillUndo(done.createdAt, now) ? (
+            <Button
+              title="Undo this recharge"
+              variant="danger"
+              onPress={onUndoDone}
+              busy={undoing === done.rechargeId}
+            />
+          ) : null}
         </Card>
       ) : (
         // ---- Find student, then pick amount ----
@@ -190,17 +256,38 @@ export default function RechargeScreen() {
         ) : (
           <>
             <Text style={styles.total}>
-              {today.length} recharge{today.length === 1 ? '' : 's'} · ₹{todayTotal} cash
+              {counted.length} recharge{counted.length === 1 ? '' : 's'} · ₹{todayTotal} cash
             </Text>
-            {today.map((r) => (
-              <View key={r.id} style={styles.logRow}>
-                <Text style={styles.logTime}>
-                  {new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </Text>
-                <Text style={styles.logCode}>{r.student_code}</Text>
-                <Text style={styles.logAmount}>+{r.amount}</Text>
-              </View>
-            ))}
+            {today.map((r) => {
+              const reverted = isReverted(r);
+              return (
+                <View key={r.id} style={styles.logRow}>
+                  <Text style={[styles.logTime, reverted && styles.struck]}>
+                    {new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+                  <Text style={[styles.logCode, reverted && styles.struck]}>{r.student_code}</Text>
+                  {reverted ? (
+                    <Badge text="Undone" />
+                  ) : (
+                    <>
+                      <Text style={styles.logAmount}>+{r.amount}</Text>
+                      {canStillUndo(r.created_at, now) ? (
+                        <Pressable
+                          disabled={undoing !== null}
+                          onPress={() => onUndo(r.id, r.student_code, r.amount)}
+                          style={styles.undo}>
+                          {undoing === r.id ? (
+                            <ActivityIndicator size="small" color={colors.danger} />
+                          ) : (
+                            <Text style={styles.undoText}>Undo</Text>
+                          )}
+                        </Pressable>
+                      ) : null}
+                    </>
+                  )}
+                </View>
+              );
+            })}
           </>
         )}
       </Card>
@@ -261,4 +348,17 @@ const styles = StyleSheet.create({
   logTime: { width: 70, color: colors.muted },
   logCode: { flex: 1, fontWeight: '600', color: colors.text },
   logAmount: { fontWeight: '700', color: colors.success },
+  struck: { textDecorationLine: 'line-through', color: colors.muted },
+  undo: {
+    marginLeft: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#f3c4c4',
+    backgroundColor: colors.dangerBg,
+    minWidth: 52,
+    alignItems: 'center',
+  },
+  undoText: { color: colors.danger, fontWeight: '700', fontSize: 13 },
 });

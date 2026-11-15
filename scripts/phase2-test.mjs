@@ -109,6 +109,20 @@ Number(check.data[0]?.balance) === 150 ? ok('balance is 150') : bad('balance is 
 log.data.length === 2 ? ok('recharge log has 2 entries: ' + log.data.map((r) => `+${r.amount}→${r.new_balance}`).join(', '))
   : bad('recharge log: ' + JSON.stringify(log.data));
 
+console.log('\n10. Undo the 50 recharge');
+const undo = await call('/rest/v1/rpc/revert_recharge', {
+  method: 'POST', token, body: { p_recharge_id: r2.data.id, p_reason: 'test' },
+});
+undo.ok && Number(undo.data.new_balance) === 100
+  ? ok('undone by ' + undo.data.staff_name + ', balance back to 100')
+  : bad('undo: ' + JSON.stringify(undo.data));
+
+console.log('\n11. Try to undo the same recharge again (must be refused)');
+const undo2 = await call('/rest/v1/rpc/revert_recharge', {
+  method: 'POST', token, body: { p_recharge_id: r2.data.id },
+});
+!undo2.ok ? ok('refused: ' + undo2.data.message) : bad('second undo was accepted!');
+
 console.log(`\nResult: ${passed} passed, ${failed} failed`);
 console.log(`Test student ${code} is left in the database so you can see it in Table Editor.\n`);
 process.exit(failed ? 1 : 0);
