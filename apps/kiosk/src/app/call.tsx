@@ -164,7 +164,7 @@ export default function CallScreen() {
     if (!over) return;
     setInCall(false);
     refresh();
-    const t = setTimeout(() => goHome(), 6000);
+    const t = setTimeout(() => goHome(), 3000); // back to contacts by itself
     return () => clearTimeout(t);
   }, [over, setInCall, refresh]);
 
@@ -201,9 +201,6 @@ export default function CallScreen() {
             : 'No tokens used.'}
         </Text>
         <Text style={styles.endBalance}>Balance: {tokens(status.balance)} tokens</Text>
-        <Pressable style={styles.backButton} onPress={() => goHome()}>
-          <Text style={styles.backButtonText}>Back</Text>
-        </Pressable>
       </SafeAreaView>
     );
   }

@@ -74,7 +74,7 @@ export default function CallScreen() {
 
   useEffect(() => {
     if (!ended) return;
-    const t = setTimeout(goHome, 4000);
+    const t = setTimeout(goHome, 3000); // back home by itself
     return () => clearTimeout(t);
   }, [ended]);
 
@@ -83,9 +83,11 @@ export default function CallScreen() {
       <SafeAreaView style={[styles.screen, styles.center]}>
         <Text style={styles.title}>{error ? "Couldn't join" : 'Call ended'}</Text>
         <Text style={styles.sub}>{error ?? `${clock((now - joinedAt.current) / 1000)}`}</Text>
-        <Pressable style={styles.back} onPress={goHome}>
-          <Text style={styles.backText}>Back</Text>
-        </Pressable>
+        {error ? (
+          <Pressable style={styles.back} onPress={goHome}>
+            <Text style={styles.backText}>Back</Text>
+          </Pressable>
+        ) : null}
       </SafeAreaView>
     );
   }

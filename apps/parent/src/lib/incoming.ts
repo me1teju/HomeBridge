@@ -18,3 +18,7 @@ export async function isOverlayDone() {
   return true;
 }
 export async function openOverlaySettings() {}
+export async function areNotificationsOn() {
+  return true;
+}
+export async function openNotificationSettings() {}

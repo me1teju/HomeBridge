@@ -1,6 +1,6 @@
 import '@/lib/livekit-setup'; // phones: switch on the calling engine first
 import { router, Stack } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { AuthProvider, useAuth } from '@/lib/auth';
@@ -11,18 +11,32 @@ function Screens() {
   const { ready, home, needsProfile } = useAuth();
   const loggedIn = home !== null;
 
-  // Logged in: get ready to ring, save this phone's push address, and open
-  // the call screen when a call is answered (also one answered while the app was closed).
+  // A call answered on the ring screen, waiting for the call screen to open.
+  const [answeredCall, setAnsweredCall] = useState<string | null>(null);
+
+  // Logged in: get ready to ring, save this phone's push address, and listen
+  // for "Answer" (also one tapped while the app was still closed).
   useEffect(() => {
     if (!loggedIn) return;
+    whenAnswered((callId) => setAnsweredCall(callId));
     (async () => {
       await setupCalls();
-      await registerForPush();
-      whenAnswered((callId) => router.push({ pathname: '/call', params: { id: callId } }));
       const waiting = await takeAnsweredCall();
-      if (waiting) router.push({ pathname: '/call', params: { id: waiting } });
+      if (waiting) setAnsweredCall(waiting);
+      await registerForPush();
     })();
   }, [loggedIn]);
+
+  // Open the call screen only once the screens below have been drawn
+  // (opening it any earlier is what caused "router unavailable before first render").
+  useEffect(() => {
+    if (!ready || !loggedIn || !answeredCall) return;
+    const t = setTimeout(() => {
+      router.push({ pathname: '/call', params: { id: answeredCall } });
+      setAnsweredCall(null);
+    }, 50);
+    return () => clearTimeout(t);
+  }, [ready, loggedIn, answeredCall]);
 
   if (!ready) {
     return (

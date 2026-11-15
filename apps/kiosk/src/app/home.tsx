@@ -8,6 +8,12 @@ import { colors, radius } from '@/lib/theme';
 const LOW_BALANCE = 20; // same warning level as during calls
 
 // Balances can be x.5 (audio costs 1.5 tokens a minute).
+// "+919876543210" → "98765 43210"
+function prettyPhone(phone: string) {
+  const d = phone.replace(/^\+91/, '');
+  return d.length === 10 ? `${d.slice(0, 5)} ${d.slice(5)}` : phone;
+}
+
 function prettyTokens(n: number | string) {
   const v = Number(n);
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
@@ -89,6 +95,7 @@ function ContactCard({ slot, contact, balance }: { slot: 1 | 2 | 3; contact?: Co
       <View style={{ flex: 1 }}>
         <Text style={styles.contactSlot}>Contact {slot}</Text>
         <Text style={styles.contactName}>{contact.name}</Text>
+        {contact.phone ? <Text style={styles.contactPhone}>{prettyPhone(contact.phone)}</Text> : null}
       </View>
       {/* Call buttons: greyed out if the balance can't pay the first minute */}
       <View style={styles.callButtons}>
@@ -189,6 +196,7 @@ const styles = StyleSheet.create({
   avatarText: { fontSize: 22, fontWeight: '800', color: colors.primary },
   contactSlot: { fontSize: 13, color: colors.muted, fontWeight: '600' },
   contactName: { fontSize: 20, fontWeight: '800', color: colors.text, marginTop: 2 },
+  contactPhone: { fontSize: 15, color: colors.muted, marginTop: 2, letterSpacing: 0.5 },
   emptyText: { fontSize: 15, color: colors.muted },
   callButtons: { gap: 8 },
   callButton: {

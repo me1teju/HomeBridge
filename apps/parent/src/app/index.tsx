@@ -8,9 +8,11 @@ import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import {
   CALLS_SUPPORTED,
+  areNotificationsOn,
   isCallingAccountOn,
   isOverlayDone,
   openCallingAccounts,
+  openNotificationSettings,
   openOverlaySettings,
 } from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
@@ -136,10 +138,12 @@ export default function HomeScreen() {
 function CallSetupCard() {
   const [account, setAccount] = useState(true);
   const [overlay, setOverlay] = useState(true);
+  const [notices, setNotices] = useState(true);
 
   const check = useCallback(async () => {
     setAccount(await isCallingAccountOn());
     setOverlay(await isOverlayDone());
+    setNotices(await areNotificationsOn());
   }, []);
   // Check when the screen is shown (e.g. coming back from Settings).
   useFocusEffect(
@@ -148,14 +152,16 @@ function CallSetupCard() {
     }, [check]),
   );
 
-  if (account && overlay) return null;
+  if (account && overlay && notices) return null;
+  const steps = [!account, !overlay, !notices];
+  const num = (i: number) => steps.slice(0, i + 1).filter(Boolean).length;
   return (
     <View style={styles.setup}>
       <Text style={styles.setupTitle}>Set up calls (one time)</Text>
       <Text style={styles.sub}>So your phone rings and opens HomeBridge when your child calls.</Text>
       {!account ? (
         <SetupStep
-          n={1}
+          n={num(0)}
           text={'Allow HomeBridge calls: switch on "HomeBridge" in Calling accounts.'}
           button="Open Calling accounts"
           onPress={async () => {
@@ -166,11 +172,22 @@ function CallSetupCard() {
       ) : null}
       {!overlay ? (
         <SetupStep
-          n={account ? 1 : 2}
+          n={num(1)}
           text={'Let calls open the app: switch on "Allow display over other apps" for HomeBridge.'}
           button="Open setting"
           onPress={async () => {
             await openOverlaySettings();
+            check();
+          }}
+        />
+      ) : null}
+      {!notices ? (
+        <SetupStep
+          n={num(2)}
+          text="Allow notifications: so you see missed calls and low-balance alerts."
+          button="Allow notifications"
+          onPress={async () => {
+            await openNotificationSettings();
             check();
           }}
         />

@@ -11,7 +11,7 @@ export const IDLE_WARNING_SECONDS = 15; // show "Still there?" this long before
 const REFRESH_SECONDS = 15; // re-check balance, notifications, blocking, other-kiosk login
 const SAVED_KEY = 'homebridge.student_session';
 
-export type Contact = { slot: 1 | 2 | 3; name: string };
+export type Contact = { slot: 1 | 2 | 3; name: string; phone?: string };
 export type Notice = {
   id: number;
   kind: 'call_me';

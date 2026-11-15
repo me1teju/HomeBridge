@@ -53,7 +53,14 @@ async function sendFcm(sa: ServiceAccount, message: Record<string, unknown>) {
     headers: { Authorization: `Bearer ${await googleAccessToken(sa)}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ message }),
   });
-  if (!res.ok) console.warn('FCM send failed', res.status, await res.text());
+  if (!res.ok) {
+    const body = await res.text();
+    console.warn('FCM send failed', res.status, body);
+    // The phone uninstalled the app or the address expired: forget it.
+    if (res.status === 404 || /UNREGISTERED/.test(body)) {
+      await adminClient().from('parents').update({ push_token: null }).eq('push_token', String(message.token));
+    }
+  }
   return res.ok;
 }
 
@@ -71,7 +78,7 @@ Deno.serve(async (req) => {
     if (kind === 'incoming_call') {
       const { data } = await db.rpc('claim_incoming_call_push', { p_participant_id: id });
       if (!data) return json({ ok: true, sent: 0 });
-      await sendFcm(sa, {
+      const ok = await sendFcm(sa, {
         token: data.token,
         data: {
           type: 'incoming_call',
@@ -81,7 +88,7 @@ Deno.serve(async (req) => {
         },
         android: { priority: 'HIGH', ttl: '45s' },
       });
-      return json({ ok: true, sent: 1 });
+      return json({ ok, sent: ok ? 1 : 0 });
     }
 
     if (kind === 'call_update') {
@@ -105,7 +112,7 @@ Deno.serve(async (req) => {
       const { data } = await db.rpc('claim_notice_push', { p_notification_id: id });
       if (!data) return json({ ok: true, sent: 0 });
       const missed = data.kind === 'missed_call';
-      await sendFcm(sa, {
+      const ok = await sendFcm(sa, {
         token: data.token,
         notification: {
           title: missed ? `Missed call from ${data.student_name}` : `${data.student_name}'s balance is low`,
@@ -116,7 +123,7 @@ Deno.serve(async (req) => {
         data: { type: data.kind },
         android: { priority: 'HIGH' },
       });
-      return json({ ok: true, sent: 1 });
+      return json({ ok, sent: ok ? 1 : 0 });
     }
 
     return json({ error: 'unknown kind' }, 400);

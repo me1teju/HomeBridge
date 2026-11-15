@@ -10,7 +10,7 @@ import {
   VideoTrack,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Track } from 'livekit-client';
+import { LocalVideoTrack, Track } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -170,10 +170,20 @@ function Avatar({ letter, small }: { letter: string; small?: boolean }) {
   );
 }
 
-// The buttons at the bottom: mute, camera, end, speaker.
+// The buttons at the bottom: mute, camera, end, flip (parents' phones), speaker.
 function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void }) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const [speaker, setSpeaker] = useState(true);
+  const [front, setFront] = useState(true);
+
+  // Switch between the front and back camera.
+  async function flipCamera() {
+    const track = localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack;
+    if (!(track instanceof LocalVideoTrack)) return;
+    const next = !front;
+    await track.restartTrack({ facingMode: next ? 'user' : 'environment' });
+    setFront(next);
+  }
 
   async function toggleSpeaker() {
     const next = !speaker;
@@ -204,6 +214,9 @@ function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void })
           <MaterialIcons name="call-end" size={34} color="#fff" />
         </Pressable>
 
+        {video ? (
+          <Round icon="flip-camera-android" label="Flip" onPress={flipCamera} disabled={!isCameraEnabled} />
+        ) : null}
         <Round icon={speaker ? 'volume-up' : 'hearing'} label={speaker ? 'Speaker' : 'Earpiece'} onPress={toggleSpeaker} />
       </View>
     </SafeAreaView>

@@ -8,6 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getMessaging,
   getToken,
+  hasPermission,
   onMessage,
   onTokenRefresh,
   requestPermission,
@@ -21,6 +22,7 @@ type RemoteMessage = Parameters<Parameters<typeof onMessage>[1]>[0];
 
 const ANSWERED_KEY = 'homebridge.answered_call';
 let isSetUp = false;
+const answeredCalls = new Set<string>(); // calls answered on this phone (never 'declined')
 let onAnswered: ((callId: string) => void) | null = null;
 
 export const CALLS_SUPPORTED = true;
@@ -53,6 +55,7 @@ export async function setupCalls() {
 
   // Answer: remember it (the app may be starting up), bring the app to the front.
   RNCallKeep.addEventListener('answerCall', async ({ callUUID }) => {
+    answeredCalls.add(callUUID);
     await AsyncStorage.setItem(ANSWERED_KEY, callUUID);
     RNCallKeep.backToForeground();
     onAnswered?.(callUUID);
@@ -61,7 +64,7 @@ export async function setupCalls() {
   // Decline (or hang up from the system screen): tell the server, unless we answered it.
   RNCallKeep.addEventListener('endCall', async ({ callUUID }) => {
     const answered = await AsyncStorage.getItem(ANSWERED_KEY);
-    if (answered === callUUID) return; // ended from our own call screen
+    if (answered === callUUID || answeredCalls.has(callUUID)) return; // an answered call ending, not a decline
     await supabase.rpc('parent_decline_call', { p_call_id: callUUID });
   });
 }
@@ -79,6 +82,7 @@ export async function takeAnsweredCall(): Promise<string | null> {
 }
 
 export function markCallActive(callId: string) {
+  answeredCalls.add(callId);
   RNCallKeep.setCurrentCallActive(callId);
 }
 export function endCallScreen(callId: string) {
@@ -120,6 +124,24 @@ export async function openCallingAccounts() {
     await IntentLauncher.startActivityAsync('android.telecom.action.CHANGE_PHONE_ACCOUNTS');
   } catch {
     await IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.SETTINGS);
+  }
+}
+
+// Are notifications allowed for HomeBridge? (Needed for missed-call and low-balance alerts.)
+export async function areNotificationsOn() {
+  try {
+    const status = await hasPermission(getMessaging());
+    return status === 1 || status === 2; // AUTHORIZED or PROVISIONAL
+  } catch {
+    return true;
+  }
+}
+export async function openNotificationSettings() {
+  await requestPermission(getMessaging()); // shows Android's "Allow notifications?" if it still can
+  if (!(await areNotificationsOn())) {
+    await IntentLauncher.startActivityAsync('android.settings.APP_NOTIFICATION_SETTINGS', {
+      extra: { 'android.provider.extra.APP_PACKAGE': 'com.homebridge.parent' },
+    });
   }
 }
 
