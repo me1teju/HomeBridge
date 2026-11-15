@@ -11,7 +11,7 @@ function Screens() {
   if (!ready) return <Loading />;
 
   const loggedIn = staff !== null;
-  const isAdmin = staff?.role === 'admin';
+  const isSuper = staff?.role === 'super_user'; // used later for super-user-only screens
 
   return (
     <Stack
@@ -28,16 +28,15 @@ function Screens() {
         <Stack.Screen name="forgot-password" />
       </Stack.Protected>
 
-      {/* Logged in: admins and operators */}
+      {/* Logged in: operators and super users */}
       <Stack.Protected guard={loggedIn}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="students/index" options={{ headerShown: true, title: 'Students' }} />
+        <Stack.Screen name="students/new" options={{ headerShown: true, title: 'Add student' }} />
+        <Stack.Screen name="students/[id]" options={{ headerShown: true, title: 'Student' }} />
 
-        {/* Admins only (operators can't even open these) */}
-        <Stack.Protected guard={isAdmin}>
-          <Stack.Screen name="students/index" options={{ headerShown: true, title: 'Students' }} />
-          <Stack.Screen name="students/new" options={{ headerShown: true, title: 'Add student' }} />
-          <Stack.Screen name="students/[id]" options={{ headerShown: true, title: 'Student' }} />
-        </Stack.Protected>
+        {/* Later: super-user-only screens (trends and analysis) go inside
+            <Stack.Protected guard={isSuper}> ... </Stack.Protected> */}
       </Stack.Protected>
     </Stack>
   );

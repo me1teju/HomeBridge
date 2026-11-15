@@ -58,7 +58,7 @@ HomeBridge/
 - **Video:** LiveKit Cloud handles audio, video and conference calls.
 - **Tokens:** 1 token = ₹1. An operator recharges them at the kiosk for cash.
 - **Student login:** ID only, no PIN, because each ID can only call its own 3 linked parents.
-- **Roles:** a few **admins** who see and manage everything, and many **operators** who can only recharge.
+- **Roles:** many **operators** who run everything day to day (students, contacts, blocking, recharge, history, kiosks), and a few **super users** who can do all of that plus trends and analysis (built later).
 
 ---
 
@@ -68,13 +68,13 @@ HomeBridge/
 
 **Features**
 - Add, edit and delete student IDs. Unused tokens are lost when a student is deleted.
-- Add, edit and delete up to 3 contacts (parent app IDs) per student. Only admins can link parents to students.
+- Add, edit and delete up to 3 contacts (parent app IDs) per student. Only operators and super users can link parents to students.
 - Recharge tokens with **three buttons only: 50, 100, 200**. No keypad.
-- Save every recharge as its own entry: admin or operator name, student ID, amount, new balance and time.
+- Save every recharge as its own entry: operator or super user name, student ID, amount, new balance and time.
 - Block a student ID temporarily, for example after a lost ID card.
-- Call history for each student (admins only).
+- Call history for each student (operators and super users; never students or parents).
 - Device list that shows each kiosk as active or inactive, based on its regular "still online" signal.
-- Two roles: admins see and manage everything; operators can only recharge.
+- Two roles: **operators** see and manage everything above; **super users** also get trends and analysis (later).
 
 **Screens**
 1. Login (stays logged in on that device until "Log out"), with "Forgot password" by emailed 6-digit code. A wrong password and an unknown email show different messages.
@@ -113,7 +113,7 @@ HomeBridge/
 **Features**
 - **Login:** sign up or sign in when the app first opens. The user ID is the phone number. The OTP goes to the phone, with the Gmail address as a backup. The app stays logged in until logout.
 - **One device at a time:** logging in on a new phone logs out the old one.
-- Linked to up to 3 student IDs, by an admin only.
+- Linked to up to 3 student IDs, by an operator or super user only.
 - See each linked student's token balance.
 - **Incoming calls ring like a phone call**, for audio and video.
   - A call counts as missed after 45 seconds of ringing.
@@ -168,8 +168,8 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] **Done when:** a test app runs on your own phone (apps/hello, tested 2026-11-15)
 
 ### Phase 2: Server and database (3–4 weeks)
-- [x] Tables: admins/operators, students, parents, student–parent links, recharges, calls, notifications, kiosk devices
-- [x] Logins and roles: admin and operator (email + password, `staff` table). Kiosk login comes in Phase 4, parent OTP login in Phase 6
+- [x] Tables: staff (operators and super users), students, parents, student–parent links, recharges, calls, notifications, kiosk devices
+- [x] Logins and roles: operator and super user (email + password, `staff` table). Kiosk login comes in Phase 4, parent OTP login in Phase 6
 - [x] Apps can't change balances: only server functions can (tested). The per-minute call deduction function itself comes in Phase 5
 - [x] **Done when:** you can create a student and a recharge through the server and see them in the database (`scripts/phase2-test.mjs`: 10/10 passed, 2026-11-15)
 
@@ -177,7 +177,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [ ] Login, student IDs, contacts, blocking
 - [ ] Recharge with 50 / 100 / 200 buttons, and the recharge log
 - [ ] Call history and device list
-- [ ] **Done when:** an operator can recharge and an admin can see every entry
+- [ ] **Done when:** an operator can recharge and every entry shows up in the history
 
 ### Phase 4: Kiosk app basics (2–3 weeks)
 - [ ] ID login, contacts, balance, logout, 2-minute auto-logout
@@ -220,12 +220,14 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 
 ## 7. Decisions made (2026-11-15)
 
-- **Kiosk unlock PIN:** each kiosk has its **own** PIN, set by an admin in the admin app. Store it hashed, never as plain text.
+- **Kiosk unlock PIN:** each kiosk has its **own** PIN, set by an operator in the admin app. Store it hashed, never as plain text.
 - **Parent low-balance alert:** same **20-token** threshold as the kiosk warning. Send one alert each time the balance drops below 20 (not every minute).
 - **Student login:** stays **ID only** for the pilot, with safeguards:
   - students can only log in on a **registered kiosk device** (a random phone can't log in)
   - every call records **which kiosk** it was made from
-  - admins can **block** an ID at any time
+  - operators can **block** an ID at any time
+- **Roles (changed 2026-11-15):** `operator` = full day-to-day access; `super_user` = operator + trends/analysis (later). In the database, `is_admin()` now means "any active operator or super user"; use `is_super_user()` for super-user-only features.
+- **Adding students in the Supabase dashboard is allowed** (single rows or CSV import with `student_code` and `full_name`). A database trigger tidies and checks the ID, and forces the starting balance to 0, so tokens only ever come from a logged recharge.
 
 ## 8. Open questions
 

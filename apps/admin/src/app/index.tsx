@@ -4,21 +4,22 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { colors, radius } from '@/lib/theme';
 
-// Home screen after login. The menu items become real screens in the
-// next steps of Phase 3; for now they're shown as "coming soon".
-const MENU: { title: string; note: string; adminOnly: boolean; href?: Href }[] = [
-  { title: 'Students', note: 'Add, edit, block, contacts', adminOnly: true, href: '/students' as Href },
-  { title: 'Recharge', note: '50 / 100 / 200 tokens', adminOnly: false },
-  { title: 'History', note: 'Recharges and calls', adminOnly: true },
-  { title: 'Kiosks', note: 'Active and inactive devices', adminOnly: true },
+// Home screen after login. Operators and super users see the same menu.
+// Tiles without an href are still "coming soon". Super-user-only tiles
+// (trends and analysis) will be added later with superUserOnly: true.
+const MENU: { title: string; note: string; superUserOnly?: boolean; href?: Href }[] = [
+  { title: 'Students', note: 'Add, edit, block, contacts', href: '/students' as Href },
+  { title: 'Recharge', note: '50 / 100 / 200 tokens' },
+  { title: 'History', note: 'Recharges and calls' },
+  { title: 'Kiosks', note: 'Active and inactive devices' },
 ];
 
 export default function HomeScreen() {
   const { staff, signOut } = useAuth();
   if (!staff) return null;
 
-  const isAdmin = staff.role === 'admin';
-  const items = MENU.filter((m) => isAdmin || !m.adminOnly); // operators only see Recharge
+  const isSuper = staff.role === 'super_user';
+  const items = MENU.filter((m) => isSuper || !m.superUserOnly);
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -26,8 +27,8 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.hello}>Hello, {staff.full_name}</Text>
-            <Text style={[styles.role, isAdmin ? styles.roleAdmin : styles.roleOperator]}>
-              {isAdmin ? 'Admin' : 'Operator'}
+            <Text style={[styles.role, isSuper ? styles.roleAdmin : styles.roleOperator]}>
+              {isSuper ? 'Super user' : 'Operator'}
             </Text>
           </View>
           <Pressable style={styles.logout} onPress={signOut}>

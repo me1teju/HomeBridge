@@ -4,7 +4,7 @@ import { supabase } from './supabase';
 export type Staff = {
   id: string;
   full_name: string;
-  role: 'admin' | 'operator';
+  role: 'operator' | 'super_user';
 };
 
 // Every function returns an error message to show, or null if it worked.
@@ -24,7 +24,7 @@ async function isStaffEmail(email: string) {
   return data === true;
 }
 
-// Look up the staff record for a logged-in user. null = not an active admin/operator.
+// Look up the staff record for a logged-in user. null = not an active operator or super user.
 async function loadStaff(userId: string): Promise<Staff | null> {
   const { data } = await supabase
     .from('staff')
@@ -68,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const s = await loadStaff(userId);
     if (!s) {
       await supabase.auth.signOut();
-      return 'This account is not an active admin or operator.';
+      return 'This account is not an active operator.';
     }
     setStaff(s);
     return null;
