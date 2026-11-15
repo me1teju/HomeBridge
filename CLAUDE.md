@@ -156,15 +156,15 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 
 ### Phase 1: Setup and accounts (1–2 weeks)
 - [x] Workspace folder structure, CLAUDE.md, .gitignore, .env.example
-- [ ] Install tools: Claude Code, Git, GitHub account, Node.js (Git and Node are already installed)
-- [ ] Framework chosen: Expo + TypeScript ✔ (decided)
+- [x] Install tools: Claude Code, Git, GitHub account, Node.js
+- [x] Framework chosen: Expo + TypeScript
 - [x] Supabase project created (ref `vcxzqnjvvjvdoxdjjrtk`, Mumbai)
 - [x] LiveKit Cloud project created (`p_3qfwzo7qs4a`)
 - [x] GitHub account
-- [ ] Supabase CLI installed and project linked
+- [x] Supabase CLI installed and project linked
 - [ ] Accounts: Expo (EAS), Google Play ($25 once), Apple Developer ($99/year)
 - [ ] Start DLT registration for SMS (MSG91) and college approval (these run alongside the build)
-- [ ] **Done when:** a test app runs on your own phone
+- [x] **Done when:** a test app runs on your own phone (apps/hello, tested 2026-11-15)
 
 ### Phase 2: Server and database (3–4 weeks)
 - [ ] Tables: admins/operators, students, parents, student–parent links, recharges, calls, notifications, kiosk devices
