@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # HomeBridge – Video Call Kiosk
 
 Video calling kiosks for college students. Three apps share one server (Supabase).
@@ -43,6 +47,41 @@ HomeBridge/
 ├── supabase/          ← database tables, rules, Edge Functions
 └── docs/              ← notes and decisions
 ```
+
+`apps/hello` is the Phase 1 test app (kept for reference). `apps/kiosk` and `apps/parent` are still empty.
+
+### Commands
+
+Run app commands from inside the app folder (e.g. `apps/admin`).
+
+| What | Command |
+|---|---|
+| Start the admin app (scan QR with Expo Go, or press `w` for web) | `npx expo start` |
+| Typecheck | `npx tsc --noEmit` |
+| Lint | `npx expo lint` |
+| Add a package (picks the version matching the Expo SDK) | `npx expo install <package>` |
+| New database migration | `supabase migration new <name>` (from the repo root) |
+| Apply migrations to the real server | `supabase db push --remote` |
+| Server test (Phase 2) | `node --env-file=.env scripts/phase2-test.mjs` (from the repo root) |
+
+There is no unit-test framework. Server behaviour is checked with the scripts in `scripts/`, which call the Supabase REST API as a test operator (`TEST_ADMIN_EMAIL` / `TEST_ADMIN_PASSWORD` in the root `.env`). Run typecheck and lint before calling a change done.
+
+The admin app is on **Expo SDK 58** with Expo Router. Expo APIs change between versions, so check the docs for that version instead of relying on memory (see `apps/admin/AGENTS.md`).
+
+### How the code fits together
+
+- **Two `.env` files:** the root `.env` is for scripts and server keys. Each app has its own `.env` (e.g. `apps/admin/.env`) holding only `EXPO_PUBLIC_*` values. `src/lib/supabase.ts` throws an error at start-up if they're missing.
+- **Reads vs writes:** app screens **read** tables directly (`supabase.from(...).select(...)`), and Row Level Security decides which rows come back (for example, operators see only their own recharges). Every **write** is a call to a server function (`supabase.rpc('recharge_student', …)`, `create_student`, `set_student_contact`, `revert_recharge`, …). These functions are defined in `supabase/migrations/*.sql` and show their error text with `raise exception '…'`; the app shows `error.message` to the user as it is, so write those messages in plain English.
+- **Rules live in two places:** some limits appear in both a migration and an app screen (e.g. `UNDO_MINUTES = 15` in `recharge.tsx` must match `revert_recharge()`). The server version is the real rule. If you change one, change both.
+- **Logs never change:** `recharges` rows are never updated or deleted, and an undo is a separate `recharge_reversals` row. Log tables copy in names and IDs (`student_code`, `staff_name`), so history stays correct after edits or deletions. Students are soft-deleted (`deleted_at`), so filter with `.is('deleted_at', null)`.
+- **Admin app layout (`apps/admin/src`):**
+  - `app/` holds the screens (Expo Router, one file per screen). In `app/_layout.tsx`, `Stack.Protected` guards decide which screens show when logged in or out, and every new screen must be registered there.
+  - `lib/auth.tsx` provides `useAuth()` → `{ staff, signIn, signOut, … }`. A user counts as logged in only if they have an **active** row in `staff`.
+  - `components/ui.tsx` holds the shared building blocks (`Page`, `Card`, `Button`, `Field`, `Badge`, `Message`, `Loading`). Use them, plus the colours in `lib/theme.ts`, so every screen looks the same.
+  - `lib/confirm.ts` is a yes/no dialog that works on both phone and web.
+  - `lib/types.ts` holds the row types and `prettyTokens` / `prettyPhone`.
+  - The home menu is the `MENU` list in `app/index.tsx`. A tile without an `href` shows "Coming soon".
+- **Search input** is cleaned to `[A-Za-z0-9 -]` before it goes into PostgREST `.or(... ilike ...)` filters, so the filter text can't be broken. Keep doing this.
 
 ---
 
@@ -176,7 +215,8 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 ### Phase 3: Admin app (3 weeks)
 - [ ] Login, student IDs, contacts, blocking
 - [ ] Recharge with 50 / 100 / 200 buttons, and the recharge log
-- [ ] Call history and device list
+- [x] Recharge and call history (filters: student by ID/name, dates, operator for super users)
+- [ ] Device list
 - [ ] **Done when:** an operator can recharge and every entry shows up in the history
 
 ### Phase 4: Kiosk app basics (2–3 weeks)
