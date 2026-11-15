@@ -153,7 +153,7 @@ The admin app is on **Expo SDK 58** with Expo Router. Expo APIs change between v
 ### App 3: Parent app (parents, Android + iOS)
 
 **Features**
-- **Login:** sign up or sign in when the app first opens. The user ID is the phone number. The OTP goes to the phone, with the Gmail address as a backup. The app stays logged in until logout.
+- **Login:** sign up or sign in when the app first opens. The user ID is the phone number, with a password. Sign-up confirms the parent's email with a code; forgot password sends a code by email. No SMS OTP (changed 2026-11-15). The app stays logged in until logout.
 - **One device at a time:** logging in on a new phone logs out the old one.
 - Linked to up to 3 student IDs, by an operator or super user only.
 - See each linked student's token balance.
@@ -237,10 +237,12 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [ ] **Before release:** switch off test join links (`supabase secrets set CALL_TEST_LINKS=off`)
 
 ### Phase 6: Parent app (5–6 weeks)
-- [ ] OTP login by phone with Gmail backup; one device at a time
-- [ ] Incoming calls ring on Android and iPhone; missed after 45 seconds
-- [ ] SMS link after 30 seconds unanswered; joining from the link without the app
-- [ ] Balance, "Call me" button, missed-call and low-balance notifications
+- [x] Login by phone number + password, sign-up with email code, forgot password by email code; one device at a time
+- [x] Email checked before sending a code (typos, domains that can't receive email); eye button on password boxes
+- [x] Balance (tabs when more than one student), "Call me" button, missed-call and low-balance notifications in the app
+- [ ] Push notifications for missed calls and low balance
+- [ ] Incoming calls ring on Android (iPhone later); missed after 45 seconds
+- [ ] SMS link after 30 seconds unanswered (waits for MSG91 + DLT); joining from the link without the app
 - [ ] **Done when:** a parent's phone rings from the kiosk on both Android and iPhone
 
 ### Phase 7: Conference calls (2 weeks)
@@ -281,6 +283,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - **Kiosk pairing (2026-11-15):** the kiosk app signs in with a Supabase **anonymous** login (saved on the phone). A super user makes an 8-digit pairing code (10 minutes, single use, stored hashed) in the admin app; typing it on the phone runs `pair_kiosk`, which sets `kiosks.auth_user_id` to that login. Student login (`kiosk_student_login`) only works on a paired, switched-on kiosk and opens a row in `kiosk_sessions`. The kiosk never reads tables directly and never receives parents' phone numbers; it only calls `kiosk_*` functions. `kiosk_status` (every 60 s) doubles as the "still online" signal.
 - **One device at a time (2026-11-15):** a student ID can be logged in at only **one kiosk**; a new login ends the session on the other kiosk ("newest login wins", enforced by a unique index on open `kiosk_sessions`). Parents: same rule for their phone (build in Phase 6). Operators and super users **may** be logged in on many devices at once. The kiosk saves the open student session on the phone, so a refresh/restart within the 2-minute timeout brings the student back.
 - **Calls and billing (Phase 5, 2026-11-15):** the kiosk calls the `start-call` Edge Function, which runs `kiosk_start_call` as the kiosk and returns a LiveKit token (room `hb-<call id>`, kiosk identity `kiosk`, parent identity `parent-<slot>`). LiveKit Cloud sends webhooks to `livekit-webhook`: a parent joining starts the clock and charges minute 1; leaving ends the call. A `pg_cron` job (`bill-calls`, every 5 s) charges each minute as it starts (`call_charges` is unique per call+minute), marks 45-second ringing as missed, ends calls whose kiosk session ended, ends calls the balance can't pay, and calls `close-rooms` (via `pg_net`) to shut those LiveKit rooms. The kiosk only polls `kiosk_call_status` and displays it. Billing logic lives in `charge_due_minutes()` / `end_call()`. While `CALL_TEST_LINKS=on`, start-call also returns a meet.livekit.io join link for testing without the parent app.
+- **Parent login (2026-11-15):** no SMS. Parents sign up with email + password, confirm the email with a code (Supabase "Confirm signup" template must show `{{ .Token }}`, no link), then save name + phone number (`register_parent`). Login is phone + password through the `parent-login` Edge Function (it looks up the email server-side; apps never see emails). The phone number is **not** verified (owner accepted this). One phone at a time: `parent_claim_device` + sign out other sessions; the app logs itself out if `active_device_id` isn't its own. Emails are checked before sending (format, common-provider typos, DNS mail records). **Before launch:** set up a real email sender (custom SMTP); Supabase's built-in one only sends a few emails per hour. MSG91 is now only needed for the 30-second SMS join link.
 - **Staff active/inactive (2026-11-15):** super users switch staff on/off in the Staff screen (`set_staff_active`). Inactive staff are locked out at once (all rules check `is_staff()` = active). When deactivating an operator, their kiosks can be moved to another active operator. You can't deactivate yourself or the last active super user. Adding new staff is still done in the Supabase dashboard (adding from the app needs an Edge Function, later).
 
 ## 8. Open questions

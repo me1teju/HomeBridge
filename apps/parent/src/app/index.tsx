@@ -1,0 +1,213 @@
+import { MaterialIcons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Message } from '@/components/ui';
+import { useAuth, type Student } from '@/lib/auth';
+import { confirm } from '@/lib/confirm';
+import { supabase } from '@/lib/supabase';
+import { colors, radius } from '@/lib/theme';
+
+const LOW_BALANCE = 20;
+
+function tokens(n: number) {
+  const v = Number(n);
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+// Home: the linked student(s), their balance, and "Call me".
+export default function HomeScreen() {
+  const { home, refresh, signOut } = useAuth();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
+
+  // Fresh balance every time this screen is shown.
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
+
+  if (!home) return null;
+  const students = home.students;
+  const selected = students.find((s) => s.student_id === selectedId) ?? students[0];
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={pulling}
+            onRefresh={async () => {
+              setPulling(true);
+              await refresh();
+              setPulling(false);
+            }}
+          />
+        }>
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.hello}>Hello, {home.parent.name}</Text>
+            <Text style={styles.sub}>{home.parent.phone.replace(/^\+91/, '+91 ')}</Text>
+          </View>
+          <Pressable onPress={() => router.push('/notifications')} style={styles.bell}>
+            <MaterialIcons name="notifications-none" size={26} color={colors.primary} />
+            {home.unread > 0 ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{home.unread > 9 ? '9+' : home.unread}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        </View>
+
+        {students.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>No student linked yet</Text>
+            <Text style={styles.sub}>
+              Ask the college operator to add your mobile number ({home.parent.phone.replace(/^\+91/, '')}) as a
+              contact for your child. It will show up here by itself.
+            </Text>
+          </View>
+        ) : (
+          <>
+            {/* Pick a student (only shown when there's more than one) */}
+            {students.length > 1 ? (
+              <View style={styles.tabs}>
+                {students.map((s) => (
+                  <Pressable
+                    key={s.student_id}
+                    onPress={() => setSelectedId(s.student_id)}
+                    style={[styles.tab, selected.student_id === s.student_id && styles.tabOn]}>
+                    <Text style={[styles.tabText, selected.student_id === s.student_id && styles.tabTextOn]}>
+                      {s.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            <StudentCard student={selected} />
+          </>
+        )}
+
+        <Pressable
+          style={styles.logout}
+          onPress={async () => {
+            if (await confirm('Log out?', 'You will not get calls on this phone until you log in again.', 'Log out'))
+              signOut();
+          }}>
+          <Text style={styles.logoutText}>Log out</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function StudentCard({ student }: { student: Student }) {
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const low = Number(student.balance) < LOW_BALANCE;
+
+  async function callMe() {
+    setBusy(true);
+    setMsg(null);
+    const { data, error } = await supabase.rpc('parent_call_me', { p_student_id: student.student_id });
+    setBusy(false);
+    if (error) return setMsg({ text: error.message, ok: false });
+    if (!data.ok) return setMsg({ text: data.error, ok: false });
+    setMsg({ text: `Sent. ${student.name} will see it the next time they log in at a kiosk.`, ok: true });
+  }
+
+  return (
+    <>
+      <View style={[styles.card, low && styles.cardLow]}>
+        <Text style={styles.studentName}>{student.name}</Text>
+        <Text style={styles.sub}>
+          ID {student.code} · you are "{student.my_name}" (contact {student.slot})
+        </Text>
+        <Text style={styles.balanceLabel}>Token balance</Text>
+        <Text style={[styles.balance, low && { color: colors.danger }]}>{tokens(student.balance)}</Text>
+        <Text style={styles.sub}>Video call 2 tokens/min · Audio call 1.5 tokens/min · 1 token = ₹1</Text>
+        {low ? (
+          <Text style={styles.lowText}>Balance is low. {student.name} can recharge with the college operator.</Text>
+        ) : null}
+        {student.is_blocked ? <Text style={styles.lowText}>This ID is blocked by the college for now.</Text> : null}
+      </View>
+
+      {/* "Call me": a message shown on the kiosk */}
+      <Pressable
+        disabled={busy}
+        onPress={callMe}
+        style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
+        <MaterialIcons name="phone-callback" size={26} color="#fff" />
+        <Text style={styles.callMeText}>Ask {student.name} to call me</Text>
+      </Pressable>
+      {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { padding: 20, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 18 },
+  hello: { fontSize: 24, fontWeight: '800', color: colors.text },
+  sub: { fontSize: 14, color: colors.muted, marginTop: 4 },
+  bell: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  badgeText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  tabs: { flexDirection: 'row', backgroundColor: '#e6eaf0', borderRadius: radius, padding: 4, marginBottom: 14 },
+  tab: { flex: 1, paddingVertical: 10, borderRadius: 9, alignItems: 'center' },
+  tabOn: { backgroundColor: colors.card },
+  tabText: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  tabTextOn: { color: colors.primary, fontWeight: '800' },
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 20,
+  },
+  cardLow: { borderColor: '#f3c4c4', backgroundColor: colors.dangerBg },
+  cardTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
+  studentName: { fontSize: 22, fontWeight: '800', color: colors.text },
+  balanceLabel: { fontSize: 14, color: colors.muted, fontWeight: '600', marginTop: 18 },
+  balance: { fontSize: 52, fontWeight: '800', color: colors.primary },
+  lowText: { fontSize: 15, color: colors.danger, fontWeight: '700', marginTop: 10 },
+  callMe: {
+    marginTop: 16,
+    backgroundColor: colors.success,
+    borderRadius: radius,
+    paddingVertical: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  callMeText: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  logout: { marginTop: 32, alignSelf: 'center', padding: 10 },
+  logoutText: { color: colors.danger, fontWeight: '700', fontSize: 15 },
+});

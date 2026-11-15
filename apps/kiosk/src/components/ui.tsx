@@ -1,5 +1,6 @@
 // Small building blocks shared by every screen, so they all look the same.
-import type { ReactNode } from 'react';
+import { MaterialIcons } from '@expo/vector-icons';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -36,11 +37,31 @@ export function Title({ children, subtitle }: { children: ReactNode; subtitle?: 
   );
 }
 
-export function Field({ label, ...input }: { label: string } & TextInputProps) {
+// A labelled text box. Password boxes (secureTextEntry) get an eye button
+// to show or hide what was typed, like Gmail.
+export function Field({ label, secureTextEntry, ...input }: { label: string } & TextInputProps) {
+  const [visible, setVisible] = useState(false);
   return (
     <View>
       <Text style={styles.label}>{label}</Text>
-      <TextInput style={styles.input} placeholderTextColor={colors.muted} {...input} />
+      <View>
+        <TextInput
+          style={[styles.input, secureTextEntry && styles.inputWithEye]}
+          placeholderTextColor={colors.muted}
+          secureTextEntry={secureTextEntry && !visible}
+          {...input}
+        />
+        {secureTextEntry ? (
+          <Pressable
+            onPress={() => setVisible((v) => !v)}
+            style={styles.eye}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
+            <MaterialIcons name={visible ? 'visibility-off' : 'visibility'} size={22} color={colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -147,6 +168,8 @@ const styles = StyleSheet.create({
     color: colors.text,
     backgroundColor: '#fff',
   },
+  inputWithEye: { paddingRight: 48 },
+  eye: { position: 'absolute', right: 6, top: 0, bottom: 0, width: 40, alignItems: 'center', justifyContent: 'center' },
   button: {
     marginTop: 22,
     backgroundColor: colors.primary,
