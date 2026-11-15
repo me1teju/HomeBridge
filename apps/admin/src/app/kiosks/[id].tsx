@@ -16,6 +16,8 @@ type Kiosk = {
   app_version: string | null;
   pin_set_at: string | null;
   operator_id: string | null;
+  auth_user_id: string | null;
+  paired_at: string | null;
 };
 
 function when(iso: string) {
@@ -36,7 +38,7 @@ export default function KioskScreen() {
   const load = useCallback(async () => {
     const { data } = await supabase
       .from('kiosks')
-      .select('id, name, location, is_enabled, last_seen_at, app_version, pin_set_at, operator_id')
+      .select('id, name, location, is_enabled, last_seen_at, app_version, pin_set_at, operator_id, auth_user_id, paired_at')
       .eq('id', id)
       .maybeSingle();
     if (!data) return setNotFound(true);
@@ -75,10 +77,92 @@ export default function KioskScreen() {
       </Card>
 
       <OperatorCard kiosk={kiosk} onSaved={load} />
+      <PairCard kiosk={kiosk} onPaired={load} />
       <DetailsCard kiosk={kiosk} onSaved={load} />
       <PinCard kiosk={kiosk} onSaved={load} />
       <EnableCard kiosk={kiosk} onSaved={load} />
     </Page>
+  );
+}
+
+// ---- Pair a kiosk phone ------------------------------------------------------
+// Makes a one-time 8-digit code (valid 10 minutes). Typing it on the kiosk phone
+// registers that phone as this kiosk. A new pairing replaces the old phone.
+function PairCard({ kiosk, onPaired }: { kiosk: Kiosk; onPaired: () => void }) {
+  const [code, setCode] = useState<{ value: string; expires: number } | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pairedAtStart] = useState(kiosk.paired_at);
+
+  // While a code is showing: tick the countdown, and check every 5 s if the phone has paired.
+  useEffect(() => {
+    if (!code) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const check = setInterval(onPaired, 5000);
+    return () => {
+      clearInterval(tick);
+      clearInterval(check);
+    };
+  }, [code, onPaired]);
+
+  // The phone paired (paired_at changed): hide the code.
+  useEffect(() => {
+    if (code && kiosk.paired_at && kiosk.paired_at !== pairedAtStart) setCode(null);
+  }, [kiosk.paired_at, code, pairedAtStart]);
+
+  async function makeCode() {
+    if (kiosk.auth_user_id) {
+      const ok = await confirm(
+        'Pair a new phone?',
+        'The phone that is paired now will stop working as this kiosk once the new phone uses the code.',
+        'Make code',
+      );
+      if (!ok) return;
+    }
+    setBusy(true);
+    setError(null);
+    const { data, error } = await supabase.rpc('create_kiosk_pair_code', { p_kiosk_id: kiosk.id });
+    setBusy(false);
+    if (error) return setError(error.message);
+    setNow(Date.now());
+    setCode({ value: String(data), expires: Date.now() + 10 * 60 * 1000 });
+  }
+
+  const secondsLeft = code ? Math.max(0, Math.round((code.expires - now) / 1000)) : 0;
+  const expired = code !== null && secondsLeft === 0;
+
+  return (
+    <Card title="Kiosk phone">
+      <Text style={styles.help}>
+        {kiosk.auth_user_id && kiosk.paired_at
+          ? `A phone was paired on ${when(kiosk.paired_at)}.`
+          : 'No phone paired yet. Make a code, then type it on the kiosk phone when the kiosk app asks for it.'}
+      </Text>
+      {kiosk.auth_user_id ? null : <Badge text="Not paired" tone="danger" />}
+
+      {code && !expired ? (
+        <>
+          <Text style={styles.code}>
+            {code.value.slice(0, 4)} {code.value.slice(4)}
+          </Text>
+          <Text style={styles.codeNote}>
+            Type this on the kiosk phone. Valid for {Math.floor(secondsLeft / 60)}:
+            {String(secondsLeft % 60).padStart(2, '0')} more. Works once.
+          </Text>
+        </>
+      ) : null}
+      {expired ? <Message text="The code expired. Make a new one." /> : null}
+      <Message text={error} />
+      {code && !expired ? null : (
+        <Button
+          title={kiosk.auth_user_id ? 'Pair a new phone' : 'Make pairing code'}
+          variant={kiosk.auth_user_id ? 'secondary' : 'primary'}
+          onPress={makeCode}
+          busy={busy}
+        />
+      )}
+    </Card>
   );
 }
 
@@ -263,4 +347,6 @@ const styles = StyleSheet.create({
   name: { fontSize: 20, fontWeight: '700', color: colors.text },
   sub: { fontSize: 14, color: colors.muted, marginTop: 4 },
   help: { fontSize: 14, color: colors.muted, marginBottom: 8 },
+  code: { fontSize: 40, fontWeight: '800', letterSpacing: 4, color: colors.primary, textAlign: 'center', marginTop: 12 },
+  codeNote: { fontSize: 14, color: colors.muted, textAlign: 'center', marginTop: 4 },
 });
