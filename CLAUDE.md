@@ -1,0 +1,222 @@
+# HomeBridge – Video Call Kiosk
+
+Video calling kiosks for college students. Three apps share one server (Supabase).
+The owner is a **complete beginner** building this with Claude Code. We test on 5–10 kiosks first and aim for about 100 later.
+
+---
+
+## 1. Rules for Claude (read these first)
+
+1. **Explain every change in simple words.** No jargon without a one-line explanation. Say what changed, why, and how to check it.
+2. **Make small changes, one step at a time.** Finish and test one small thing before starting the next. Don't change many files at once without saying so first.
+3. **Never put secret keys in code.** All keys go in `.env` files, which git ignores. Only `.env.example` (with empty placeholder values) is committed. LiveKit secrets, the Supabase service-role key and MSG91 keys are used **only on the server** (Supabase Edge Functions), never inside an app.
+4. **Tokens are only ever deducted on the server.** Apps only *display* balances. No app code may change a balance directly. Database rules (Row Level Security) must block it.
+5. **Ask before installing anything big.** This covers new frameworks, SDKs, global tools and paid services. Small, obviously needed packages can be proposed in the same message as the change, but say what they are.
+6. Don't write app code for a later phase until the current phase is done, unless the owner asks for it.
+7. Tick off checklist items in this file (section 6) when they are done and tested.
+
+---
+
+## 2. Tech stack (fixed, don't change without asking)
+
+| Part | Choice |
+|---|---|
+| All 3 apps | **Expo (React Native) + TypeScript** |
+| Database, logins, server code | **Supabase**: Postgres, Auth, Edge Functions, Row Level Security |
+| Audio, video and conference calls | **LiveKit Cloud** |
+| Push notifications | **Expo push notifications** |
+| SMS (OTP, join links) | **MSG91** (needs DLT registration in India) |
+| Kiosk lockdown | **Android Device Owner + Lock Task mode** |
+
+### Folder layout
+
+```
+HomeBridge/
+├── CLAUDE.md          ← this file
+├── README.md
+├── .env.example       ← list of keys needed (no real values)
+├── apps/
+│   ├── admin/         ← App 1: Admin app (Android APK)
+│   ├── kiosk/         ← App 2: Kiosk app (Android APK, locked)
+│   └── parent/        ← App 3: Parent app (Play Store + App Store)
+├── supabase/          ← database tables, rules, Edge Functions
+└── docs/              ← notes and decisions
+```
+
+---
+
+## 3. Product overview
+
+| App | Who uses it | Platform | How it's installed |
+|---|---|---|---|
+| Admin app | Admins and operators | Android | APK via QR code or link |
+| Kiosk app | Students | Android only | APK, phone locked to the app |
+| Parent app | Parents (up to 3 per student) | Android and iOS | Play Store and App Store |
+
+- **Calls go out only.** Students call parents. Parents can't call the kiosk, but they can send a "Call me" notification.
+- **Video:** LiveKit Cloud handles audio, video and conference calls.
+- **Tokens:** 1 token = ₹1. An operator recharges them at the kiosk for cash.
+- **Student login:** ID only, no PIN, because each ID can only call its own 3 linked parents.
+- **Roles:** a few **admins** who see and manage everything, and many **operators** who can only recharge.
+
+---
+
+## 4. The three apps
+
+### App 1: Admin app (admins + operators, Android)
+
+**Features**
+- Add, edit and delete student IDs. Unused tokens are lost when a student is deleted.
+- Add, edit and delete up to 3 contacts (parent app IDs) per student. Only admins can link parents to students.
+- Recharge tokens with **three buttons only: 50, 100, 200**. No keypad.
+- Save every recharge as its own entry: admin or operator name, student ID, amount, new balance and time.
+- Block a student ID temporarily, for example after a lost ID card.
+- Call history for each student (admins only).
+- Device list that shows each kiosk as active or inactive, based on its regular "still online" signal.
+- Two roles: admins see and manage everything; operators can only recharge.
+
+**Screens**
+1. Login, asked every time the app opens.
+2. Student IDs: create, edit, delete, block, and each student's 3 contacts.
+3. Token recharge: type a student ID to see the balance, then tap 50, 100 or 200.
+4. Recharge and call history.
+5. Kiosk devices: active and inactive.
+
+### App 2: Kiosk app (students, Android only)
+
+**Features**
+- **Lockdown:** the phone runs only this app. Students can't reach settings, Wi-Fi, Bluetooth, brightness or notifications. An admin PIN unlocks it into a normal phone.
+- Restarts itself after a crash or a reboot.
+- Sends a regular "still online" signal for the admin device list.
+- Student login with ID only. Blocked IDs can't log in.
+- Shows the token balance and 3 contact cards.
+- Audio and video calls through LiveKit Cloud, plus conference calls with any of the 3 contacts. Only students can start a conference.
+- **Live billing:**
+  - charging starts when the parent joins, and the server deducts the tokens
+  - the screen shows call time and the live balance
+  - a warning at 20 tokens, and the call ends automatically at zero
+- **"Call me" notifications** from parents (e.g. "Contact 2 wants to speak with you"):
+  - shown only after login, with no limit on how many
+  - each one is removed after 7 days
+- Logout button, plus automatic logout after 2 minutes of no activity.
+- Languages: Telugu, Hindi and English.
+
+**Screens**
+1. Student login (ID only).
+2. Contacts and token balance.
+3. Call screen (video, audio, conference).
+4. Notifications.
+
+### App 3: Parent app (parents, Android + iOS)
+
+**Features**
+- **Login:** sign up or sign in when the app first opens. The user ID is the phone number. The OTP goes to the phone, with the Gmail address as a backup. The app stays logged in until logout.
+- **One device at a time:** logging in on a new phone logs out the old one.
+- Linked to up to 3 student IDs, by an admin only.
+- See each linked student's token balance.
+- **Incoming calls ring like a phone call**, for audio and video.
+  - A call counts as missed after 45 seconds of ringing.
+  - If the app doesn't answer within 30 seconds, an SMS with the join link is also sent.
+- Parents without the app can join through the SMS link.
+- "Call me" button that sends a notification to a student ID.
+- Push notifications for missed calls and low balance (20 tokens).
+- No conference option. Only students can start one.
+- Logout. Languages: Telugu, Hindi and English.
+
+**Screens**
+1. Login.
+2. Linked students (shown when there's more than one).
+3. Token balance for the selected student.
+4. Notifications.
+5. Incoming call and call screen.
+
+---
+
+## 5. Billing rules
+
+Tokens come off **at the start of every connected minute**, so any part of a minute costs a full minute.
+
+| Call type | Tokens per minute | 1 min 0 sec | 1 min 1 sec | 5 min 30 sec |
+|---|---|---|---|---|
+| Video | 2 | 2 | 4 | 12 |
+| Audio | 1.5 | 1.5 | 3 | 9 |
+
+- The clock starts when the parent joins. Nothing is charged if nobody joins.
+- If a video call drops to audio mid-call, it is still charged at the video rate.
+- A conference call costs the same as a single call.
+- The server does the deducting; the kiosk only displays it.
+- **Technical note:** audio costs 1.5 tokens a minute, so balances can be fractional. Store balances as a whole number of **half-tokens** (or as an exact decimal), never as a floating-point number.
+
+---
+
+## 6. Build checklist (tick these off as we go)
+
+Each phase ends with something we can test. The server and database come first because all three apps depend on them.
+Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 and 6 are the hardest.
+
+### Phase 1: Setup and accounts (1–2 weeks)
+- [x] Workspace folder structure, CLAUDE.md, .gitignore, .env.example
+- [ ] Install tools: Claude Code, Git, GitHub account, Node.js (Git and Node are already installed)
+- [ ] Framework chosen: Expo + TypeScript ✔ (decided)
+- [ ] Accounts: LiveKit Cloud, Supabase, Expo (EAS), Google Play ($25 once), Apple Developer ($99/year)
+- [ ] Start DLT registration for SMS (MSG91) and college approval (these run alongside the build)
+- [ ] **Done when:** a test app runs on your own phone
+
+### Phase 2: Server and database (3–4 weeks)
+- [ ] Tables: admins/operators, students, parents, student–parent links, recharges, calls, notifications, kiosk devices
+- [ ] Logins and roles: admin, operator, kiosk, parent
+- [ ] Token deduction runs on the server only (with database rules that block apps from changing balances)
+- [ ] **Done when:** you can create a student and a recharge through the server and see them in the database
+
+### Phase 3: Admin app (3 weeks)
+- [ ] Login, student IDs, contacts, blocking
+- [ ] Recharge with 50 / 100 / 200 buttons, and the recharge log
+- [ ] Call history and device list
+- [ ] **Done when:** an operator can recharge and an admin can see every entry
+
+### Phase 4: Kiosk app basics (2–3 weeks)
+- [ ] ID login, contacts, balance, logout, 2-minute auto-logout
+- [ ] Notifications screen with 7-day expiry
+- [ ] **Done when:** a student can log in, see contacts and balance, and log out
+
+### Phase 5: Calling and live billing (4–5 weeks, the hardest phase)
+- [ ] Audio and video calls through LiveKit
+- [ ] Per-minute deduction, live balance on screen, warning at 20 tokens, auto-end at zero
+- [ ] **Done when:** a call charges exactly as the billing table says
+
+### Phase 6: Parent app (5–6 weeks)
+- [ ] OTP login by phone with Gmail backup; one device at a time
+- [ ] Incoming calls ring on Android and iPhone; missed after 45 seconds
+- [ ] SMS link after 30 seconds unanswered; joining from the link without the app
+- [ ] Balance, "Call me" button, missed-call and low-balance notifications
+- [ ] **Done when:** a parent's phone rings from the kiosk on both Android and iPhone
+
+### Phase 7: Conference calls (2 weeks)
+- [ ] A student adds a second or third contact to a call; billed as one call
+- [ ] **Done when:** a 3-way call works and bills correctly
+
+### Phase 8: Kiosk lockdown and devices (2–3 weeks)
+- [ ] Lock the phone to the app, block system controls, admin PIN to unlock
+- [ ] Auto-restart after a crash or reboot; "still online" signal
+- [ ] **Done when:** a student can't leave the app, and a rebooted kiosk comes back by itself
+
+### Phase 9: Languages, testing and release (3–4 weeks)
+- [ ] Telugu, Hindi and English in the kiosk and parent apps
+- [ ] Test on Jio, Airtel, Vi and BSNL, on weak signal, and with balances running out mid-call
+- [ ] Have an experienced developer review security and billing
+- [ ] Publish the parent app on Play Store and App Store; share the admin and kiosk APKs
+- [ ] **Done when:** the parent app is live in both stores
+
+### Phase 10: Pilot (4 weeks)
+- [ ] 5–10 kiosks. Track how many calls connect, call quality and complaints
+- [ ] **Done when:** calls run reliably and students keep recharging
+
+---
+
+## 7. Open questions (not decided yet, so ask before assuming)
+
+- [ ] Is the kiosk unlock PIN one PIN for all kiosks, or a different PIN for each kiosk?
+- [ ] Should the parents' low-balance alert use the same 20-token threshold as the kiosk warning?
+- [ ] With ID-only login, anyone who knows a student's ID can spend their tokens on calls to that student's parents. Is that acceptable?
+
+**Later, not now:** calling hours, maximum call length, reversing a wrong recharge, UPI recharge.

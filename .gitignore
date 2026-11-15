@@ -1,0 +1,31 @@
+# Secret keys - NEVER commit these
+.env
+.env.*
+!.env.example
+
+# Installed packages (re-created with npm install)
+node_modules/
+
+# Expo / build output
+.expo/
+dist/
+web-build/
+android/
+ios/
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+
+# Supabase local files
+supabase/.temp/
+supabase/.branches/
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+*.log
