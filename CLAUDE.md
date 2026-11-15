@@ -158,7 +158,11 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] Workspace folder structure, CLAUDE.md, .gitignore, .env.example
 - [ ] Install tools: Claude Code, Git, GitHub account, Node.js (Git and Node are already installed)
 - [ ] Framework chosen: Expo + TypeScript ✔ (decided)
-- [ ] Accounts: LiveKit Cloud, Supabase, Expo (EAS), Google Play ($25 once), Apple Developer ($99/year)
+- [x] Supabase project created (ref `kwduvmepzxatyxldgdqs`)
+- [x] LiveKit Cloud project created (`p_3qfwzo7qs4a`)
+- [x] GitHub account
+- [ ] Supabase CLI installed and project linked
+- [ ] Accounts: Expo (EAS), Google Play ($25 once), Apple Developer ($99/year)
 - [ ] Start DLT registration for SMS (MSG91) and college approval (these run alongside the build)
 - [ ] **Done when:** a test app runs on your own phone
 
@@ -215,8 +219,8 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 
 ## 7. Open questions (not decided yet, so ask before assuming)
 
-- [ ] Is the kiosk unlock PIN one PIN for all kiosks, or a different PIN for each kiosk?
-- [ ] Should the parents' low-balance alert use the same 20-token threshold as the kiosk warning?
-- [ ] With ID-only login, anyone who knows a student's ID can spend their tokens on calls to that student's parents. Is that acceptable?
+- [ ] Is the kiosk unlock PIN one PIN for all kiosks, or a different PIN for each kiosk?- Yes
+- [ ] Should the parents' low-balance alert use the same 20-token threshold as the kiosk warning?- Yes
+- [ ] With ID-only login, anyone who knows a student's ID can spend their tokens on calls to that student's parents. Is that acceptable?- Yes
 
 **Later, not now:** calling hours, maximum call length, reversing a wrong recharge, UPI recharge.
