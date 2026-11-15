@@ -12,6 +12,7 @@ The owner is a **complete beginner** building this with Claude Code. We test on 
 3. **Never put secret keys in code.** All keys go in `.env` files, which git ignores. Only `.env.example` (with empty placeholder values) is committed. LiveKit secrets, the Supabase service-role key and MSG91 keys are used **only on the server** (Supabase Edge Functions), never inside an app.
 4. **Tokens are only ever deducted on the server.** Apps only *display* balances. No app code may change a balance directly. Database rules (Row Level Security) must block it.
 5. **Ask before installing anything big.** This covers new frameworks, SDKs, global tools and paid services. Small, obviously needed packages can be proposed in the same message as the change, but say what they are.
+5b. **Database changes only through migration files** in `supabase/migrations/` (create with `supabase migration new <name>`). Every new table must: enable Row Level Security, revoke insert/update/delete from `anon` and `authenticated`, and get read policies only. All writes go through `security definer` functions with `set search_path = ''` that check the caller's role first.
 6. Don't write app code for a later phase until the current phase is done, unless the owner asks for it.
 7. Tick off checklist items in this file (section 6) when they are done and tested.
 
@@ -217,10 +218,17 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 
 ---
 
-## 7. Open questions (not decided yet, so ask before assuming)
+## 7. Decisions made (2026-11-15)
 
-- [ ] Is the kiosk unlock PIN one PIN for all kiosks, or a different PIN for each kiosk?- Yes
-- [ ] Should the parents' low-balance alert use the same 20-token threshold as the kiosk warning?- Yes
-- [ ] With ID-only login, anyone who knows a student's ID can spend their tokens on calls to that student's parents. Is that acceptable?- Yes
+- **Kiosk unlock PIN:** each kiosk has its **own** PIN, set by an admin in the admin app. Store it hashed, never as plain text.
+- **Parent low-balance alert:** same **20-token** threshold as the kiosk warning. Send one alert each time the balance drops below 20 (not every minute).
+- **Student login:** stays **ID only** for the pilot, with safeguards:
+  - students can only log in on a **registered kiosk device** (a random phone can't log in)
+  - every call records **which kiosk** it was made from
+  - admins can **block** an ID at any time
+
+## 8. Open questions
+
+- (none right now; add new ones here)
 
 **Later, not now:** calling hours, maximum call length, reversing a wrong recharge, UPI recharge.
