@@ -1,3 +1,4 @@
+import { router, type Href } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
@@ -5,8 +6,8 @@ import { colors, radius } from '@/lib/theme';
 
 // Home screen after login. The menu items become real screens in the
 // next steps of Phase 3; for now they're shown as "coming soon".
-const MENU = [
-  { title: 'Students', note: 'Add, edit, block, contacts', adminOnly: true },
+const MENU: { title: string; note: string; adminOnly: boolean; href?: Href }[] = [
+  { title: 'Students', note: 'Add, edit, block, contacts', adminOnly: true, href: '/students' as Href },
   { title: 'Recharge', note: '50 / 100 / 200 tokens', adminOnly: false },
   { title: 'History', note: 'Recharges and calls', adminOnly: true },
   { title: 'Kiosks', note: 'Active and inactive devices', adminOnly: true },
@@ -35,11 +36,15 @@ export default function HomeScreen() {
         </View>
 
         {items.map((item) => (
-          <View key={item.title} style={styles.tile}>
+          <Pressable
+            key={item.title}
+            disabled={!item.href}
+            onPress={() => item.href && router.push(item.href)}
+            style={({ pressed }) => [styles.tile, pressed && { opacity: 0.6 }]}>
             <Text style={styles.tileTitle}>{item.title}</Text>
             <Text style={styles.tileNote}>{item.note}</Text>
-            <Text style={styles.soon}>Coming soon</Text>
-          </View>
+            {item.href ? null : <Text style={styles.soon}>Coming soon</Text>}
+          </Pressable>
         ))}
       </ScrollView>
     </SafeAreaView>

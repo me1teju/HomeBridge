@@ -56,7 +56,7 @@ export function Button({
   onPress: () => void;
   disabled?: boolean;
   busy?: boolean;
-  variant?: 'primary' | 'link';
+  variant?: 'primary' | 'secondary' | 'danger' | 'link';
 }) {
   if (variant === 'link') {
     return (
@@ -66,15 +66,47 @@ export function Button({
     );
   }
   const off = disabled || busy;
+  const look =
+    variant === 'secondary' ? styles.buttonSecondary : variant === 'danger' ? styles.buttonDanger : null;
+  const textLook =
+    variant === 'secondary' ? styles.buttonSecondaryText : variant === 'danger' ? styles.buttonDangerText : null;
   return (
-    <Pressable style={[styles.button, off && styles.buttonOff]} onPress={onPress} disabled={off}>
+    <Pressable style={[styles.button, look, off && styles.buttonOff]} onPress={onPress} disabled={off}>
       {busy ? (
-        <ActivityIndicator color={colors.primaryText} />
+        <ActivityIndicator color={variant === 'primary' ? colors.primaryText : colors.primary} />
       ) : (
-        <Text style={styles.buttonText}>{title}</Text>
+        <Text style={[styles.buttonText, textLook]}>{title}</Text>
       )}
     </Pressable>
   );
+}
+
+// A normal scrolling page with a max width (looks good on phone and computer).
+export function Page({ children }: { children: ReactNode }) {
+  return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+// A white box with an optional heading, for grouping things on a page.
+export function Card({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <View style={styles.box}>
+      {title ? <Text style={styles.boxTitle}>{title}</Text> : null}
+      {children}
+    </View>
+  );
+}
+
+export function Badge({ text, tone = 'neutral' }: { text: string; tone?: 'neutral' | 'danger' | 'success' }) {
+  const look = tone === 'danger' ? styles.badgeDanger : tone === 'success' ? styles.badgeSuccess : styles.badgeNeutral;
+  return <Text style={[styles.badge, look]}>{text}</Text>;
 }
 
 export function Message({ text, kind = 'error' }: { text: string | null; kind?: 'error' | 'success' }) {
@@ -123,6 +155,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   buttonOff: { opacity: 0.5 },
+  buttonSecondary: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  buttonSecondaryText: { color: colors.primary },
+  buttonDanger: { backgroundColor: colors.dangerBg, borderWidth: 1, borderColor: '#f3c4c4' },
+  buttonDangerText: { color: colors.danger },
+  page: { padding: 16, paddingBottom: 48, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  box: {
+    backgroundColor: colors.card,
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 16,
+    marginBottom: 14,
+  },
+  boxTitle: { fontSize: 17, fontWeight: '700', color: colors.text, marginBottom: 4 },
+  badge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 12,
+    fontWeight: '700',
+    overflow: 'hidden',
+  },
+  badgeNeutral: { backgroundColor: '#eef1f5', color: colors.muted },
+  badgeDanger: { backgroundColor: colors.dangerBg, color: colors.danger },
+  badgeSuccess: { backgroundColor: '#e6f6ec', color: colors.success },
   buttonText: { color: colors.primaryText, fontSize: 16, fontWeight: '700' },
   link: { marginTop: 16, alignSelf: 'center', padding: 4 },
   linkText: { color: colors.primary, fontSize: 15, fontWeight: '600' },

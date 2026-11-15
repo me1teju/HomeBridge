@@ -1,0 +1,324 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
+import { confirm } from '@/lib/confirm';
+import { supabase } from '@/lib/supabase';
+import { colors } from '@/lib/theme';
+import { prettyPhone, prettyTokens, type Contact, type Student } from '@/lib/types';
+
+export default function StudentScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [student, setStudent] = useState<Student | null>(null);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [notFound, setNotFound] = useState(false);
+
+  const load = useCallback(async () => {
+    const [s, c] = await Promise.all([
+      supabase
+        .from('students')
+        .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
+        .eq('id', id)
+        .is('deleted_at', null)
+        .maybeSingle(),
+      supabase.from('student_contacts').select('*').eq('student_id', id).order('slot'),
+    ]);
+    if (!s.data) return setNotFound(true);
+    setStudent(s.data as Student);
+    setContacts((c.data ?? []) as Contact[]);
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (notFound) {
+    return (
+      <Page>
+        <Message text="This student doesn't exist (it may have been deleted)." />
+      </Page>
+    );
+  }
+  if (!student) return <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />;
+
+  return (
+    <Page>
+      <Stack.Screen options={{ title: student.student_code }} />
+
+      {/* Summary */}
+      <Card>
+        <View style={styles.summary}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.code}>{student.student_code}</Text>
+            <Text style={styles.name}>{student.full_name}</Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.balance}>{prettyTokens(student.balance)}</Text>
+            <Text style={styles.balanceLabel}>tokens</Text>
+          </View>
+        </View>
+        {student.is_blocked ? (
+          <View style={{ marginTop: 10 }}>
+            <Badge text={`Blocked${student.blocked_reason ? ': ' + student.blocked_reason : ''}`} tone="danger" />
+          </View>
+        ) : null}
+      </Card>
+
+      <DetailsCard student={student} onSaved={load} />
+
+      <Card title="Contacts (up to 3)">
+        <Text style={styles.help}>These are the only numbers this student can call.</Text>
+        {([1, 2, 3] as const).map((slot) => (
+          <ContactSlot
+            key={slot}
+            studentId={student.id}
+            slot={slot}
+            contact={contacts.find((c) => c.slot === slot)}
+            onSaved={load}
+          />
+        ))}
+      </Card>
+
+      <BlockCard student={student} onSaved={load} />
+      <DeleteCard student={student} />
+    </Page>
+  );
+}
+
+// ---- Edit ID and name -------------------------------------------------
+function DetailsCard({ student, onSaved }: { student: Student; onSaved: () => void }) {
+  const [code, setCode] = useState(student.student_code);
+  const [name, setName] = useState(student.full_name);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const changed = code.trim() !== student.student_code || name.trim() !== student.full_name;
+
+  async function onSave() {
+    setBusy(true);
+    setMsg(null);
+    const { error } = await supabase.rpc('update_student', {
+      p_student_id: student.id,
+      p_student_code: code,
+      p_full_name: name,
+    });
+    setBusy(false);
+    if (error) return setMsg({ text: error.message, ok: false });
+    setMsg({ text: 'Saved.', ok: true });
+    onSaved();
+  }
+
+  return (
+    <Card title="Details">
+      <Field
+        label="Student ID"
+        value={code}
+        onChangeText={(t) => setCode(t.toUpperCase())}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        editable={!busy}
+      />
+      <Field label="Full name" value={name} onChangeText={setName} autoCapitalize="words" editable={!busy} />
+      {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
+      <Button title="Save details" onPress={onSave} disabled={!changed} busy={busy} />
+    </Card>
+  );
+}
+
+// ---- One contact slot (1, 2 or 3) --------------------------------------
+function ContactSlot({
+  studentId,
+  slot,
+  contact,
+  onSaved,
+}: {
+  studentId: string;
+  slot: 1 | 2 | 3;
+  contact?: Contact;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function startEdit() {
+    setName(contact?.contact_name ?? '');
+    setPhone(contact ? contact.phone.replace(/^\+91/, '') : '');
+    setError(null);
+    setEditing(true);
+  }
+
+  async function onSave() {
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.rpc('set_student_contact', {
+      p_student_id: studentId,
+      p_slot: slot,
+      p_contact_name: name,
+      p_phone: phone,
+    });
+    setBusy(false);
+    if (error) return setError(error.message);
+    setEditing(false);
+    onSaved();
+  }
+
+  async function onRemove() {
+    if (!contact) return;
+    const ok = await confirm(
+      'Remove contact?',
+      `${contact.contact_name} (${prettyPhone(contact.phone)}) will no longer be callable.`,
+      'Remove',
+    );
+    if (!ok) return;
+    setBusy(true);
+    const { error } = await supabase.rpc('remove_student_contact', { p_student_id: studentId, p_slot: slot });
+    setBusy(false);
+    if (error) return setError(error.message);
+    onSaved();
+  }
+
+  return (
+    <View style={styles.slot}>
+      <Text style={styles.slotLabel}>Contact {slot}</Text>
+
+      {editing ? (
+        <>
+          <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Mother" editable={!busy} />
+          <Field
+            label="Mobile number (10 digits)"
+            value={phone}
+            onChangeText={setPhone}
+            placeholder="98765 43210"
+            keyboardType="phone-pad"
+            inputMode="tel"
+            editable={!busy}
+            onSubmitEditing={onSave}
+          />
+          <Message text={error} />
+          <View style={styles.rowButtons}>
+            <View style={{ flex: 1 }}>
+              <Button title="Save" onPress={onSave} busy={busy} disabled={!name.trim() || !phone.trim()} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Cancel" variant="secondary" onPress={() => setEditing(false)} disabled={busy} />
+            </View>
+          </View>
+        </>
+      ) : contact ? (
+        <>
+          <Text style={styles.contactName}>{contact.contact_name}</Text>
+          <Text style={styles.contactPhone}>{prettyPhone(contact.phone)}</Text>
+          <Message text={error} />
+          <View style={styles.rowButtons}>
+            <View style={{ flex: 1 }}>
+              <Button title="Edit" variant="secondary" onPress={startEdit} disabled={busy} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Remove" variant="danger" onPress={onRemove} busy={busy} />
+            </View>
+          </View>
+        </>
+      ) : (
+        <>
+          <Text style={styles.emptySlot}>Not set</Text>
+          <Button title={`+ Add contact ${slot}`} variant="secondary" onPress={startEdit} />
+        </>
+      )}
+    </View>
+  );
+}
+
+// ---- Block / unblock ---------------------------------------------------
+function BlockCard({ student, onSaved }: { student: Student; onSaved: () => void }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function setBlocked(blocked: boolean) {
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.rpc('set_student_blocked', {
+      p_student_id: student.id,
+      p_blocked: blocked,
+      p_reason: blocked ? reason : null,
+    });
+    setBusy(false);
+    if (error) return setError(error.message);
+    setReason('');
+    onSaved();
+  }
+
+  return (
+    <Card title={student.is_blocked ? 'Blocked' : 'Block this ID'}>
+      {student.is_blocked ? (
+        <>
+          <Text style={styles.help}>
+            This ID can't log in at any kiosk.
+            {student.blocked_reason ? ` Reason: ${student.blocked_reason}` : ''}
+          </Text>
+          <Message text={error} />
+          <Button title="Unblock" variant="secondary" onPress={() => setBlocked(false)} busy={busy} />
+        </>
+      ) : (
+        <>
+          <Text style={styles.help}>For example after a lost ID card. The balance is kept.</Text>
+          <Field
+            label="Reason (optional)"
+            value={reason}
+            onChangeText={setReason}
+            placeholder="e.g. Lost ID card"
+            editable={!busy}
+          />
+          <Message text={error} />
+          <Button title="Block this ID" variant="danger" onPress={() => setBlocked(true)} busy={busy} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---- Delete --------------------------------------------------------------
+function DeleteCard({ student }: { student: Student }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onDelete() {
+    const ok = await confirm(
+      `Delete ${student.student_code}?`,
+      `${student.full_name} will be removed and their ${prettyTokens(student.balance)} unused tokens will be lost. ` +
+        'Past recharges and calls stay in the history.',
+      'Delete',
+    );
+    if (!ok) return;
+    setBusy(true);
+    const { error } = await supabase.rpc('delete_student', { p_student_id: student.id });
+    setBusy(false);
+    if (error) return setError(error.message);
+    router.back();
+  }
+
+  return (
+    <Card title="Delete student">
+      <Text style={styles.help}>Unused tokens are lost. This can't be undone from the app.</Text>
+      <Message text={error} />
+      <Button title="Delete student" variant="danger" onPress={onDelete} busy={busy} />
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  summary: { flexDirection: 'row', alignItems: 'center' },
+  code: { fontSize: 22, fontWeight: '700', color: colors.text },
+  name: { fontSize: 15, color: colors.muted, marginTop: 2 },
+  balance: { fontSize: 28, fontWeight: '700', color: colors.primary },
+  balanceLabel: { fontSize: 12, color: colors.muted },
+  help: { fontSize: 14, color: colors.muted, marginBottom: 4 },
+  slot: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, marginTop: 12 },
+  slotLabel: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase' },
+  contactName: { fontSize: 16, fontWeight: '600', color: colors.text, marginTop: 6 },
+  contactPhone: { fontSize: 15, color: colors.text, marginTop: 2 },
+  emptySlot: { fontSize: 15, color: colors.muted, marginTop: 6, fontStyle: 'italic' },
+  rowButtons: { flexDirection: 'row', gap: 10 },
+});
