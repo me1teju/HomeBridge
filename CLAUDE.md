@@ -228,7 +228,8 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
   - operators can **block** an ID at any time
 - **Roles (changed 2026-11-15):** `operator` = full day-to-day access; `super_user` = operator + trends/analysis (later). In the database, `is_admin()` now means "any active operator or super user"; use `is_super_user()` for super-user-only features.
 - **Adding students in the Supabase dashboard is allowed** (single rows or CSV import with `student_code` and `full_name`). A database trigger tidies and checks the ID, and forces the starting balance to 0, so tokens only ever come from a logged recharge.
-- **Undo a recharge (2026-11-15):** operators can undo their **own** recharges, super users can undo **anyone's**, only **within 15 minutes**, and only if the student hasn't spent those tokens. The original recharge row is never changed; a row in `recharge_reversals` records the undo.- **Who sees recharges:** operators see only their **own**; super users see **everyone's**.
+- **Undo a recharge (2026-11-15):** operators can undo their **own** recharges, super users can undo **anyone's**, only **within 15 minutes**, and only if the student hasn't spent those tokens. The original recharge row is never changed; a row in `recharge_reversals` records the undo.
+- **Who sees recharges:** operators see only their **own**; super users see **everyone's**.
 
 ## 8. Open questions
 
