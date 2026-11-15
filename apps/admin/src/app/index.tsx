@@ -1,0 +1,86 @@
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/lib/auth';
+import { colors, radius } from '@/lib/theme';
+
+// Home screen after login. The menu items become real screens in the
+// next steps of Phase 3; for now they're shown as "coming soon".
+const MENU = [
+  { title: 'Students', note: 'Add, edit, block, contacts', adminOnly: true },
+  { title: 'Recharge', note: '50 / 100 / 200 tokens', adminOnly: false },
+  { title: 'History', note: 'Recharges and calls', adminOnly: true },
+  { title: 'Kiosks', note: 'Active and inactive devices', adminOnly: true },
+];
+
+export default function HomeScreen() {
+  const { staff, signOut } = useAuth();
+  if (!staff) return null;
+
+  const isAdmin = staff.role === 'admin';
+  const items = MENU.filter((m) => isAdmin || !m.adminOnly); // operators only see Recharge
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.hello}>Hello, {staff.full_name}</Text>
+            <Text style={[styles.role, isAdmin ? styles.roleAdmin : styles.roleOperator]}>
+              {isAdmin ? 'Admin' : 'Operator'}
+            </Text>
+          </View>
+          <Pressable style={styles.logout} onPress={signOut}>
+            <Text style={styles.logoutText}>Log out</Text>
+          </Pressable>
+        </View>
+
+        {items.map((item) => (
+          <View key={item.title} style={styles.tile}>
+            <Text style={styles.tileTitle}>{item.title}</Text>
+            <Text style={styles.tileNote}>{item.note}</Text>
+            <Text style={styles.soon}>Coming soon</Text>
+          </View>
+        ))}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { padding: 20, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
+  hello: { fontSize: 22, fontWeight: '700', color: colors.text },
+  role: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 12,
+    fontWeight: '700',
+    overflow: 'hidden',
+  },
+  roleAdmin: { backgroundColor: '#e3ebff', color: colors.primary },
+  roleOperator: { backgroundColor: '#e6f6ec', color: colors.success },
+  logout: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: colors.card,
+  },
+  logoutText: { color: colors.danger, fontWeight: '600' },
+  tile: {
+    backgroundColor: colors.card,
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 18,
+    marginBottom: 12,
+  },
+  tileTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+  tileNote: { fontSize: 14, color: colors.muted, marginTop: 4 },
+  soon: { fontSize: 12, color: colors.muted, marginTop: 10, fontStyle: 'italic' },
+});
