@@ -1,0 +1,316 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import CallMedia from '@/components/CallMedia';
+import { useSession } from '@/lib/session';
+import { supabase } from '@/lib/supabase';
+import { colors } from '@/lib/theme';
+
+// The call screen. The SERVER decides everything about money:
+// it starts the clock when the family member joins, charges each minute,
+// and ends the call when the balance runs out. This screen only shows it.
+
+const LOW_BALANCE = 20; // spec: warn at 20 tokens
+const RING_SECONDS = 45; // spec: missed after 45 seconds of ringing
+const POLL_MS = 2000;
+
+type Started = {
+  call_id: string;
+  room: string;
+  call_type: 'audio' | 'video';
+  contact_name: string;
+  slot: number;
+  livekit_url: string;
+  token: string;
+  test_join_url: string | null;
+};
+
+type Status = {
+  status: 'ringing' | 'connected' | 'ended' | 'missed' | 'failed';
+  end_reason: string | null;
+  server_now: string;
+  connected_at: string | null;
+  minutes_charged: number;
+  tokens_charged: number;
+  rate: number;
+  balance: number;
+  paid_until: string | null;
+  can_pay_next_minute: boolean;
+};
+
+function tokens(n: number) {
+  const v = Number(n);
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+function clock(secs: number) {
+  const s = Math.max(0, Math.floor(secs));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// Back to the contacts screen (also works after a page refresh, when there is no "back").
+function goHome() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/home');
+}
+
+const END_TEXT: Record<string, string> = {
+  hung_up: 'Call ended',
+  parent_left: 'Your family member hung up',
+  no_answer: 'No answer',
+  no_balance: 'Call ended: no tokens left',
+  session_ended: 'Call ended: you were logged out',
+  replaced: 'Call ended',
+  room_finished: 'Call ended',
+};
+
+export default function CallScreen() {
+  const params = useLocalSearchParams<{ slot: string; kind: string }>();
+  const slot = Number(params.slot);
+  const type = params.kind === 'video' || params.kind === 'audio' ? params.kind : null;
+  const { session, setInCall, refresh } = useSession();
+  const [call, setCall] = useState<Started | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const offset = useRef(0); // server clock minus this phone's clock
+  const startedAt = useRef(Date.now());
+  const ending = useRef(false);
+  const [copied, setCopied] = useState(false);
+
+  const over = status ? !['ringing', 'connected'].includes(status.status) : false;
+
+  // 1. Start the call (the server checks tokens, contact, kiosk, session).
+  useEffect(() => {
+    if (!session) return;
+    if (!type || ![1, 2, 3].includes(slot)) {
+      // Opened without a contact (e.g. the app reopened this screen by itself): go to contacts.
+      router.replace('/home');
+      return;
+    }
+    setInCall(true);
+    (async () => {
+      const { data, error } = await supabase.functions.invoke('start-call', {
+        body: { session_id: session.id, slot, call_type: type },
+      });
+      if (error) {
+        // The server's own message (e.g. "Not enough tokens…") is inside the response.
+        let msg = 'Could not start the call. Please try again.';
+        try {
+          const body = await (error as { context?: Response }).context?.json();
+          if (body?.error) msg = body.error;
+        } catch {}
+        setError(msg);
+        return;
+      }
+      startedAt.current = Date.now();
+      setCall(data as Started);
+    })();
+    return () => setInCall(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 2. Ask the server how the call is going, every 2 seconds.
+  const poll = useCallback(async () => {
+    if (!call) return;
+    const { data, error } = await supabase.rpc('kiosk_call_status', { p_call_id: call.call_id });
+    if (error || !data) return; // try again next time
+    offset.current = new Date(data.server_now).getTime() - Date.now();
+    setStatus(data as Status);
+  }, [call]);
+
+  useEffect(() => {
+    if (!call || over) return;
+    poll();
+    const p = setInterval(poll, POLL_MS);
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => {
+      clearInterval(p);
+      clearInterval(t);
+    };
+  }, [call, over, poll]);
+
+  const hangUp = useCallback(
+    async (reason: 'hung_up' | 'no_answer' | 'no_balance' = 'hung_up') => {
+      if (!call || ending.current) return;
+      ending.current = true;
+      await supabase.rpc('kiosk_end_call', { p_call_id: call.call_id, p_reason: reason });
+      await poll();
+      refresh(); // update the balance on the home screen
+    },
+    [call, poll, refresh],
+  );
+
+  // 3. Hang up by ourselves: nobody answered, or the paid time is used up.
+  useEffect(() => {
+    if (!status || ending.current) return;
+    const serverNow = now + offset.current;
+    if (status.status === 'ringing' && Date.now() - startedAt.current > RING_SECONDS * 1000) {
+      hangUp('no_answer');
+    }
+    if (
+      status.status === 'connected' &&
+      !status.can_pay_next_minute &&
+      status.paid_until &&
+      serverNow >= new Date(status.paid_until).getTime()
+    ) {
+      hangUp('no_balance');
+    }
+  }, [now, status, hangUp]);
+
+  // 4. After the call: back to the home screen after a few seconds.
+  useEffect(() => {
+    if (!over) return;
+    setInCall(false);
+    refresh();
+    const t = setTimeout(() => goHome(), 6000);
+    return () => clearTimeout(t);
+  }, [over, setInCall, refresh]);
+
+  // ---- Screens ----
+  if (error) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        <Text style={styles.endTitle}>Can't call right now</Text>
+        <Text style={styles.endSub}>{error}</Text>
+        <Pressable style={styles.backButton} onPress={() => goHome()}>
+          <Text style={styles.backButtonText}>Back</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+
+  if (!call) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        <ActivityIndicator size="large" color="#fff" />
+        <Text style={styles.endSub}>Starting the call…</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (over && status) {
+    const mins = status.minutes_charged;
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        <Text style={styles.endTitle}>{END_TEXT[status.end_reason ?? ''] ?? 'Call ended'}</Text>
+        <Text style={styles.endSub}>
+          {status.connected_at
+            ? `${mins} minute${mins === 1 ? '' : 's'} · ${tokens(status.tokens_charged)} tokens used`
+            : 'No tokens used.'}
+        </Text>
+        <Text style={styles.endBalance}>Balance: {tokens(status.balance)} tokens</Text>
+        <Pressable style={styles.backButton} onPress={() => goHome()}>
+          <Text style={styles.backButtonText}>Back</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+
+  const connected = status?.status === 'connected';
+  const serverNow = now + offset.current;
+  const talkSecs = connected && status?.connected_at ? (serverNow - new Date(status.connected_at).getTime()) / 1000 : 0;
+  const ringSecs = (Date.now() - startedAt.current) / 1000;
+  const low = status ? Number(status.balance) <= LOW_BALANCE : false;
+
+  return (
+    <View style={styles.screen}>
+      {/* Sound and pictures (phones only) */}
+      <CallMedia
+        serverUrl={call.livekit_url}
+        token={call.token}
+        video={call.call_type === 'video'}
+        contactName={call.contact_name}
+        onDisconnected={() => hangUp('hung_up')}
+        onHangUp={() => hangUp('hung_up')}
+      />
+
+      {/* Top bar: who, time, balance */}
+      <SafeAreaView style={styles.top} edges={['top']}>
+        <Text style={styles.name}>{call.contact_name}</Text>
+        <Text style={styles.state}>
+          {connected
+            ? `${call.call_type === 'video' ? 'Video' : 'Audio'} call · ${clock(talkSecs)}`
+            : `Calling… ${clock(ringSecs)}`}
+        </Text>
+        {status ? (
+          <Text style={[styles.balance, low && styles.balanceLow]}>
+            {tokens(status.balance)} tokens left · {tokens(status.rate)}/min
+          </Text>
+        ) : null}
+        {low && connected ? (
+          <Text style={styles.warning}>
+            {status?.can_pay_next_minute
+              ? 'Low balance: the call will end when your tokens run out.'
+              : `No tokens left: the call ends at ${clock(
+                  (new Date(status!.paid_until!).getTime() - new Date(status!.connected_at!).getTime()) / 1000,
+                )}.`}
+          </Text>
+        ) : null}
+      </SafeAreaView>
+
+      {/* Testing only: send the join link to the "parent" device */}
+      {call.test_join_url && !connected ? (
+        <Pressable
+          style={styles.testLink}
+          onPress={() => {
+            if (Platform.OS === 'web') {
+              navigator.clipboard?.writeText(call.test_join_url!);
+              setCopied(true);
+            } else Share.share({ message: call.test_join_url! });
+          }}>
+          <Text style={styles.testLinkText}>
+            {Platform.OS === 'web'
+              ? copied
+                ? 'TEST: link copied – open it on another device'
+                : 'TEST: copy the join link'
+              : 'TEST: share the join link'}
+          </Text>
+        </Pressable>
+      ) : null}
+
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#1b2a41' },
+  center: { alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
+  top: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    padding: 20,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  name: { fontSize: 26, fontWeight: '800', color: '#fff' },
+  state: { fontSize: 18, color: '#dfe7ff', marginTop: 2 },
+  balance: { fontSize: 16, color: '#dfe7ff', marginTop: 6, fontWeight: '600' },
+  balanceLow: { color: '#ffb4b4' },
+  warning: {
+    marginTop: 10,
+    backgroundColor: colors.danger,
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 15,
+    padding: 10,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  testLink: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '40%',
+    backgroundColor: '#fff3cd',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  testLinkText: { color: '#7a5b00', fontWeight: '700' },
+  endTitle: { fontSize: 28, fontWeight: '800', color: '#fff', textAlign: 'center' },
+  endSub: { fontSize: 18, color: '#dfe7ff', textAlign: 'center' },
+  endBalance: { fontSize: 20, color: '#fff', fontWeight: '700', marginTop: 6 },
+  backButton: { marginTop: 20, backgroundColor: '#fff', paddingHorizontal: 40, paddingVertical: 14, borderRadius: 12 },
+  backButtonText: { fontSize: 18, fontWeight: '800', color: colors.primary },
+});

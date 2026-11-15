@@ -1,3 +1,4 @@
+import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,24 +50,29 @@ export default function HomeScreen() {
         <Pressable
           onPress={() => router.push('/notifications')}
           style={({ pressed }) => [styles.notices, notifications.length > 0 && styles.noticesNew, pressed && { opacity: 0.7 }]}>
+          <MaterialIcons
+            name={notifications.length > 0 ? 'notifications-active' : 'notifications-none'}
+            size={24}
+            color={notifications.length > 0 ? colors.primaryText : colors.muted}
+          />
           <Text style={[styles.noticesText, notifications.length > 0 && { color: colors.primaryText }]}>
             {notifications.length > 0
-              ? `🔔 ${notifications.length} message${notifications.length === 1 ? '' : 's'} from your family`
-              : '🔔 No messages'}
+              ? `${notifications.length} message${notifications.length === 1 ? '' : 's'} from your family`
+              : 'No messages'}
           </Text>
         </Pressable>
 
         {/* Contacts */}
         <Text style={styles.section}>Your family</Text>
         {([1, 2, 3] as const).map((slot) => (
-          <ContactCard key={slot} slot={slot} contact={contacts.find((c) => c.slot === slot)} />
+          <ContactCard key={slot} slot={slot} contact={contacts.find((c) => c.slot === slot)} balance={balance} />
         ))}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function ContactCard({ slot, contact }: { slot: 1 | 2 | 3; contact?: Contact }) {
+function ContactCard({ slot, contact, balance }: { slot: 1 | 2 | 3; contact?: Contact; balance: number }) {
   if (!contact) {
     return (
       <View style={[styles.contact, styles.contactEmpty]}>
@@ -84,9 +90,37 @@ function ContactCard({ slot, contact }: { slot: 1 | 2 | 3; contact?: Contact }) 
         <Text style={styles.contactSlot}>Contact {slot}</Text>
         <Text style={styles.contactName}>{contact.name}</Text>
       </View>
-      {/* Call buttons come in Phase 5 */}
-      <Text style={styles.soon}>Calling{'\n'}coming soon</Text>
+      {/* Call buttons: greyed out if the balance can't pay the first minute */}
+      <View style={styles.callButtons}>
+        <CallButton label="Video" enabled={balance >= 2} onPress={() => startCall(slot, 'video')} />
+        <CallButton label="Audio" enabled={balance >= 1.5} onPress={() => startCall(slot, 'audio')} />
+      </View>
     </View>
+  );
+}
+
+function startCall(slot: number, type: 'video' | 'audio') {
+  router.push({ pathname: '/call', params: { slot: String(slot), kind: type } });
+}
+
+function CallButton({ label, enabled, onPress }: { label: string; enabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      disabled={!enabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.callButton,
+        label === 'Audio' && styles.callButtonAudio,
+        !enabled && styles.callButtonOff,
+        pressed && { opacity: 0.7 },
+      ]}>
+      <MaterialIcons
+        name={label === 'Video' ? 'videocam' : 'call'}
+        size={22}
+        color={label === 'Audio' ? colors.primary : '#fff'}
+      />
+      <Text style={[styles.callButtonText, label === 'Audio' && { color: colors.primary }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -125,6 +159,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.card,
     padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   noticesNew: { backgroundColor: colors.primary, borderColor: colors.primary },
   noticesText: { fontSize: 17, fontWeight: '700', color: colors.muted },
@@ -153,5 +190,19 @@ const styles = StyleSheet.create({
   contactSlot: { fontSize: 13, color: colors.muted, fontWeight: '600' },
   contactName: { fontSize: 20, fontWeight: '800', color: colors.text, marginTop: 2 },
   emptyText: { fontSize: 15, color: colors.muted },
-  soon: { fontSize: 12, color: colors.muted, textAlign: 'right', fontStyle: 'italic' },
+  callButtons: { gap: 8 },
+  callButton: {
+    backgroundColor: colors.success,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minWidth: 120,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  callButtonAudio: { backgroundColor: '#e3ebff' },
+  callButtonOff: { opacity: 0.35 },
+  callButtonText: { color: '#fff', fontSize: 17, fontWeight: '800' },
 });

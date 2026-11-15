@@ -63,6 +63,9 @@ Run app commands from inside the app folder (e.g. `apps/admin`).
 | New database migration | `supabase migration new <name>` (from the repo root) |
 | Apply migrations to the real server | `supabase db push --remote` |
 | Server test (Phase 2) | `node --env-file=.env scripts/phase2-test.mjs` (from the repo root) |
+| Deploy server code (Edge Function) | `supabase functions deploy <name> --use-api --no-verify-jwt` (from the repo root; no Docker needed) |
+| Server secrets (LiveKit keys etc.) | `supabase secrets list` / `supabase secrets set NAME=value` (never put them in an app) |
+| Kiosk test app (dev build) for a phone | in `apps/kiosk`: `npx eas-cli build -p android --profile development`; then run `npx expo start --dev-client` and scan the QR in the installed app. Rebuild only after adding a package with native code |
 
 There is no unit-test framework. Server behaviour is checked with the scripts in `scripts/`, which call the Supabase REST API as a test operator (`TEST_ADMIN_EMAIL` / `TEST_ADMIN_PASSWORD` in the root `.env`). Run typecheck and lint before calling a change done.
 
@@ -228,9 +231,10 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] **Done when:** a student can log in, see contacts and balance, and log out (tested 2026-11-15)
 
 ### Phase 5: Calling and live billing (4–5 weeks, the hardest phase)
-- [ ] Audio and video calls through LiveKit
-- [ ] Per-minute deduction, live balance on screen, warning at 20 tokens, auto-end at zero
-- [ ] **Done when:** a call charges exactly as the billing table says
+- [x] Audio and video calls through LiveKit (kiosk test build via EAS; mute, camera, speaker; movable/swappable self-view)
+- [x] Per-minute deduction, live balance on screen, warning at 20 tokens, auto-end at zero
+- [x] **Done when:** a call charges exactly as the billing table says (11/11 server billing tests + real call, 2026-11-15)
+- [ ] **Before release:** switch off test join links (`supabase secrets set CALL_TEST_LINKS=off`)
 
 ### Phase 6: Parent app (5–6 weeks)
 - [ ] OTP login by phone with Gmail backup; one device at a time
@@ -276,6 +280,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - **Kiosks belong to operators (2026-11-15):** each kiosk is assigned to at most one operator (`kiosks.operator_id`); an operator can have many. Operators **see only their own kiosks**, read-only. Only **super users** can add, rename, assign, set/reset PINs, and switch kiosks off/on (one at a time, or all of one operator's at once). Kiosks are never deleted, only switched off. A kiosk counts as **active** if it checked in within the last 5 minutes.
 - **Kiosk pairing (2026-11-15):** the kiosk app signs in with a Supabase **anonymous** login (saved on the phone). A super user makes an 8-digit pairing code (10 minutes, single use, stored hashed) in the admin app; typing it on the phone runs `pair_kiosk`, which sets `kiosks.auth_user_id` to that login. Student login (`kiosk_student_login`) only works on a paired, switched-on kiosk and opens a row in `kiosk_sessions`. The kiosk never reads tables directly and never receives parents' phone numbers; it only calls `kiosk_*` functions. `kiosk_status` (every 60 s) doubles as the "still online" signal.
 - **One device at a time (2026-11-15):** a student ID can be logged in at only **one kiosk**; a new login ends the session on the other kiosk ("newest login wins", enforced by a unique index on open `kiosk_sessions`). Parents: same rule for their phone (build in Phase 6). Operators and super users **may** be logged in on many devices at once. The kiosk saves the open student session on the phone, so a refresh/restart within the 2-minute timeout brings the student back.
+- **Calls and billing (Phase 5, 2026-11-15):** the kiosk calls the `start-call` Edge Function, which runs `kiosk_start_call` as the kiosk and returns a LiveKit token (room `hb-<call id>`, kiosk identity `kiosk`, parent identity `parent-<slot>`). LiveKit Cloud sends webhooks to `livekit-webhook`: a parent joining starts the clock and charges minute 1; leaving ends the call. A `pg_cron` job (`bill-calls`, every 5 s) charges each minute as it starts (`call_charges` is unique per call+minute), marks 45-second ringing as missed, ends calls whose kiosk session ended, ends calls the balance can't pay, and calls `close-rooms` (via `pg_net`) to shut those LiveKit rooms. The kiosk only polls `kiosk_call_status` and displays it. Billing logic lives in `charge_due_minutes()` / `end_call()`. While `CALL_TEST_LINKS=on`, start-call also returns a meet.livekit.io join link for testing without the parent app.
 - **Staff active/inactive (2026-11-15):** super users switch staff on/off in the Staff screen (`set_staff_active`). Inactive staff are locked out at once (all rules check `is_staff()` = active). When deactivating an operator, their kiosks can be moved to another active operator. You can't deactivate yourself or the last active super user. Adding new staff is still done in the Supabase dashboard (adding from the app needs an Edge Function, later).
 
 ## 8. Open questions

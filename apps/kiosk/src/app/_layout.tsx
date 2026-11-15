@@ -1,4 +1,6 @@
-import { Stack } from 'expo-router';
+import '@/lib/livekit-setup'; // phones: switch on the calling engine first
+import { router, Stack } from 'expo-router';
+import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui';
@@ -9,6 +11,22 @@ import { colors } from '@/lib/theme';
 function Screens() {
   const { status, refresh } = useKiosk();
   const { session, restoring, secondsLeft, touched } = useSession();
+
+  // A student just logged in: always start at the contacts screen
+  // (never at a screen the app remembered from before, like an old call).
+  const sessionId = session?.id ?? null;
+  // (A login brought back after a refresh keeps its screen.)
+  const prevSessionId = useRef<string | null>(null);
+  const startingUp = useRef(true);
+  useEffect(() => {
+    if (restoring) return;
+    if (startingUp.current) {
+      startingUp.current = false; // the restored login (if any): stay where we are
+    } else if (sessionId && sessionId !== prevSessionId.current) {
+      router.replace('/home');
+    }
+    prevSessionId.current = sessionId;
+  }, [sessionId, restoring]);
 
   // Wait until we know whether a student was logged in before a refresh,
   // so the app comes back to the same screen.
@@ -61,6 +79,7 @@ function Screens() {
         <Stack.Protected guard={paired && loggedIn}>
           <Stack.Screen name="home" />
           <Stack.Screen name="notifications" />
+          <Stack.Screen name="call" options={{ gestureEnabled: false }} />
         </Stack.Protected>
       </Stack>
 

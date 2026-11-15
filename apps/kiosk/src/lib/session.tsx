@@ -33,6 +33,7 @@ type SessionState = {
   logout: (reason?: 'logout' | 'timeout') => Promise<void>;
   refresh: () => Promise<void>;
   touched: () => void; // call on every touch to reset the 2-minute timer
+  setInCall: (on: boolean) => void; // no automatic logout while a call is running
   endedMessage: string | null; // why the last session ended, if not by the student
 };
 
@@ -44,6 +45,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [endedMessage, setEndedMessage] = useState<string | null>(null);
   const lastTouch = useRef(Date.now());
   const lastSaved = useRef(0);
+  const inCall = useRef(false);
   const [secondsLeft, setSecondsLeft] = useState(IDLE_LOGOUT_SECONDS);
 
   // Remember the login on the phone, so a refresh or app restart doesn't lose it.
@@ -61,6 +63,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Save the time of the last touch now and then (not on every single touch).
     if (sessionId && Date.now() - lastSaved.current > 5000) save(sessionId);
   }, [sessionId, save]);
+
+  const setInCall = useCallback((on: boolean) => {
+    inCall.current = on;
+    lastTouch.current = Date.now();
+  }, []);
 
   // Show the login screen again, with a reason.
   const end = useCallback(
@@ -135,6 +142,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session) return;
     const tick = setInterval(() => {
+      if (inCall.current) lastTouch.current = Date.now(); // a call counts as activity
       const left = IDLE_LOGOUT_SECONDS - Math.floor((Date.now() - lastTouch.current) / 1000);
       setSecondsLeft(Math.max(0, left));
       if (left <= 0) logout('timeout');
@@ -147,7 +155,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [session, logout, refresh]);
 
   return (
-    <SessionContext.Provider value={{ session, restoring, secondsLeft, login, logout, refresh, touched, endedMessage }}>
+    <SessionContext.Provider value={{ session, restoring, secondsLeft, login, logout, refresh, touched, setInCall, endedMessage }}>
       {children}
     </SessionContext.Provider>
   );

@@ -20,7 +20,7 @@ export default function LoginScreen() {
     const err = await login(code);
     setBusy(false);
     if (err) setError(err);
-    else setCode(''); // the home screen opens by itself
+    else setCode(''); // the layout then opens the contacts screen
   }
 
   return (

@@ -1,3 +1,4 @@
+import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -51,7 +52,7 @@ export default function NotificationsScreen() {
         ) : (
           list.map((n) => (
             <View key={n.id} style={styles.item}>
-              <Text style={styles.bell}>📞</Text>
+              <MaterialIcons name="phone-callback" size={28} color={colors.primary} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.itemText}>{text(n)}</Text>
                 <Text style={styles.itemTime}>{ago(n.created_at)}</Text>
@@ -92,7 +93,6 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 10,
   },
-  bell: { fontSize: 26 },
   itemText: { fontSize: 18, fontWeight: '700', color: colors.text },
   itemTime: { fontSize: 14, color: colors.muted, marginTop: 4 },
   note: { fontSize: 13, color: colors.muted, textAlign: 'center', marginTop: 20 },

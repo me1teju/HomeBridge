@@ -1,0 +1,295 @@
+// Phones only: the live audio/video part of a call (LiveKit), with the call buttons.
+// It only shows and sends sound/pictures. All billing is done by the server.
+import {
+  AndroidAudioTypePresets,
+  AudioSession,
+  isTrackReference,
+  LiveKitRoom,
+  useLocalParticipant,
+  useTracks,
+  VideoTrack,
+} from '@livekit/react-native';
+import { MaterialIcons } from '@expo/vector-icons';
+import { Track } from 'livekit-client';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { colors } from '@/lib/theme';
+
+export type CallMediaProps = {
+  serverUrl: string;
+  token: string;
+  video: boolean;
+  contactName: string;
+  onDisconnected: () => void;
+  onHangUp: () => void;
+};
+
+export default function CallMedia({ serverUrl, token, video, contactName, onDisconnected, onHangUp }: CallMediaProps) {
+  // Use the phone's loudspeaker by default, like a kiosk should.
+  useEffect(() => {
+    (async () => {
+      await AudioSession.configureAudio({
+        android: { preferredOutputList: ['speaker'], audioTypeOptions: AndroidAudioTypePresets.communication },
+        ios: { defaultOutput: 'speaker' },
+      });
+      await AudioSession.startAudioSession();
+    })();
+    return () => {
+      AudioSession.stopAudioSession();
+    };
+  }, []);
+
+  return (
+    <LiveKitRoom
+      serverUrl={serverUrl}
+      token={token}
+      connect
+      audio
+      video={video}
+      options={{ adaptiveStream: { pixelDensity: 'screen' } }}
+      onDisconnected={onDisconnected}>
+      <Views video={video} contactName={contactName} />
+      <Controls video={video} onHangUp={onHangUp} />
+    </LiveKitRoom>
+  );
+}
+
+// Size of the small picture, and where it may sit (clear of the top bar and the buttons).
+const TILE_W = 110;
+const TILE_H = 160;
+const MARGIN = 16;
+const TOP_SAFE = 150;
+const BOTTOM_SAFE = 150;
+type Corner = 'tl' | 'tr' | 'bl' | 'br';
+
+function cornerXY(c: Corner, w: number, h: number) {
+  return {
+    x: c.endsWith('l') ? MARGIN : w - TILE_W - MARGIN,
+    y: c.startsWith('t') ? TOP_SAFE : h - TILE_H - BOTTOM_SAFE,
+  };
+}
+
+// Big picture + small picture, like WhatsApp:
+//  • drag the small picture: it snaps to the nearest corner
+//  • tap the small picture: the two pictures swap places
+function Views({ video, contactName }: { video: boolean; contactName: string }) {
+  const tracks = useTracks([Track.Source.Camera], { onlySubscribed: false });
+  const remote = tracks.find((t) => !t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted);
+  const local = tracks.find((t) => t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted);
+
+  const [swapped, setSwapped] = useState(false); // false = family big, student small
+  const box = useRef({ w: 0, h: 0 });
+  const corner = useRef<Corner>('br');
+  const pos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+
+  const pan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderMove: (_e, g) => {
+        const start = cornerXY(corner.current, box.current.w, box.current.h);
+        pos.setValue({ x: start.x + g.dx, y: start.y + g.dy });
+      },
+      onPanResponderRelease: (_e, g) => {
+        const { w, h } = box.current;
+        const start = cornerXY(corner.current, w, h);
+        if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) {
+          setSwapped((v) => !v); // a tap, not a drag
+        } else {
+          // Snap to the nearest corner
+          const cx = start.x + g.dx + TILE_W / 2;
+          const cy = start.y + g.dy + TILE_H / 2;
+          corner.current = `${cy < h / 2 ? 't' : 'b'}${cx < w / 2 ? 'l' : 'r'}` as Corner;
+        }
+        Animated.spring(pos, { toValue: cornerXY(corner.current, w, h), useNativeDriver: false }).start();
+      },
+    }),
+  ).current;
+
+  if (!video) {
+    // Audio call: just the family member's initial
+    return <Avatar letter={contactName} />;
+  }
+
+  // What goes in the big and the small place
+  const family = (small: boolean) =>
+    remote && isTrackReference(remote) ? (
+      <VideoTrack
+        key={`family-${small}`}
+        trackRef={remote}
+        style={styles.fill}
+        objectFit="cover"
+        zOrder={small ? 1 : 0}
+      />
+    ) : (
+      <Avatar letter={contactName} small={small} />
+    );
+  const me = (small: boolean) =>
+    local && isTrackReference(local) ? (
+      <VideoTrack
+        key={`me-${small}`}
+        trackRef={local}
+        style={styles.fill}
+        objectFit="cover"
+        mirror
+        zOrder={small ? 1 : 0}
+      />
+    ) : (
+      <View style={[styles.fill, styles.center]}>
+        <MaterialIcons name="videocam-off" size={small ? 28 : 56} color="#dfe7ff" />
+      </View>
+    );
+
+  return (
+    <View
+      style={styles.fill}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        box.current = { w: width, h: height };
+        pos.setValue(cornerXY(corner.current, width, height));
+      }}>
+      {/* Big picture. zOrder 0 = underneath. */}
+      {swapped ? me(false) : family(false)}
+
+      {/* Small picture: drag to move, tap to swap. zOrder 1 = drawn on top
+          (without it, Android hides it behind the big one). */}
+      <Animated.View style={[styles.self, { transform: pos.getTranslateTransform() }]} {...pan.panHandlers}>
+        {swapped ? family(true) : me(true)}
+      </Animated.View>
+    </View>
+  );
+}
+
+function Avatar({ letter, small }: { letter: string; small?: boolean }) {
+  return (
+    <View style={[styles.fill, styles.center]}>
+      <View style={[styles.avatar, small && styles.avatarSmall]}>
+        <Text style={[styles.avatarText, small && { fontSize: 28 }]}>{letter.slice(0, 1).toUpperCase()}</Text>
+      </View>
+    </View>
+  );
+}
+
+// The buttons at the bottom: mute, camera, end, speaker.
+function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void }) {
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const [speaker, setSpeaker] = useState(true);
+
+  async function toggleSpeaker() {
+    const next = !speaker;
+    if (Platform.OS === 'android') await AudioSession.selectAudioOutput(next ? 'speaker' : 'earpiece');
+    else await AudioSession.selectAudioOutput(next ? 'force_speaker' : 'default');
+    setSpeaker(next);
+  }
+
+  return (
+    <SafeAreaView edges={['bottom']} style={styles.bar}>
+      <View style={styles.row}>
+        <Round
+          icon={isMicrophoneEnabled ? 'mic' : 'mic-off'}
+          label={isMicrophoneEnabled ? 'Mute' : 'Unmute'}
+          off={!isMicrophoneEnabled}
+          onPress={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}
+        />
+        {video ? (
+          <Round
+            icon={isCameraEnabled ? 'videocam' : 'videocam-off'}
+            label={isCameraEnabled ? 'Camera' : 'Camera off'}
+            off={!isCameraEnabled}
+            onPress={() => localParticipant.setCameraEnabled(!isCameraEnabled)}
+          />
+        ) : null}
+
+        <Pressable style={({ pressed }) => [styles.end, pressed && { opacity: 0.7 }]} onPress={onHangUp}>
+          <MaterialIcons name="call-end" size={34} color="#fff" />
+        </Pressable>
+
+        <Round icon={speaker ? 'volume-up' : 'hearing'} label={speaker ? 'Speaker' : 'Earpiece'} onPress={toggleSpeaker} />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function Round({
+  icon,
+  label,
+  onPress,
+  off,
+  disabled,
+}: {
+  icon: keyof typeof MaterialIcons.glyphMap;
+  label: string;
+  onPress: () => void;
+  off?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.roundWrap, (pressed || disabled) && { opacity: 0.5 }]}>
+      <View style={[styles.round, off && styles.roundOff]}>
+        <MaterialIcons name={icon} size={28} color={off ? colors.text : '#fff'} />
+      </View>
+      <Text style={styles.roundLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1b2a41' },
+  avatar: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: '#e3ebff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 60, fontWeight: '800', color: colors.primary },
+  self: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: TILE_W,
+    height: TILE_H,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#fff',
+    backgroundColor: '#1b2a41',
+  },
+  avatarSmall: { width: 60, height: 60, borderRadius: 30 },
+  bar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 14,
+    paddingBottom: 18,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  row: { flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'flex-start' },
+  roundWrap: { alignItems: 'center', width: 70 },
+  round: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // "off" (muted / camera off) = white button with dark icon, so it stands out
+  roundOff: { backgroundColor: '#ffffff' },
+  roundLabel: { color: '#fff', fontSize: 13, marginTop: 6, fontWeight: '600' },
+  end: {
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -8,
+  },
+});
