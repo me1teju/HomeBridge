@@ -158,7 +158,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] Workspace folder structure, CLAUDE.md, .gitignore, .env.example
 - [ ] Install tools: Claude Code, Git, GitHub account, Node.js (Git and Node are already installed)
 - [ ] Framework chosen: Expo + TypeScript ✔ (decided)
-- [x] Supabase project created (ref `kwduvmepzxatyxldgdqs`)
+- [x] Supabase project created (ref `vcxzqnjvvjvdoxdjjrtk`, Mumbai)
 - [x] LiveKit Cloud project created (`p_3qfwzo7qs4a`)
 - [x] GitHub account
 - [ ] Supabase CLI installed and project linked
