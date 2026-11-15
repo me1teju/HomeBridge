@@ -35,8 +35,9 @@ function canStillUndo(createdAt: string, now: number) {
 
 export default function RechargeScreen() {
   const { staff } = useAuth();
-  const [code, setCode] = useState('');
-  const [student, setStudent] = useState<Student | null>(null);
+  const [query, setQuery] = useState(''); // what's typed: an ID or part of a name
+  const [matches, setMatches] = useState<Student[]>([]);
+  const [student, setStudent] = useState<Student | null>(null); // the one picked from the list
   const [lookup, setLookup] = useState<'idle' | 'searching' | 'notfound'>('idle');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,34 +52,54 @@ export default function RechargeScreen() {
     return () => clearInterval(t);
   }, []);
 
-  // Find the student as the ID is typed (after a short pause).
+  // As you type an ID or a name, show matching students in a drop-down list.
   useEffect(() => {
-    const id = code.trim().toUpperCase();
-    setStudent(null);
+    // Only letters, numbers, spaces and dashes, so the search can't break the query.
+    const q = query.trim().replace(/[^A-Za-z0-9 -]/g, '');
     setError(null);
-    if (id.length < 3) return setLookup('idle');
+    if (q.length < 2) {
+      setMatches([]);
+      return setLookup('idle');
+    }
     setLookup('searching');
     let cancelled = false;
     const timer = setTimeout(async () => {
       const { data, error } = await supabase
         .from('students')
         .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
-        .eq('student_code', id)
         .is('deleted_at', null)
-        .maybeSingle();
+        .or(`student_code.ilike.%${q}%,full_name.ilike.%${q}%`)
+        .order('student_code')
+        .limit(8);
       if (cancelled) return;
       if (error) {
         setLookup('idle');
         return setError(error.message);
       }
-      setStudent(data as Student | null);
-      setLookup(data ? 'idle' : 'notfound');
-    }, 350);
+      // An exact ID match goes to the top of the list.
+      const exact = q.toUpperCase();
+      const list = ((data ?? []) as Student[]).sort(
+        (a, b) => Number(b.student_code === exact) - Number(a.student_code === exact),
+      );
+      setMatches(list);
+      setLookup(list.length ? 'idle' : 'notfound');
+    }, 300);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [code]);
+  }, [query]);
+
+  function pick(s: Student) {
+    setStudent(s);
+    setMatches([]);
+    setError(null);
+  }
+
+  function changeStudent() {
+    setStudent(null);
+    setQuery('');
+  }
 
   // This operator's recharges since midnight (for counting cash).
   const loadToday = useCallback(async () => {
@@ -134,7 +155,7 @@ export default function RechargeScreen() {
 
   function nextStudent() {
     setDone(null);
-    setCode('');
+    changeStudent();
   }
 
   // Undo a recharge (server checks: own recharge or super user, within 15 min, tokens unspent).
@@ -191,26 +212,51 @@ export default function RechargeScreen() {
         </Card>
       ) : (
         // ---- Find student, then pick amount ----
-        <Card title="Student ID">
-          <TextInput
-            style={styles.codeInput}
-            value={code}
-            onChangeText={(t) => setCode(t.toUpperCase())}
-            placeholder="Type the ID from the card"
-            placeholderTextColor={colors.muted}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            autoFocus
-            editable={!busy}
-          />
+        <Card title="Student">
+          {!student ? (
+            <>
+              <TextInput
+                style={styles.codeInput}
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Type student ID or name"
+                placeholderTextColor={colors.muted}
+                autoCorrect={false}
+                autoFocus
+                // Enter picks the top match
+                onSubmitEditing={() => matches[0] && pick(matches[0])}
+              />
 
-          {lookup === 'searching' ? (
-            <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} />
-          ) : lookup === 'notfound' ? (
-            <Message text={`No student with ID ${code.trim().toUpperCase()}.`} />
-          ) : null}
+              {lookup === 'searching' && matches.length === 0 ? (
+                <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} />
+              ) : lookup === 'notfound' ? (
+                <Message text={`No student matches "${query.trim()}".`} />
+              ) : null}
 
-          {student ? (
+              {/* Drop-down list of matches */}
+              {matches.length > 0 ? (
+                <View style={styles.dropdown}>
+                  {matches.map((m, i) => (
+                    <Pressable
+                      key={m.id}
+                      onPress={() => pick(m)}
+                      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                        styles.option,
+                        i > 0 && styles.optionBorder,
+                        (pressed || hovered) && styles.optionActive,
+                      ]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.optionCode}>{m.student_code}</Text>
+                        <Text style={styles.optionName}>{m.full_name}</Text>
+                      </View>
+                      {m.is_blocked ? <Badge text="Blocked" tone="danger" /> : null}
+                      <Text style={styles.optionBalance}>{prettyTokens(m.balance)}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+            </>
+          ) : (
             <>
               <View style={styles.found}>
                 <View style={{ flex: 1 }}>
@@ -242,8 +288,9 @@ export default function RechargeScreen() {
                 ))}
               </View>
               {busy ? <ActivityIndicator color={colors.primary} style={{ marginTop: 12 }} /> : null}
+              <Button variant="link" title="Change student" onPress={changeStudent} disabled={busy} />
             </>
-          ) : null}
+          )}
 
           <Message text={error} />
         </Card>
@@ -309,6 +356,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     marginTop: 8,
   },
+  dropdown: {
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.card,
+    overflow: 'hidden',
+  },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  optionBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  optionActive: { backgroundColor: '#f0f4ff' },
+  optionCode: { fontSize: 16, fontWeight: '700', color: colors.text },
+  optionName: { fontSize: 14, color: colors.muted, marginTop: 1 },
+  optionBalance: { fontSize: 15, fontWeight: '600', color: colors.primary, minWidth: 44, textAlign: 'right' },
   found: {
     flexDirection: 'row',
     alignItems: 'center',
