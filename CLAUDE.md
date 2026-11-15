@@ -168,10 +168,10 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] **Done when:** a test app runs on your own phone (apps/hello, tested 2026-11-15)
 
 ### Phase 2: Server and database (3–4 weeks)
-- [ ] Tables: admins/operators, students, parents, student–parent links, recharges, calls, notifications, kiosk devices
-- [ ] Logins and roles: admin, operator, kiosk, parent
-- [ ] Token deduction runs on the server only (with database rules that block apps from changing balances)
-- [ ] **Done when:** you can create a student and a recharge through the server and see them in the database
+- [x] Tables: admins/operators, students, parents, student–parent links, recharges, calls, notifications, kiosk devices
+- [x] Logins and roles: admin and operator (email + password, `staff` table). Kiosk login comes in Phase 4, parent OTP login in Phase 6
+- [x] Apps can't change balances: only server functions can (tested). The per-minute call deduction function itself comes in Phase 5
+- [x] **Done when:** you can create a student and a recharge through the server and see them in the database (`scripts/phase2-test.mjs`: 10/10 passed, 2026-11-15)
 
 ### Phase 3: Admin app (3 weeks)
 - [ ] Login, student IDs, contacts, blocking
