@@ -1,24 +1,81 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
-import { colors } from '@/lib/theme';
+import { useSession } from '@/lib/session';
+import { colors, radius } from '@/lib/theme';
 
-// Placeholder: the student login screen comes in the next step.
-export default function HomeScreen() {
+// Student login: ID only (the server checks it's real, not blocked, and that this is a registered kiosk).
+export default function LoginScreen() {
   const { status } = useKiosk();
-  const name = status.state === 'ready' ? status.kioskName : '';
+  const { login, endedMessage } = useSession();
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onLogin() {
+    if (!code.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    const err = await login(code);
+    setBusy(false);
+    if (err) setError(err);
+    else setCode(''); // the home screen opens by itself
+  }
 
   return (
-    <View style={styles.screen}>
-      <Text style={styles.title}>Kiosk registered ✓</Text>
-      <Text style={styles.sub}>This phone is {name}.</Text>
-      <Text style={styles.note}>Student login comes in the next step.</Text>
-    </View>
+    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={styles.card}>
+        <Text style={styles.brand}>HomeBridge</Text>
+        <Text style={styles.title}>Call your family</Text>
+        <Text style={styles.label}>Type your student ID</Text>
+        <TextInput
+          style={styles.input}
+          value={code}
+          onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+          placeholder="e.g. 22CS101"
+          placeholderTextColor={colors.border}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoFocus
+          maxLength={20}
+          editable={!busy}
+          onSubmitEditing={onLogin}
+        />
+        <Message text={error ?? (code ? null : endedMessage)} />
+        <Button title="Log in" onPress={onLogin} disabled={!code.trim()} busy={busy} />
+      </View>
+      {status.state === 'ready' ? <Text style={styles.kiosk}>{status.kioskName}</Text> : null}
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
-  title: { fontSize: 28, fontWeight: '800', color: colors.success },
-  sub: { fontSize: 20, color: colors.text },
-  note: { fontSize: 15, color: colors.muted, marginTop: 12 },
+  screen: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: colors.background },
+  card: {
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: colors.card,
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 28,
+  },
+  brand: { fontSize: 16, fontWeight: '800', color: colors.primary, letterSpacing: 1 },
+  title: { fontSize: 30, fontWeight: '800', color: colors.text, marginTop: 4 },
+  label: { fontSize: 16, fontWeight: '600', color: colors.muted, marginTop: 24, marginBottom: 8 },
+  input: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    fontSize: 30,
+    fontWeight: '800',
+    letterSpacing: 2,
+    textAlign: 'center',
+    color: colors.text,
+    backgroundColor: '#fff',
+  },
+  kiosk: { marginTop: 16, fontSize: 13, color: colors.muted },
 });

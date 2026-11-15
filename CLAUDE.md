@@ -221,9 +221,11 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] **Done when:** an operator can recharge and every entry shows up in the history (tested 2026-11-15)
 
 ### Phase 4: Kiosk app basics (2–3 weeks)
-- [ ] ID login, contacts, balance, logout, 2-minute auto-logout
-- [ ] Notifications screen with 7-day expiry
-- [ ] **Done when:** a student can log in, see contacts and balance, and log out
+- [x] Kiosk pairing with an 8-digit code from the admin app (super users)
+- [x] ID login, contacts, balance, logout, 2-minute auto-logout (with "Still there?" warning)
+- [x] One kiosk at a time per student ID; login survives a refresh
+- [x] Notifications screen with 7-day expiry
+- [x] **Done when:** a student can log in, see contacts and balance, and log out (tested 2026-11-15)
 
 ### Phase 5: Calling and live billing (4–5 weeks, the hardest phase)
 - [ ] Audio and video calls through LiveKit
@@ -273,6 +275,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - **Who sees recharges:** operators see only their **own**; super users see **everyone's**.
 - **Kiosks belong to operators (2026-11-15):** each kiosk is assigned to at most one operator (`kiosks.operator_id`); an operator can have many. Operators **see only their own kiosks**, read-only. Only **super users** can add, rename, assign, set/reset PINs, and switch kiosks off/on (one at a time, or all of one operator's at once). Kiosks are never deleted, only switched off. A kiosk counts as **active** if it checked in within the last 5 minutes.
 - **Kiosk pairing (2026-11-15):** the kiosk app signs in with a Supabase **anonymous** login (saved on the phone). A super user makes an 8-digit pairing code (10 minutes, single use, stored hashed) in the admin app; typing it on the phone runs `pair_kiosk`, which sets `kiosks.auth_user_id` to that login. Student login (`kiosk_student_login`) only works on a paired, switched-on kiosk and opens a row in `kiosk_sessions`. The kiosk never reads tables directly and never receives parents' phone numbers; it only calls `kiosk_*` functions. `kiosk_status` (every 60 s) doubles as the "still online" signal.
+- **One device at a time (2026-11-15):** a student ID can be logged in at only **one kiosk**; a new login ends the session on the other kiosk ("newest login wins", enforced by a unique index on open `kiosk_sessions`). Parents: same rule for their phone (build in Phase 6). Operators and super users **may** be logged in on many devices at once. The kiosk saves the open student session on the phone, so a refresh/restart within the 2-minute timeout brings the student back.
 - **Staff active/inactive (2026-11-15):** super users switch staff on/off in the Staff screen (`set_staff_active`). Inactive staff are locked out at once (all rules check `is_staff()` = active). When deactivating an operator, their kiosks can be moved to another active operator. You can't deactivate yourself or the last active super user. Adding new staff is still done in the Supabase dashboard (adding from the app needs an Edge Function, later).
 
 ## 8. Open questions

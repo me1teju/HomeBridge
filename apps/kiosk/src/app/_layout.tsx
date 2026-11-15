@@ -3,12 +3,16 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui';
 import { KioskProvider, useKiosk } from '@/lib/kiosk';
+import { IDLE_WARNING_SECONDS, SessionProvider, useSession } from '@/lib/session';
 import { colors } from '@/lib/theme';
 
 function Screens() {
   const { status, refresh } = useKiosk();
+  const { session, restoring, secondsLeft, touched } = useSession();
 
-  if (status.state === 'loading') {
+  // Wait until we know whether a student was logged in before a refresh,
+  // so the app comes back to the same screen.
+  if (status.state === 'loading' || (status.state === 'ready' && restoring)) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -38,26 +42,51 @@ function Screens() {
   }
 
   const paired = status.state === 'ready';
+  const loggedIn = session !== null;
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
-      {/* First start: register this phone with a pairing code */}
-      <Stack.Protected guard={!paired}>
-        <Stack.Screen name="setup" />
-      </Stack.Protected>
+    // Every touch anywhere resets the 2-minute automatic logout.
+    <View style={{ flex: 1 }} onTouchStart={touched}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+        {/* First start: register this phone with a pairing code */}
+        <Stack.Protected guard={!paired}>
+          <Stack.Screen name="setup" />
+        </Stack.Protected>
 
-      {/* A registered kiosk */}
-      <Stack.Protected guard={paired}>
-        <Stack.Screen name="index" />
-      </Stack.Protected>
-    </Stack>
+        {/* A registered kiosk, nobody logged in: student login */}
+        <Stack.Protected guard={paired && !loggedIn}>
+          <Stack.Screen name="index" />
+        </Stack.Protected>
+
+        {/* A student is logged in */}
+        <Stack.Protected guard={paired && loggedIn}>
+          <Stack.Screen name="home" />
+          <Stack.Screen name="notifications" />
+        </Stack.Protected>
+      </Stack>
+
+      {/* "Still there?" warning just before the automatic logout */}
+      {loggedIn && secondsLeft <= IDLE_WARNING_SECONDS ? (
+        <View style={styles.overlay}>
+          <View style={styles.warning}>
+            <Text style={styles.big}>Still there?</Text>
+            <Text style={styles.small}>You will be logged out in {secondsLeft} seconds.</Text>
+            <View style={{ width: 260 }}>
+              <Button title="I'm still here" onPress={touched} />
+            </View>
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 export default function RootLayout() {
   return (
     <KioskProvider>
-      <Screens />
-      <StatusBar style="dark" />
+      <SessionProvider>
+        <Screens />
+        <StatusBar style="dark" />
+      </SessionProvider>
     </KioskProvider>
   );
 }
@@ -73,4 +102,20 @@ const styles = StyleSheet.create({
   },
   big: { fontSize: 26, fontWeight: '800', color: colors.text, textAlign: 'center' },
   small: { fontSize: 16, color: colors.muted, textAlign: 'center' },
+  overlay: {
+    position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: 'rgba(27, 42, 65, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  warning: {
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    padding: 28,
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+    maxWidth: 420,
+  },
 });

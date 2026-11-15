@@ -1,0 +1,160 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from './supabase';
+
+// The student who is logged in at this kiosk right now (or nobody).
+// The server checks every step: the ID must exist, not be blocked, and this
+// phone must be a registered kiosk. The kiosk never sees parents' phone numbers.
+
+export const IDLE_LOGOUT_SECONDS = 120; // spec: log out after 2 minutes without a touch
+export const IDLE_WARNING_SECONDS = 15; // show "Still there?" this long before
+const REFRESH_SECONDS = 15; // re-check balance, notifications, blocking, other-kiosk login
+const SAVED_KEY = 'homebridge.student_session';
+
+export type Contact = { slot: 1 | 2 | 3; name: string };
+export type Notice = {
+  id: number;
+  kind: 'call_me';
+  slot: number | null;
+  contact_name: string | null;
+  created_at: string;
+};
+export type StudentView = {
+  student: { code: string; name: string; balance: number };
+  contacts: Contact[];
+  notifications: Notice[];
+};
+
+type SessionState = {
+  session: (StudentView & { id: string }) | null;
+  restoring: boolean; // true while checking for a login saved before a refresh
+  secondsLeft: number; // until automatic logout
+  login: (studentCode: string) => Promise<string | null>; // error message, or null if it worked
+  logout: (reason?: 'logout' | 'timeout') => Promise<void>;
+  refresh: () => Promise<void>;
+  touched: () => void; // call on every touch to reset the 2-minute timer
+  endedMessage: string | null; // why the last session ended, if not by the student
+};
+
+const SessionContext = createContext<SessionState | null>(null);
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<SessionState['session']>(null);
+  const [restoring, setRestoring] = useState(true); // checking for a saved login at start-up
+  const [endedMessage, setEndedMessage] = useState<string | null>(null);
+  const lastTouch = useRef(Date.now());
+  const lastSaved = useRef(0);
+  const [secondsLeft, setSecondsLeft] = useState(IDLE_LOGOUT_SECONDS);
+
+  // Remember the login on the phone, so a refresh or app restart doesn't lose it.
+  const save = useCallback((id: string | null) => {
+    lastSaved.current = Date.now();
+    const write = id
+      ? AsyncStorage.setItem(SAVED_KEY, JSON.stringify({ id, lastTouch: lastTouch.current }))
+      : AsyncStorage.removeItem(SAVED_KEY);
+    write.catch(() => {}); // not critical
+  }, []);
+
+  const sessionId = session?.id ?? null;
+  const touched = useCallback(() => {
+    lastTouch.current = Date.now();
+    // Save the time of the last touch now and then (not on every single touch).
+    if (sessionId && Date.now() - lastSaved.current > 5000) save(sessionId);
+  }, [sessionId, save]);
+
+  // Show the login screen again, with a reason.
+  const end = useCallback(
+    (message: string | null) => {
+      setSession(null);
+      setEndedMessage(message);
+      save(null);
+    },
+    [save],
+  );
+
+  // At start-up: was a student logged in before the refresh/restart?
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(SAVED_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw) as { id: string; lastTouch: number };
+        const idle = (Date.now() - saved.lastTouch) / 1000;
+        if (idle >= IDLE_LOGOUT_SECONDS) {
+          // Too long ago: close it on the server too.
+          await supabase.rpc('kiosk_student_logout', { p_session_id: saved.id, p_reason: 'timeout' });
+          return end('You were logged out because nobody touched the screen for 2 minutes.');
+        }
+        const { data, error } = await supabase.rpc('kiosk_session_view', { p_session_id: saved.id });
+        if (error) return end(/blocked|Session ended/i.test(error.message) ? error.message : null);
+        lastTouch.current = saved.lastTouch;
+        setSession({ id: saved.id, ...(data as StudentView) });
+      } catch {
+        // Saved data unreadable: just start at the login screen.
+      } finally {
+        setRestoring(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const login = useCallback(
+    async (studentCode: string) => {
+      const { data, error } = await supabase.rpc('kiosk_student_login', { p_student_code: studentCode });
+      if (error) return error.message;
+      lastTouch.current = Date.now();
+      setEndedMessage(null);
+      setSession({ id: data.session_id, ...(data as StudentView) });
+      save(data.session_id);
+      return null;
+    },
+    [save],
+  );
+
+  const logout = useCallback(
+    async (reason: 'logout' | 'timeout' = 'logout') => {
+      const id = session?.id;
+      end(reason === 'timeout' ? 'You were logged out because nobody touched the screen for 2 minutes.' : null);
+      if (id) await supabase.rpc('kiosk_student_logout', { p_session_id: id, p_reason: reason });
+    },
+    [session?.id, end],
+  );
+
+  const refresh = useCallback(async () => {
+    if (!session) return;
+    const { data, error } = await supabase.rpc('kiosk_session_view', { p_session_id: session.id });
+    if (error) {
+      // Blocked, logged in at another kiosk, or closed: back to the login screen.
+      if (/blocked|Session ended/i.test(error.message)) end(error.message);
+      return; // other errors (e.g. no internet): keep showing the last data
+    }
+    setSession((old) => (old && old.id === session.id ? { id: old.id, ...(data as StudentView) } : old));
+  }, [session, end]);
+
+  // While someone is logged in: count down to automatic logout, and refresh now and then.
+  useEffect(() => {
+    if (!session) return;
+    const tick = setInterval(() => {
+      const left = IDLE_LOGOUT_SECONDS - Math.floor((Date.now() - lastTouch.current) / 1000);
+      setSecondsLeft(Math.max(0, left));
+      if (left <= 0) logout('timeout');
+    }, 1000);
+    const again = setInterval(refresh, REFRESH_SECONDS * 1000);
+    return () => {
+      clearInterval(tick);
+      clearInterval(again);
+    };
+  }, [session, logout, refresh]);
+
+  return (
+    <SessionContext.Provider value={{ session, restoring, secondsLeft, login, logout, refresh, touched, endedMessage }}>
+      {children}
+    </SessionContext.Provider>
+  );
+}
+
+export function useSession() {
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error('useSession must be used inside SessionProvider');
+  return ctx;
+}
