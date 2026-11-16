@@ -412,7 +412,7 @@ function RechargeItem({ r, showStaff }: { r: RechargeRow; showStaff: boolean }) 
   );
 }
 
-// A contact fee: credits taken from the student when a contact was added.
+// A contact fee: tokens taken from the student when a contact was added.
 function FeeItem({ f, showStaff }: { f: ContactFee; showStaff: boolean }) {
   const rev = feeReversal(f);
   if (f.corrects_fee_id !== null) {
@@ -447,7 +447,7 @@ function FeeItem({ f, showStaff }: { f: ContactFee; showStaff: boolean }) {
         </Text>
         {rev ? (
           <Text style={styles.itemSub}>
-            Undone at {timeLabel(rev.created_at)} by {rev.staff_name} · {f.amount} credits given back
+            Undone at {timeLabel(rev.created_at)} by {rev.staff_name} · {f.amount} tokens given back
           </Text>
         ) : null}
       </View>

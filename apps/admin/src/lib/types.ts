@@ -30,7 +30,7 @@ export function prettyTokens(n: number | string) {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
-// Adding a contact costs this many credits. Must match c_fee in set_student_contact().
+// Adding a contact costs this many tokens. Must match c_fee in set_student_contact().
 export const CONTACT_FEE = 50;
 
 export type ContactFee = {

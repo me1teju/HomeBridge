@@ -96,7 +96,7 @@ export default function StudentScreen() {
 
       <Card title="Contacts (up to 5)">
         <Text style={styles.help}>
-          These are the only numbers this student can call. Adding a contact costs {CONTACT_FEE} credits (changing a
+          These are the only numbers this student can call. Adding a contact costs {CONTACT_FEE} tokens (changing a
           contact's number counts as a new contact; changing only the name is free).
         </Text>
         <RecentFees fees={fees} onUndone={load} />
@@ -197,14 +197,14 @@ function ContactSlot({
     if (isNew && !freeFix) {
       if (balance < CONTACT_FEE) {
         return setError(
-          `Not enough credits. Please recharge before adding a contact (adding a contact costs ${CONTACT_FEE} credits; the balance is ${prettyTokens(balance)}).`,
+          `Not enough tokens. Please recharge before adding a contact (adding a contact costs ${CONTACT_FEE} tokens; the balance is ${prettyTokens(balance)}).`,
         );
       }
       const ok = await confirm(
         contact ? 'Change the number?' : 'Add contact?',
-        `${contact ? 'A new number counts as a new contact and costs' : 'Adding a contact costs'} ${CONTACT_FEE} credits. ` +
-          `Balance: ${prettyTokens(balance)} → ${prettyTokens(balance - CONTACT_FEE)} credits.`,
-        `Yes, charge ${CONTACT_FEE} credits`,
+        `${contact ? 'A new number counts as a new contact and costs' : 'Adding a contact costs'} ${CONTACT_FEE} tokens. ` +
+          `Balance: ${prettyTokens(balance)} → ${prettyTokens(balance - CONTACT_FEE)} tokens.`,
+        `Yes, charge ${CONTACT_FEE} tokens`,
       );
       if (!ok) return;
     }
@@ -333,7 +333,7 @@ function RecentFees({ fees, onUndone }: { fees: ContactFee[]; onUndone: () => vo
       : `contact ${f.slot} becomes empty`;
     const ok = await confirm(
       'Undo contact fee?',
-      `${f.amount} credits go back to the student. ${now.contact_name} (${prettyPhone(now.phone)}) is removed and ${before}.`,
+      `${f.amount} tokens go back to the student. ${now.contact_name} (${prettyPhone(now.phone)}) is removed and ${before}.`,
       'Undo',
     );
     if (!ok) return;
@@ -357,7 +357,7 @@ function RecentFees({ fees, onUndone }: { fees: ContactFee[]; onUndone: () => vo
           <View key={f.id} style={styles.feeRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.feeText}>
-                Contact {f.slot}: {current(f).contact_name} · {f.amount} credits
+                Contact {f.slot}: {current(f).contact_name} · {f.amount} tokens
               </Text>
               {current(f) !== f ? <Text style={styles.feeSub}>Number fixed for free</Text> : null}
               <Text style={styles.feeSub}>
