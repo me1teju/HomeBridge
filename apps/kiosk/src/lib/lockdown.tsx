@@ -68,7 +68,9 @@ type LockdownState = {
 const LockdownContext = createContext<LockdownState | null>(null);
 
 export function LockdownProvider({ children }: { children: ReactNode }) {
-  const [kioskPhone] = useState(() => KioskLock.isKioskPhone());
+  // Re-checked whenever the app comes to the front: the phone may have been made a
+  // kiosk (adb) or stopped being one ("Remove kiosk setup") while the app was running.
+  const [kioskPhone, setKioskPhone] = useState(() => KioskLock.isKioskPhone());
   const [maintenance, setMaintenance] = useState(false);
   const [pinPadOpen, setPinPadOpen] = useState(false);
   const maintenanceRef = useRef(false);
@@ -78,16 +80,17 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
 
   // Lock at start-up, and again whenever the app comes back to the front.
   useEffect(() => {
-    if (!kioskPhone) return;
     const lockIfNeeded = () => {
-      if (!maintenanceRef.current && !KioskLock.isLocked()) KioskLock.lock().catch(() => {});
+      const owner = KioskLock.isKioskPhone();
+      setKioskPhone(owner);
+      if (owner && !maintenanceRef.current && !KioskLock.isLocked()) KioskLock.lock().catch(() => {});
     };
     lockIfNeeded();
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') lockIfNeeded();
     });
     return () => sub.remove();
-  }, [kioskPhone]);
+  }, []);
 
   // Unlocks made offline: send them now and every minute.
   useEffect(() => {
@@ -144,7 +147,10 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
 
   const removeKioskSetup = useCallback(async () => {
     await KioskLock.removeKioskSetup();
-    setMaintenance(true);
+    // No longer a kiosk phone: nothing to unlock any more. If it's made a kiosk
+    // again (adb), the next time the app comes to the front it locks by itself.
+    setKioskPhone(false);
+    setMaintenance(false);
   }, []);
 
   const value: LockdownState = {

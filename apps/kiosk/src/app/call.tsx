@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
 import { useSession } from '@/lib/session';
@@ -102,6 +102,15 @@ export default function CallScreen() {
   const [addedLinks, setAddedLinks] = useState<Record<number, string>>({});
 
   const over = status ? !['ringing', 'connected'].includes(status.status) : false;
+
+  // Android's Back button does nothing while a call is running: only the red End
+  // button ends a call. (Still works on "Starting the call…", so nobody gets stuck.)
+  const inCall = useRef(false);
+  inCall.current = !!call && !over && !error;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => inCall.current);
+    return () => sub.remove();
+  }, []);
 
   // 1. Start the call (the server checks tokens, contact, kiosk, session).
   useEffect(() => {

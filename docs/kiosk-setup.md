@@ -54,8 +54,23 @@ You do this **once per phone**. It takes about 15 minutes.
 
 ## Giving a phone back (no longer a kiosk)
 
-Unlock it, press **More → Remove kiosk setup**. The phone becomes a normal phone again (you may still want to
-factory reset it). To make it a kiosk again, start from step 1.
+Unlock it, press **More → Remove kiosk setup**. The lockdown ends and the app is no longer Device Owner (you may
+still want to factory reset it). The phone **stays paired** to its kiosk on the server, so students can still log in;
+switch the kiosk off in the admin app if it shouldn't be used.
+
+Android may keep HomeBridge as the **default home app**: change it in Settings → Apps → Choose default apps →
+Home app (e.g. "One UI Home" on Samsung).
+
+**To make it a kiosk again** (tested on a Samsung, 2026-11-16): no factory reset needed, as long as there are still
+no accounts on the phone. Plug it in and run the step 7 command once:
+
+```
+C:\platform-tools\adb.exe shell dpm set-device-owner com.homebridge.kiosk/expo.modules.kiosklock.KioskAdminReceiver
+```
+
+It should say `Success`. (Running it a second time gives "device owner is already set": that's harmless.) Then
+close and reopen the app, or reboot. If it refuses because of accounts, remove them; if it still refuses, factory
+reset and start from step 1.
 
 ## Updating the kiosk app
 

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
 import { endCallScreen, markCallActive } from '@/lib/incoming';
@@ -35,6 +35,14 @@ export default function CallScreen() {
   const [call, setCall] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
+
+  // Android's Back button does nothing while a call is running: only the red End
+  // button ends a call. (Still works on "Connecting…", so nobody gets stuck there.)
+  const inCall = useRef(false);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => inCall.current);
+    return () => sub.remove();
+  }, []);
   const [now, setNow] = useState(Date.now());
   const joinedAt = useRef(Date.now());
   const ending = useRef(false);
@@ -91,6 +99,8 @@ export default function CallScreen() {
     const t = setTimeout(goHome, 3000); // back home by itself
     return () => clearTimeout(t);
   }, [ended]);
+
+  inCall.current = !!call && !ended && !error;
 
   if (error || ended) {
     return (
