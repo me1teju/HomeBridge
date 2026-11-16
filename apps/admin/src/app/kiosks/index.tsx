@@ -1,16 +1,13 @@
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { OperatorSelect, UNASSIGNED } from '@/components/OperatorSelect';
-import { Badge, Button, Card, Message, Page } from '@/components/ui';
-import { useAuth } from '@/lib/auth';
-import { confirm } from '@/lib/confirm';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Badge, Card, Message, Page } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 
 // Kiosk devices: which are working right now and which are not.
-// Operators see only the kiosks assigned to them (the database enforces this);
-// super users see all, can filter by operator, and manage them.
+// A zone sees only the kiosks assigned to it (the database enforces this), read-only.
+// Adding kiosks, assigning them and kiosk PINs are done in the Super app.
 // Each kiosk sends a "still online" signal (last_seen_at) about once a minute
 // (the kiosk app part comes in Phase 8). If we haven't heard from it for
 // ACTIVE_MINUTES, it shows as inactive.
@@ -56,13 +53,6 @@ export default function KiosksScreen() {
   const [kiosks, setKiosks] = useState<Kiosk[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
-  const { staff } = useAuth();
-  const isSuper = staff?.role === 'super_user';
-  // Super users: show kiosks of one operator (null = all, UNASSIGNED = no operator).
-  const [operatorId, setOperatorId] = useState<string | null>(null);
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkMsg, setBulkMsg] = useState<{ text: string; ok: boolean } | null>(null);
-
   // The database only returns an operator's own kiosks; super users get all.
   const load = useCallback(async () => {
     const { data, error } = await supabase
@@ -90,65 +80,14 @@ export default function KiosksScreen() {
 
   if (kiosks === null && !error) return <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />;
 
-  const list = [...(kiosks ?? [])]
-    .filter((k) =>
-      operatorId === null ? true : operatorId === UNASSIGNED ? k.operator_id === null : k.operator_id === operatorId,
-    )
-    .sort((a, b) => ORDER[stateOf(a, now)] - ORDER[stateOf(b, now)]);
+  const list = [...(kiosks ?? [])].sort((a, b) => ORDER[stateOf(a, now)] - ORDER[stateOf(b, now)]);
   const count = (s: State) => list.filter((k) => stateOf(k, now) === s).length;
-  const oneOperator = operatorId !== null && operatorId !== UNASSIGNED;
-  const operatorName = oneOperator ? (list[0]?.operator?.full_name ?? 'this operator') : '';
-
-  function pickOperator(id: string | null) {
-    setOperatorId(id);
-    setBulkMsg(null);
-  }
-
-  // Super users: switch ALL kiosks of the chosen operator on or off.
-  async function bulk(enabled: boolean) {
-    if (!oneOperator) return;
-    const ok = await confirm(
-      `Switch ${enabled ? 'ON' : 'OFF'} all of ${operatorName}'s kiosks?`,
-      enabled
-        ? `Students will be able to log in again on all ${list.length} kiosks.`
-        : `Students won't be able to log in on any of these ${list.length} kiosks until they are switched back on.`,
-      enabled ? 'Switch all on' : 'Switch all off',
-    );
-    if (!ok) return;
-    setBulkBusy(true);
-    setBulkMsg(null);
-    const { data, error } = await supabase.rpc('set_operator_kiosks_enabled', {
-      p_operator_id: operatorId,
-      p_enabled: enabled,
-    });
-    setBulkBusy(false);
-    if (error) return setBulkMsg({ text: error.message, ok: false });
-    const n = Number(data);
-    setBulkMsg({
-      text: n === 0 ? `Nothing to change: they were already all ${enabled ? 'on' : 'off'}.` : `${n} kiosk${n === 1 ? '' : 's'} switched ${enabled ? 'on' : 'off'}.`,
-      ok: true,
-    });
-    load();
-  }
 
   return (
     <Page>
       <Message text={error} />
 
-      {isSuper ? (
-        <View style={{ marginBottom: 14 }}>
-          <OperatorSelect
-            label="Operator"
-            value={operatorId}
-            onChange={pickOperator}
-            noneLabel="All operators"
-            showUnassigned
-            operatorsOnly
-          />
-        </View>
-      ) : (
-        <Text style={styles.help}>These are the kiosks you look after.</Text>
-      )}
+      <Text style={styles.help}>These are the kiosks your zone looks after.</Text>
 
       {/* Summary */}
       <Card>
@@ -174,46 +113,13 @@ export default function KiosksScreen() {
         </Text>
       </Card>
 
-      {/* Bulk on/off: super users, when one operator is chosen */}
-      {isSuper && oneOperator && list.length > 0 ? (
-        <Card title={`All of ${operatorName}'s kiosks (${list.length})`}>
-          <View style={styles.bulkRow}>
-            <View style={{ flex: 1 }}>
-              <Button title="Switch all off" variant="danger" onPress={() => bulk(false)} busy={bulkBusy} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button title="Switch all on" variant="secondary" onPress={() => bulk(true)} busy={bulkBusy} />
-            </View>
-          </View>
-          {bulkMsg ? <Message text={bulkMsg.text} kind={bulkMsg.ok ? 'success' : 'error'} /> : null}
-        </Card>
-      ) : null}
-
-      {isSuper ? (
-        <>
-          <Button title="+ Add kiosk" onPress={() => router.push('/kiosks/new')} />
-          <View style={{ height: 16 }} />
-        </>
-      ) : null}
-
       {list.length === 0 ? (
-        <Text style={styles.empty}>
-          {!isSuper
-            ? 'No kiosks are assigned to you yet. Ask a super user.'
-            : operatorId === null
-              ? 'No kiosks registered yet.'
-              : 'No kiosks for this operator.'}
-        </Text>
+        <Text style={styles.empty}>No kiosks are assigned to your zone yet. Ask your super user.</Text>
       ) : (
         list.map((k) => {
           const s = stateOf(k, now);
           return (
-            // Only super users can open a kiosk to manage it.
-            <Pressable
-              key={k.id}
-              disabled={!isSuper}
-              onPress={() => router.push({ pathname: '/kiosks/[id]', params: { id: k.id } })}
-              style={({ pressed }) => [styles.item, s === 'inactive' && styles.itemProblem, pressed && { opacity: 0.6 }]}>
+            <View key={k.id} style={[styles.item, s === 'inactive' && styles.itemProblem]}>
               <View style={[styles.dot, { backgroundColor: DOT[s] }]} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>{k.name}</Text>
@@ -222,16 +128,12 @@ export default function KiosksScreen() {
                   {ago(k.last_seen_at, now)}
                   {k.app_version ? ` · app ${k.app_version}` : ''}
                 </Text>
-                {isSuper && operatorId === null ? (
-                  <Text style={styles.sub}>Operator: {k.operator?.full_name ?? 'none'}</Text>
-                ) : null}
-                {isSuper && !k.pin_set_at && k.is_enabled ? <Text style={styles.noPin}>No unlock PIN set</Text> : null}
               </View>
               <Badge
                 text={s === 'active' ? 'Active' : s === 'inactive' ? 'Inactive' : 'Switched off'}
                 tone={s === 'active' ? 'success' : s === 'inactive' ? 'danger' : 'neutral'}
               />
-            </Pressable>
+            </View>
           );
         })
       )}
@@ -263,6 +165,4 @@ const styles = StyleSheet.create({
   dot: { width: 12, height: 12, borderRadius: 6 },
   name: { fontSize: 16, fontWeight: '700', color: colors.text },
   sub: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  bulkRow: { flexDirection: 'row', gap: 10 },
-  noPin: { fontSize: 13, color: colors.danger, fontWeight: '600', marginTop: 4 },
 });

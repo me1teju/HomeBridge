@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge, Button, Card, Message, Page } from '@/components/ui';
 import { OperatorSelect } from '@/components/OperatorSelect';
-import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { feeReversal, prettyPhone, prettyTokens, type ContactFee } from '@/lib/types';
@@ -83,8 +82,9 @@ function duration(from: string, to: string) {
 }
 
 export default function HistoryScreen() {
-  const { staff } = useAuth();
-  const isSuper = staff?.role === 'super_user';
+  // A zone sees only its own recharges and fees (the database enforces this).
+  // Seeing every zone's history, with a "made by" filter, is in the Super app.
+  const isSuper = false;
   // Opened from a student's page? Then start filtered to that student.
   const params = useLocalSearchParams<{ studentId?: string; code?: string; name?: string }>();
 
@@ -237,7 +237,7 @@ export default function HistoryScreen() {
         </View>
       ) : (
         <Text style={styles.note}>
-          {tab === 'fees' ? 'Showing only contact fees you charged.' : 'Showing only recharges you made.'}
+          {tab === 'fees' ? 'Showing only contact fees charged by this zone.' : 'Showing only recharges made by this zone.'}
         </Text>
       )}
 

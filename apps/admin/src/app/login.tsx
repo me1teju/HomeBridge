@@ -1,63 +1,71 @@
-import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import { Text } from 'react-native';
 import { Button, CardScreen, Field, Message, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { colors } from '@/lib/theme';
 
+// Zone login: Zone ID + 6-digit PIN. There is no "forgot PIN" here on purpose:
+// only a super user can see or change a zone's PIN (in the Super app).
 export default function LoginScreen() {
-  const { signIn } = useAuth();
-  const params = useLocalSearchParams<{ email?: string }>();
-  const [email, setEmail] = useState(params.email ?? '');
-  const [password, setPassword] = useState('');
+  const { signIn, loggedOutMessage } = useAuth();
+  const [zoneId, setZoneId] = useState('');
+  const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const canSubmit = email.trim() !== '' && password !== '';
+  const canSubmit = zoneId.trim().length >= 3 && /^\d{6}$/.test(pin);
 
   async function onSubmit() {
     if (!canSubmit || busy) return;
     setBusy(true);
     setError(null);
-    const message = await signIn(email, password);
+    const message = await signIn(zoneId, pin);
     setBusy(false);
-    if (message) setError(message);
+    if (message) {
+      setError(message);
+      setPin('');
+    }
     // On success, the layout automatically switches to the home screen.
   }
 
   return (
     <CardScreen>
-      <Title subtitle="Sign in to continue">HomeBridge Admin</Title>
+      <Title subtitle="Log in with your zone's ID and PIN">HomeBridge Admin</Title>
+
+      {loggedOutMessage && !error ? <Message text={loggedOutMessage} /> : null}
 
       <Field
-        label="Email"
-        value={email}
-        onChangeText={setEmail}
-        placeholder="you@example.com"
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        inputMode="email"
+        label="Zone ID"
+        value={zoneId}
+        onChangeText={(t) => setZoneId(t.toUpperCase().replace(/[^A-Z0-9 -]/g, ''))}
+        placeholder="ZONE-01"
+        autoCapitalize="characters"
+        autoCorrect={false}
+        autoComplete="off"
+        maxLength={20}
         editable={!busy}
         onSubmitEditing={onSubmit}
       />
       <Field
-        label="Password"
-        value={password}
-        onChangeText={setPassword}
-        placeholder="Password"
+        label="PIN (6 numbers)"
+        value={pin}
+        onChangeText={(t) => setPin(t.replace(/\D/g, '').slice(0, 6))}
+        placeholder="••••••"
+        keyboardType="number-pad"
+        inputMode="numeric"
+        autoComplete="off"
+        maxLength={6}
         secureTextEntry
-        autoComplete="password"
         editable={!busy}
         onSubmitEditing={onSubmit}
       />
 
       <Message text={error} />
 
-      <Button title="Sign in" onPress={onSubmit} disabled={!canSubmit} busy={busy} />
-      <Button
-        variant="link"
-        title="Forgot password?"
-        onPress={() => router.push({ pathname: '/forgot-password', params: { email: email.trim() } })}
-      />
+      <Button title="Log in" onPress={onSubmit} disabled={!canSubmit} busy={busy} />
+      <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center', marginTop: 14 }}>
+        Forgot the PIN? Ask your super user.
+      </Text>
     </CardScreen>
   );
 }

@@ -4,23 +4,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { colors, radius } from '@/lib/theme';
 
-// Home screen after login. Operators and super users see the same menu.
-// Tiles without an href are still "coming soon". Super-user-only tiles
-// (trends and analysis) will be added later with superUserOnly: true.
-const MENU: { title: string; note: string; superUserOnly?: boolean; href?: Href }[] = [
+// Home screen after a zone logs in. Tiles without an href show "Coming soon".
+// (Zone management, kiosk setup and trends are in the separate Super app.)
+const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Students', note: 'Add, edit, block, contacts', href: '/students' as Href },
   { title: 'Recharge', note: '50 / 100 / 200 tokens', href: '/recharge' as Href },
   { title: 'History', note: 'Recharges and calls', href: '/history' as Href },
   { title: 'Kiosks', note: 'Active and inactive devices', href: '/kiosks' as Href },
-  { title: 'Staff', note: 'Make operators active or inactive', superUserOnly: true, href: '/staff' as Href },
 ];
 
 export default function HomeScreen() {
   const { staff, signOut } = useAuth();
   if (!staff) return null;
 
-  const isSuper = staff.role === 'super_user';
-  const items = MENU.filter((m) => isSuper || !m.superUserOnly);
+  const items = MENU;
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -28,9 +25,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.hello}>Hello, {staff.full_name}</Text>
-            <Text style={[styles.role, isSuper ? styles.roleAdmin : styles.roleOperator]}>
-              {isSuper ? 'Super user' : 'Operator'}
-            </Text>
+            <Text style={styles.role}>Zone {staff.login_id}</Text>
           </View>
           <Pressable style={styles.logout} onPress={signOut}>
             <Text style={styles.logoutText}>Log out</Text>
@@ -67,9 +62,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     overflow: 'hidden',
+    backgroundColor: '#e6f6ec',
+    color: colors.success,
   },
-  roleAdmin: { backgroundColor: '#e3ebff', color: colors.primary },
-  roleOperator: { backgroundColor: '#e6f6ec', color: colors.success },
   logout: {
     borderWidth: 1,
     borderColor: colors.border,
