@@ -96,11 +96,12 @@ export default function CallScreen() {
     setEnded(true);
   }, [id]);
 
+  // Call over, or couldn't join: back home by itself after half a second.
   useEffect(() => {
-    if (!ended) return;
-    const t = setTimeout(goHome, 3000); // back home by itself
+    if (!ended && !error) return;
+    const t = setTimeout(goHome, 500);
     return () => clearTimeout(t);
-  }, [ended]);
+  }, [ended, error]);
 
   inCall.current = !!call && !ended && !error;
 

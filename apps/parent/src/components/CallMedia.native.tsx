@@ -51,7 +51,11 @@ export default function CallMedia({
         } catch {}
       }
       await AudioSession.configureAudio({
-        android: { preferredOutputList: ['speaker'], audioTypeOptions: AndroidAudioTypePresets.communication },
+        // Bluetooth earphones (or wired ones) if connected, otherwise the loudspeaker.
+        android: {
+          preferredOutputList: ['bluetooth', 'headset', 'speaker'],
+          audioTypeOptions: AndroidAudioTypePresets.communication,
+        },
         ios: { defaultOutput: 'speaker' },
       });
       await AudioSession.startAudioSession();
@@ -266,8 +270,11 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
   const [front, setFront] = useState(true);
 
   // Android: which outputs are there right now? (Bluetooth earphones come and go.)
-  // If the chosen one went away (e.g. Bluetooth switched off): back to the loudspeaker.
+  //  • Bluetooth connected (already at the start, or in the middle of the call):
+  //    the sound moves to Bluetooth by itself. The button can still move it away.
+  //  • The chosen one went away (e.g. Bluetooth switched off): back to the loudspeaker.
   const [available, setAvailable] = useState<string[]>([]);
+  const hadBluetooth = useRef(false);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const check = async () => {
@@ -275,7 +282,14 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
         const list = await AudioSession.getAudioOutputs();
         setAvailable(list);
         const cur = outputRef.current;
-        if ((cur === 'bluetooth' || cur === 'headset') && !list.includes(cur)) {
+        const hasBluetooth = list.includes('bluetooth');
+        const newBluetooth = hasBluetooth && !hadBluetooth.current;
+        hadBluetooth.current = hasBluetooth;
+        if (newBluetooth && cur !== 'bluetooth') {
+          outputRef.current = 'bluetooth';
+          setOutput('bluetooth');
+          await AudioSession.selectAudioOutput('bluetooth');
+        } else if ((cur === 'bluetooth' || cur === 'headset') && !list.includes(cur)) {
           outputRef.current = 'speaker';
           setOutput('speaker');
           await AudioSession.selectAudioOutput('speaker');
@@ -283,7 +297,7 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
       } catch {}
     };
     check();
-    const t = setInterval(check, 3000);
+    const t = setInterval(check, 1500);
     return () => clearInterval(t);
   }, []);
 

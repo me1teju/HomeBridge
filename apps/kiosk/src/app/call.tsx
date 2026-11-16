@@ -12,7 +12,7 @@ import { colors } from '@/lib/theme';
 // and ends the call when the balance runs out. This screen only shows it.
 
 const LOW_BALANCE = 20; // spec: warn at 20 tokens
-const RING_SECONDS = 60; // must match bill_all_calls(): missed after 1 minute of ringing
+const RING_SECONDS = 45; // must match bill_all_calls(): missed after 45 seconds of ringing
 const POLL_MS = 2000;
 
 type Started = {
