@@ -12,7 +12,7 @@ import { colors } from '@/lib/theme';
 // and ends the call when the balance runs out. This screen only shows it.
 
 const LOW_BALANCE = 20; // spec: warn at 20 tokens
-const RING_SECONDS = 45; // spec: missed after 45 seconds of ringing
+const RING_SECONDS = 60; // must match bill_all_calls(): missed after 1 minute of ringing
 const POLL_MS = 2000;
 
 type Started = {
@@ -31,6 +31,7 @@ type Status = {
   end_reason: string | null;
   server_now: string;
   connected_at: string | null;
+  ended_at: string | null;
   minutes_charged: number;
   tokens_charged: number;
   rate: number;
@@ -160,13 +161,17 @@ export default function CallScreen() {
   }, [now, status, hangUp]);
 
   // 4. After the call: back to the home screen after a few seconds.
+  // Runs once, when the call ends. (It must not depend on `refresh`: refresh
+  // changes every time the balance updates, which restarted this timer forever
+  // and kept the kiosk stuck on the call-ended screen.)
   useEffect(() => {
     if (!over) return;
     setInCall(false);
     refresh();
     const t = setTimeout(() => goHome(), 3000); // back to contacts by itself
     return () => clearTimeout(t);
-  }, [over, setInCall, refresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [over]);
 
   // ---- Screens ----
   if (error) {
@@ -191,13 +196,17 @@ export default function CallScreen() {
   }
 
   if (over && status) {
-    const mins = status.minutes_charged;
+    // Real talk time, from the moment the family member joined until the call ended.
+    const talked =
+      status.connected_at && status.ended_at
+        ? (new Date(status.ended_at).getTime() - new Date(status.connected_at).getTime()) / 1000
+        : 0;
     return (
       <SafeAreaView style={[styles.screen, styles.center]}>
         <Text style={styles.endTitle}>{END_TEXT[status.end_reason ?? ''] ?? 'Call ended'}</Text>
         <Text style={styles.endSub}>
           {status.connected_at
-            ? `${mins} minute${mins === 1 ? '' : 's'} · ${tokens(status.tokens_charged)} tokens used`
+            ? `You talked for ${clock(talked)} · ${tokens(status.tokens_charged)} tokens used`
             : 'No tokens used.'}
         </Text>
         <Text style={styles.endBalance}>Balance: {tokens(status.balance)} tokens</Text>
@@ -208,7 +217,7 @@ export default function CallScreen() {
   const connected = status?.status === 'connected';
   const serverNow = now + offset.current;
   const talkSecs = connected && status?.connected_at ? (serverNow - new Date(status.connected_at).getTime()) / 1000 : 0;
-  const ringSecs = (Date.now() - startedAt.current) / 1000;
+  const ringLeft = RING_SECONDS - (Date.now() - startedAt.current) / 1000; // countdown while ringing
   const low = status ? Number(status.balance) <= LOW_BALANCE : false;
 
   return (
@@ -229,7 +238,7 @@ export default function CallScreen() {
         <Text style={styles.state}>
           {connected
             ? `${call.call_type === 'video' ? 'Video' : 'Audio'} call · ${clock(talkSecs)}`
-            : `Calling… ${clock(ringSecs)}`}
+            : `Ringing… ${clock(Math.ceil(ringLeft))} left`}
         </Text>
         {status ? (
           <Text style={[styles.balance, low && styles.balanceLow]}>

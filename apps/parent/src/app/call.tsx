@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
 import { endCallScreen, markCallActive } from '@/lib/incoming';
@@ -39,9 +39,23 @@ export default function CallScreen() {
   const joinedAt = useRef(Date.now());
   const ending = useRef(false);
 
+  // Join only once the app is actually on screen. (Android doesn't let an app
+  // in the background use the camera, so joining from behind Android's own
+  // call screen fails.)
+  const [onScreen, setOnScreen] = useState(AppState.currentState === 'active');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') setOnScreen(true);
+    });
+    return () => sub.remove();
+  }, []);
+
   // Answer: the server checks we were invited and the call is still on.
+  const answered = useRef(false);
   useEffect(() => {
     if (!id) return goHome();
+    if (!onScreen || answered.current) return;
+    answered.current = true;
     (async () => {
       const { data, error } = await supabase.functions.invoke('answer-call', { body: { call_id: id } });
       if (error) {
@@ -57,7 +71,7 @@ export default function CallScreen() {
       markCallActive(id);
       setCall(data as Answer);
     })();
-  }, [id]);
+  }, [id, onScreen]);
 
   useEffect(() => {
     if (!call || ended) return;

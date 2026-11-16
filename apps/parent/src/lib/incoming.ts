@@ -9,6 +9,9 @@ export async function takeAnsweredCall(): Promise<string | null> {
 export function markCallActive(_callId: string) {}
 export function endCallScreen(_callId: string) {}
 export async function handlePush(_msg: unknown) {}
+export async function whenAlertTapped(_handler: () => void) {}
+export type Alert = { title: string; body: string };
+export function onAlertWhileOpen(_handler: (a: Alert) => void) {}
 export async function registerForPush() {}
 export async function isCallingAccountOn() {
   return true;

@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
           call_type: data.call_type,
           student_name: data.student_name,
         },
-        android: { priority: 'HIGH', ttl: '45s' },
+        android: { priority: 'HIGH', ttl: '60s' },
       });
       return json({ ok, sent: ok ? 1 : 0 });
     }

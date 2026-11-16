@@ -1,19 +1,23 @@
 // Phones only: incoming calls ring like a normal phone call.
 //  • Firebase push "incoming_call" → Android's own incoming-call screen
 //    (react-native-callkeep), even when the app is closed or the phone is locked.
-//  • Answer → open the app on the call screen.  Decline → tell the server.
+//  • Answer → Android's call screen closes at once and the app's own call
+//    screen runs the call (camera, sound).  Decline → tell the server.
 //  • Push "call_update" (answered elsewhere, missed, hung up) → stop ringing.
 // The call id from the server is used as CallKeep's call id.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  getInitialNotification,
   getMessaging,
   getToken,
   hasPermission,
   onMessage,
+  onNotificationOpenedApp,
   onTokenRefresh,
   requestPermission,
 } from '@react-native-firebase/messaging';
 import * as IntentLauncher from 'expo-intent-launcher';
+import { AppState } from 'react-native';
 import RNCallKeep from 'react-native-callkeep';
 import { supabase } from './supabase';
 
@@ -56,9 +60,15 @@ export async function setupCalls() {
   // Answer: remember it (the app may be starting up), bring the app to the front.
   RNCallKeep.addEventListener('answerCall', async ({ callUUID }) => {
     answeredCalls.add(callUUID);
-    await AsyncStorage.setItem(ANSWERED_KEY, callUUID);
-    RNCallKeep.backToForeground();
-    onAnswered?.(callUUID);
+    // Android's call screen is only for ringing. Once answered, close it at
+    // once ("answered elsewhere" = no missed-call entry) so it doesn't take
+    // over the screen, camera and sound; the app's own call screen runs the call.
+    RNCallKeep.reportEndCallWithUUID(callUUID, 4);
+    keepAppInFront();
+    // App's screens already running: open the call screen now. Otherwise save
+    // it, so the call screen opens once the app has started.
+    if (onAnswered) onAnswered(callUUID);
+    else await AsyncStorage.setItem(ANSWERED_KEY, callUUID);
   });
 
   // Decline (or hang up from the system screen): tell the server, unless we answered it.
@@ -81,9 +91,28 @@ export async function takeAnsweredCall(): Promise<string | null> {
   return id;
 }
 
+// The call joined in the app. If Android is still ringing for it (answered from
+// the app's green card), stop that ringing quietly.
 export function markCallActive(callId: string) {
   answeredCalls.add(callId);
-  RNCallKeep.setCurrentCallActive(callId);
+  RNCallKeep.reportEndCallWithUUID(callId, 4);
+}
+
+// Right after Answer, bring the app to the front (it may be closed, or behind
+// Android's ringing screen). For a few seconds, keep checking.
+const KEEP_IN_FRONT_MS = 6000;
+let keepInFrontUntil = 0;
+function keepAppInFront() {
+  const alreadyRunning = Date.now() < keepInFrontUntil;
+  keepInFrontUntil = Date.now() + KEEP_IN_FRONT_MS;
+  RNCallKeep.backToForeground();
+  if (alreadyRunning) return;
+  const check = () => {
+    if (Date.now() > keepInFrontUntil) return;
+    if (AppState.currentState !== 'active') RNCallKeep.backToForeground();
+    setTimeout(check, 500);
+  };
+  setTimeout(check, 500);
 }
 export function endCallScreen(callId: string) {
   RNCallKeep.endCall(callId);
@@ -105,6 +134,32 @@ export async function handlePush(msg: RemoteMessage) {
   if (d.type === 'call_update' && d.call_id && d.status !== 'connected') {
     // Missed / declined / hung up before answering: stop the ringing (6 = missed).
     RNCallKeep.reportEndCallWithUUID(d.call_id, 6);
+  }
+}
+
+// The in-app banner registers here to hear about alerts that arrive while the app is open.
+export type Alert = { title: string; body: string };
+let alertListener: ((a: Alert) => void) | null = null;
+export function onAlertWhileOpen(handler: (a: Alert) => void) {
+  alertListener = handler;
+}
+
+// Tapping a "missed call" or "low balance" alert opens the Notifications screen,
+// whether the app was in the background or fully closed.
+let alertTapSetUp = false;
+export async function whenAlertTapped(handler: () => void) {
+  if (alertTapSetUp) return;
+  alertTapSetUp = true;
+  const isAlert = (msg: RemoteMessage | null) =>
+    !!msg && (msg.data?.type === 'missed_call' || msg.data?.type === 'low_balance');
+  try {
+    const m = getMessaging();
+    onNotificationOpenedApp(m, (msg) => {
+      if (isAlert(msg)) handler();
+    });
+    if (isAlert(await getInitialNotification(m))) handler(); // app was closed
+  } catch (e) {
+    console.warn('Alert tap setup failed', e);
   }
 }
 
@@ -165,7 +220,15 @@ export async function registerForPush() {
     const token = await getToken(m);
     await supabase.rpc('parent_set_push_token', { p_token: token });
     onTokenRefresh(m, (t: string) => supabase.rpc('parent_set_push_token', { p_token: t }));
-    onMessage(m, handlePush); // pushes while the app is open
+    // Pushes while the app is open. Android doesn't show alerts itself then,
+    // so missed-call / low-balance alerts go to the in-app banner.
+    onMessage(m, async (msg) => {
+      await handlePush(msg);
+      const type = msg.data?.type;
+      if ((type === 'missed_call' || type === 'low_balance') && msg.notification?.title) {
+        alertListener?.({ title: msg.notification.title, body: msg.notification.body ?? '' });
+      }
+    });
   } catch (e) {
     console.warn('Push registration failed', e);
   }
