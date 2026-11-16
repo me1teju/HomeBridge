@@ -10,8 +10,10 @@ node_modules/
 .expo/
 dist/
 web-build/
-android/
-ios/
+# Generated native folders of each app only (NOT apps/kiosk/modules/kiosk-lock/android,
+# which is our own Android code and must be committed and uploaded to EAS)
+/apps/*/android/
+/apps/*/ios/
 *.apk
 *.aab
 *.ipa

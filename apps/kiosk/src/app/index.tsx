@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SecretTap } from '@/components/Lockdown';
 import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
 import { useSession } from '@/lib/session';
@@ -26,7 +27,10 @@ export default function LoginScreen() {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.card}>
-        <Text style={styles.brand}>HomeBridge</Text>
+        {/* 5 quick taps on the title: operator unlock PIN pad */}
+        <SecretTap>
+          <Text style={styles.brand}>HomeBridge</Text>
+        </SecretTap>
         <Text style={styles.title}>Call your family</Text>
         <Text style={styles.label}>Type your student ID</Text>
         <TextInput

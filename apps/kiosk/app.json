@@ -47,6 +47,7 @@
         }
       ],
       "@livekit/react-native-expo-plugin",
+      "./modules/kiosk-lock/app.plugin.js",
       [
         "@config-plugins/react-native-webrtc",
         {

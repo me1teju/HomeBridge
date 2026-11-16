@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { saveUnlockPinHash } from './lockdown';
 import { supabase } from './supabase';
 
 // Is this phone a registered kiosk? Checked at start-up and every minute.
@@ -46,6 +47,8 @@ export function KioskProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (!data.paired) return setStatus({ state: 'unpaired' });
+    // Keep the scrambled unlock PIN on the phone, so the PIN also works offline.
+    await saveUnlockPinHash(data.unlock_pin_hash ?? null);
     if (!data.enabled) return setStatus({ state: 'disabled', kioskName: data.kiosk_name });
     setStatus({ state: 'ready', kioskId: data.kiosk_id, kioskName: data.kiosk_name });
   }, []);

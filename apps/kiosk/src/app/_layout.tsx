@@ -3,8 +3,10 @@ import { router, Stack } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { LockdownOverlays, SecretTap } from '@/components/Lockdown';
 import { Button } from '@/components/ui';
 import { KioskProvider, useKiosk } from '@/lib/kiosk';
+import { LockdownProvider } from '@/lib/lockdown';
 import { IDLE_WARNING_SECONDS, SessionProvider, useSession } from '@/lib/session';
 import { colors } from '@/lib/theme';
 
@@ -41,7 +43,9 @@ function Screens() {
   if (status.state === 'error') {
     return (
       <View style={styles.center}>
-        <Text style={styles.big}>No connection</Text>
+        <SecretTap>
+          <Text style={styles.big}>No connection</Text>
+        </SecretTap>
         <Text style={styles.small}>{status.message}</Text>
         <View style={{ width: 260 }}>
           <Button title="Try again" onPress={refresh} />
@@ -53,7 +57,9 @@ function Screens() {
   if (status.state === 'disabled') {
     return (
       <View style={styles.center}>
-        <Text style={styles.big}>This kiosk is switched off</Text>
+        <SecretTap>
+          <Text style={styles.big}>This kiosk is switched off</Text>
+        </SecretTap>
         <Text style={styles.small}>{status.kioskName} · Please see the operator.</Text>
       </View>
     );
@@ -101,12 +107,16 @@ function Screens() {
 
 export default function RootLayout() {
   return (
-    <KioskProvider>
-      <SessionProvider>
-        <Screens />
-        <StatusBar style="dark" />
-      </SessionProvider>
-    </KioskProvider>
+    // LockdownProvider: locks the phone on a kiosk phone; operator PIN unlock (Phase 8).
+    <LockdownProvider>
+      <KioskProvider>
+        <SessionProvider>
+          <Screens />
+          <LockdownOverlays />
+          <StatusBar style="dark" />
+        </SessionProvider>
+      </KioskProvider>
+    </LockdownProvider>
   );
 }
 

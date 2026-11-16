@@ -1,0 +1,171 @@
+// Kiosk lockdown (Phase 8), from the app's side.
+//  • On a kiosk phone (Device Owner), the app locks the phone at start-up and
+//    whenever it comes back to the front, unless an operator unlocked it.
+//  • Unlock: tap the HomeBridge title 5 times → PIN pad. The PIN is checked on
+//    the phone against its scrambled copy (kept from kiosk_status), so it works
+//    without internet. 5 wrong PINs → wait 1 minute.
+//  • Unlocked ("maintenance") lasts until "Lock again" or a restart/reboot:
+//    a restart always comes back locked (it's only kept in memory).
+//  • Each unlock is reported to the server (kiosk_unlocks); unlocks made
+//    offline are kept on the phone and sent later.
+// The Android part is in modules/kiosk-lock.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { compareSync } from 'bcryptjs';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
+import * as KioskLock from '../../modules/kiosk-lock';
+import { supabase } from './supabase';
+
+const PIN_HASH_KEY = 'homebridge.unlock_pin_hash';
+const PENDING_KEY = 'homebridge.pending_unlocks';
+const MAX_TRIES = 5;
+const WAIT_SECONDS = 60;
+const TAPS_TO_OPEN = 5;
+const TAP_WINDOW_MS = 3000;
+
+// Called by the "still online" check (lib/kiosk.tsx) with the latest scrambled PIN.
+export async function saveUnlockPinHash(hash: string | null) {
+  try {
+    if (hash) await AsyncStorage.setItem(PIN_HASH_KEY, hash);
+    else await AsyncStorage.removeItem(PIN_HASH_KEY);
+  } catch {}
+}
+
+// Send unlock times that couldn't be sent yet (e.g. no internet at the time).
+async function sendPendingUnlocks() {
+  try {
+    const list: string[] = JSON.parse((await AsyncStorage.getItem(PENDING_KEY)) ?? '[]');
+    const left: string[] = [];
+    for (const at of list) {
+      const { error } = await supabase.rpc('kiosk_report_unlock', { p_unlocked_at: at });
+      if (error) left.push(at);
+    }
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(left));
+  } catch {}
+}
+async function reportUnlock() {
+  try {
+    const list: string[] = JSON.parse((await AsyncStorage.getItem(PENDING_KEY)) ?? '[]');
+    list.push(new Date().toISOString());
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-50)));
+  } catch {}
+  await sendPendingUnlocks();
+}
+
+type LockdownState = {
+  kioskPhone: boolean; // false in the browser, Expo Go, or a phone not set up as a kiosk
+  maintenance: boolean; // unlocked by an operator
+  pinPadOpen: boolean;
+  openPinPad: () => void;
+  closePinPad: () => void;
+  secretTap: () => void; // count taps on the title; 5 quick taps open the PIN pad
+  tryPin: (pin: string) => Promise<string | null>; // error message, or null if unlocked
+  lockAgain: () => Promise<void>;
+  removeKioskSetup: () => Promise<void>;
+  openSettings: (which: 'wifi' | 'settings') => void;
+};
+
+const LockdownContext = createContext<LockdownState | null>(null);
+
+export function LockdownProvider({ children }: { children: ReactNode }) {
+  const [kioskPhone] = useState(() => KioskLock.isKioskPhone());
+  const [maintenance, setMaintenance] = useState(false);
+  const [pinPadOpen, setPinPadOpen] = useState(false);
+  const maintenanceRef = useRef(false);
+  maintenanceRef.current = maintenance;
+  const taps = useRef<number[]>([]);
+  const wrong = useRef({ count: 0, until: 0 });
+
+  // Lock at start-up, and again whenever the app comes back to the front.
+  useEffect(() => {
+    if (!kioskPhone) return;
+    const lockIfNeeded = () => {
+      if (!maintenanceRef.current && !KioskLock.isLocked()) KioskLock.lock().catch(() => {});
+    };
+    lockIfNeeded();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') lockIfNeeded();
+    });
+    return () => sub.remove();
+  }, [kioskPhone]);
+
+  // Unlocks made offline: send them now and every minute.
+  useEffect(() => {
+    sendPendingUnlocks();
+    const t = setInterval(sendPendingUnlocks, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const secretTap = useCallback(() => {
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < TAP_WINDOW_MS), now];
+    if (taps.current.length >= TAPS_TO_OPEN) {
+      taps.current = [];
+      setPinPadOpen(true);
+    }
+  }, []);
+
+  const tryPin = useCallback(async (pin: string) => {
+    const now = Date.now();
+    if (now < wrong.current.until) {
+      return `Too many wrong PINs. Try again in ${Math.ceil((wrong.current.until - now) / 1000)} seconds.`;
+    }
+    let hash: string | null = null;
+    try {
+      hash = await AsyncStorage.getItem(PIN_HASH_KEY);
+    } catch {}
+    if (!hash) return 'No unlock PIN is set for this kiosk. A super user can set one in the admin app (Kiosks).';
+    let ok = false;
+    try {
+      ok = compareSync(pin, hash);
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      wrong.current.count += 1;
+      if (wrong.current.count >= MAX_TRIES) {
+        wrong.current = { count: 0, until: now + WAIT_SECONDS * 1000 };
+        return `Wrong PIN. Too many tries: wait ${WAIT_SECONDS} seconds.`;
+      }
+      return `Wrong PIN (${MAX_TRIES - wrong.current.count} tries left).`;
+    }
+    wrong.current = { count: 0, until: 0 };
+    await KioskLock.unlock();
+    setMaintenance(true);
+    setPinPadOpen(false);
+    reportUnlock();
+    return null;
+  }, []);
+
+  const lockAgain = useCallback(async () => {
+    setMaintenance(false);
+    if (kioskPhone) await KioskLock.lock();
+  }, [kioskPhone]);
+
+  const removeKioskSetup = useCallback(async () => {
+    await KioskLock.removeKioskSetup();
+    setMaintenance(true);
+  }, []);
+
+  const value: LockdownState = {
+    kioskPhone,
+    maintenance,
+    pinPadOpen,
+    openPinPad: () => setPinPadOpen(true),
+    closePinPad: () => setPinPadOpen(false),
+    secretTap,
+    tryPin,
+    lockAgain,
+    removeKioskSetup,
+    openSettings: (which) => {
+      KioskLock.openSettings(which).catch(() => {});
+    },
+  };
+  return <LockdownContext.Provider value={value}>{children}</LockdownContext.Provider>;
+}
+
+export function useLockdown() {
+  const ctx = useContext(LockdownContext);
+  if (!ctx) throw new Error('useLockdown must be used inside LockdownProvider');
+  return ctx;
+}
