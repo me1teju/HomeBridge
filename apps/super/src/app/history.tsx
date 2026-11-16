@@ -1,0 +1,597 @@
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Badge, Button, Card, Message, Page } from '@/components/ui';
+import { OperatorSelect } from '@/components/OperatorSelect';
+import { useAuth } from '@/lib/auth';
+import { supabase } from '@/lib/supabase';
+import { colors, radius } from '@/lib/theme';
+import { feeReversal, prettyPhone, prettyTokens, type ContactFee } from '@/lib/types';
+
+// History screen: past recharges, contact fees and calls.
+// The database rules decide what comes back: operators see only their own
+// recharges and contact fees, super users see everyone's. Both roles see all calls.
+
+const PAGE_SIZE = 50;
+
+type Tab = 'recharges' | 'fees' | 'calls';
+const TAB_LABEL: Record<Tab, string> = { recharges: 'Recharges', fees: 'Contact fees', calls: 'Calls' };
+type Range = 'today' | '7d' | '30d' | 'all';
+const RANGES: { key: Range; label: string }[] = [
+  { key: 'today', label: 'Today' },
+  { key: '7d', label: '7 days' },
+  { key: '30d', label: '30 days' },
+  { key: 'all', label: 'All' },
+];
+
+type Reversal = { staff_name: string; created_at: string };
+type RechargeRow = {
+  id: number;
+  student_code: string;
+  staff_name: string;
+  amount: number;
+  new_balance: number;
+  created_at: string;
+  recharge_reversals: Reversal | Reversal[] | null;
+};
+
+type Picked = { id: string; code: string; name: string };
+
+type Participant ={ contact_slot: number | null; phone: string; outcome: string };
+type CallRow = {
+  id: string;
+  call_type: 'audio' | 'video';
+  is_conference: boolean;
+  status: string;
+  created_at: string;
+  connected_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+  minutes_charged: number;
+  tokens_charged: number;
+  students: { student_code: string; full_name: string } | null;
+  kiosks: { name: string } | null;
+  call_participants: Participant[];
+};
+
+// Start of the chosen date range, or null for "All".
+function rangeStart(range: Range) {
+  if (range === 'all') return null;
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  if (range === '7d') d.setDate(d.getDate() - 6);
+  if (range === '30d') d.setDate(d.getDate() - 29);
+  return d.toISOString();
+}
+
+function reversalOf(r: RechargeRow): Reversal | null {
+  const rev = r.recharge_reversals;
+  return Array.isArray(rev) ? (rev[0] ?? null) : rev;
+}
+
+function dayLabel(iso: string) {
+  return new Date(iso).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+function timeLabel(iso: string) {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// "4 min 05 s" between two times
+function duration(from: string, to: string) {
+  const secs = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000));
+  return `${Math.floor(secs / 60)} min ${String(secs % 60).padStart(2, '0')} s`;
+}
+
+export default function HistoryScreen() {
+  const { staff } = useAuth();
+  const isSuper = staff?.role === 'super_user';
+  // Opened from a student's page? Then start filtered to that student.
+  const params = useLocalSearchParams<{ studentId?: string; code?: string; name?: string }>();
+
+  const [tab, setTab] = useState<Tab>('recharges');
+  const [range, setRange] = useState<Range>(params.studentId ? 'all' : 'today');
+  // The student picked from the drop-down (null = all students).
+  const [picked, setPicked] = useState<Picked | null>(
+    params.studentId ? { id: params.studentId, code: params.code ?? '', name: params.name ?? '' } : null,
+  );
+  const [recharges, setRecharges] = useState<RechargeRow[] | null>(null);
+  const [calls, setCalls] = useState<CallRow[] | null>(null);
+  const [fees, setFees] = useState<ContactFee[] | null>(null);
+  const [total, setTotal] = useState<{ count: number; cash: number } | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const studentId = picked?.id ?? null;
+  // Super users only: show one operator's recharges (null = everyone).
+  const [operatorId, setOperatorId] = useState<string | null>(null);
+
+  const fetchPage = useCallback(
+    async (from: number) => {
+      const start = rangeStart(range);
+      if (tab === 'recharges') {
+        let q = supabase
+          .from('recharges')
+          .select('id, student_code, staff_name, amount, new_balance, created_at, recharge_reversals(staff_name, created_at)')
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        if (start) q = q.gte('created_at', start);
+        if (studentId) q = q.eq('student_id', studentId);
+        if (operatorId) q = q.eq('staff_id', operatorId);
+        const { data, error } = await q;
+        return { rows: (data ?? []) as RechargeRow[], error };
+      }
+      if (tab === 'fees') {
+        let q = supabase
+          .from('contact_fees')
+          .select('*, contact_fee_reversals(id, staff_name, created_at)')
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        if (start) q = q.gte('created_at', start);
+        if (studentId) q = q.eq('student_id', studentId);
+        if (operatorId) q = q.eq('staff_id', operatorId);
+        const { data, error } = await q;
+        return { rows: (data ?? []) as ContactFee[], error };
+      }
+      // Each call also brings the student's ID and name, the kiosk and who was called.
+      let q = supabase
+        .from('calls')
+        .select(
+          'id, call_type, is_conference, status, created_at, connected_at, ended_at, end_reason, ' +
+            'minutes_charged, tokens_charged, students(student_code, full_name), kiosks(name), ' +
+            'call_participants(contact_slot, phone, outcome)',
+        )
+        .order('created_at', { ascending: false })
+        .range(from, from + PAGE_SIZE - 1);
+      if (start) q = q.gte('created_at', start);
+      if (studentId) q = q.eq('student_id', studentId);
+      const { data, error } = await q;
+      return { rows: (data ?? []) as unknown as CallRow[], error };
+    },
+    [tab, range, studentId, operatorId],
+  );
+
+  // Cash total for the whole range (not just the rows shown), leaving out undone recharges.
+  const fetchTotal = useCallback(async () => {
+    const start = rangeStart(range);
+    let q = supabase.from('recharges').select('amount, recharge_reversals(id)').limit(5000);
+    if (start) q = q.gte('created_at', start);
+    if (studentId) q = q.eq('student_id', studentId);
+    if (operatorId) q = q.eq('staff_id', operatorId);
+    const { data } = await q;
+    const kept = (data ?? []).filter((r: { recharge_reversals: unknown }) => {
+      const rev = r.recharge_reversals;
+      return Array.isArray(rev) ? rev.length === 0 : rev === null;
+    }) as { amount: number }[];
+    setTotal({ count: kept.length, cash: kept.reduce((s, r) => s + r.amount, 0) });
+  }, [range, studentId, operatorId]);
+
+  // Reload when the screen is shown, and (after a short pause) when a filter changes.
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      setError(null);
+      const timer = setTimeout(async () => {
+        const { rows, error } = await fetchPage(0);
+        if (cancelled) return;
+        if (error) return setError(error.message);
+        if (tab === 'recharges') {
+          setRecharges(rows as RechargeRow[]);
+          fetchTotal();
+        } else if (tab === 'fees') setFees(rows as ContactFee[]);
+        else setCalls(rows as CallRow[]);
+        setHasMore(rows.length === PAGE_SIZE);
+      }, 250);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }, [fetchPage, fetchTotal, tab]),
+  );
+
+  async function loadMore() {
+    const shown = (tab === 'recharges' ? recharges : tab === 'fees' ? fees : calls) ?? [];
+    setLoadingMore(true);
+    const { rows, error } = await fetchPage(shown.length);
+    setLoadingMore(false);
+    if (error) return setError(error.message);
+    if (tab === 'recharges') setRecharges([...(recharges ?? []), ...(rows as RechargeRow[])]);
+    else if (tab === 'fees') setFees([...(fees ?? []), ...(rows as ContactFee[])]);
+    else setCalls([...(calls ?? []), ...(rows as CallRow[])]);
+    setHasMore(rows.length === PAGE_SIZE);
+  }
+
+  function switchTab(t: Tab) {
+    if (t === tab) return;
+    setHasMore(false);
+    setTab(t);
+  }
+
+  const rows: { id: number | string; created_at: string }[] | null =
+    tab === 'recharges' ? recharges : tab === 'fees' ? fees : calls;
+
+  return (
+    <Page>
+      {/* Recharges | Contact fees | Calls */}
+      <View style={styles.tabs}>
+        {(['recharges', 'fees', 'calls'] as const).map((t) => (
+          <Pressable key={t} onPress={() => switchTab(t)} style={[styles.tab, tab === t && styles.tabOn]}>
+            <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{TAB_LABEL[t]}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {/* Filters */}
+      <StudentFilter picked={picked} onPick={setPicked} />
+      <View style={styles.ranges}>
+        {RANGES.map((r) => (
+          <Pressable key={r.key} onPress={() => setRange(r.key)} style={[styles.range, range === r.key && styles.rangeOn]}>
+            <Text style={[styles.rangeText, range === r.key && styles.rangeTextOn]}>{r.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {tab === 'calls' ? null : isSuper ? (
+        <View style={{ marginTop: 4, marginBottom: 6 }}>
+          <OperatorSelect label="Made by" value={operatorId} onChange={setOperatorId} noneLabel="Everyone" />
+        </View>
+      ) : (
+        <Text style={styles.note}>
+          {tab === 'fees' ? 'Showing only contact fees you charged.' : 'Showing only recharges you made.'}
+        </Text>
+      )}
+
+      <Message text={error} />
+
+      {tab === 'recharges' && total && recharges ? (
+        <Card>
+          <Text style={styles.totalBig}>₹{total.cash}</Text>
+          <Text style={styles.totalSmall}>
+            {total.count} recharge{total.count === 1 ? '' : 's'} (undone ones not counted)
+          </Text>
+        </Card>
+      ) : null}
+
+      {rows === null ? (
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
+      ) : rows.length === 0 ? (
+        <Text style={styles.empty}>
+          No {TAB_LABEL[tab].toLowerCase()} for this filter.
+        </Text>
+      ) : (
+        <>
+          {rows.map((row, i) => {
+            const prev = rows[i - 1];
+            const newDay = !prev || dayLabel(prev.created_at) !== dayLabel(row.created_at);
+            return (
+              <View key={row.id}>
+                {newDay ? <Text style={styles.day}>{dayLabel(row.created_at)}</Text> : null}
+                {tab === 'recharges' ? (
+                  <RechargeItem r={row as RechargeRow} showStaff={isSuper} />
+                ) : tab === 'fees' ? (
+                  <FeeItem f={row as ContactFee} showStaff={isSuper} />
+                ) : (
+                  <CallItem c={row as CallRow} />
+                )}
+              </View>
+            );
+          })}
+          {hasMore ? <Button title="Load more" variant="secondary" onPress={loadMore} busy={loadingMore} /> : null}
+        </>
+      )}
+    </Page>
+  );
+}
+
+// ---- Search a student by ID or name, with a drop-down list (like the Recharge screen) ----
+type Match = { id: string; student_code: string; full_name: string; deleted_at: string | null };
+
+function StudentFilter({ picked, onPick }: { picked: Picked | null; onPick: (p: Picked | null) => void }) {
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [lookup, setLookup] = useState<'idle' | 'searching' | 'notfound'>('idle');
+
+  useEffect(() => {
+    // Only letters, numbers, spaces and dashes, so the search can't break the query.
+    const q = query.trim().replace(/[^A-Za-z0-9 -]/g, '');
+    if (q.length < 2) {
+      setMatches([]);
+      return setLookup('idle');
+    }
+    setLookup('searching');
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      // Deleted students are included: their history still matters.
+      const { data } = await supabase
+        .from('students')
+        .select('id, student_code, full_name, deleted_at')
+        .or(`student_code.ilike.%${q}%,full_name.ilike.%${q}%`)
+        .order('student_code')
+        .limit(8);
+      if (cancelled) return;
+      const exact = q.toUpperCase();
+      const list = ((data ?? []) as Match[]).sort(
+        (a, b) => Number(b.student_code === exact) - Number(a.student_code === exact),
+      );
+      setMatches(list);
+      setLookup(list.length ? 'idle' : 'notfound');
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  function pick(m: Match) {
+    onPick({ id: m.id, code: m.student_code, name: m.full_name });
+    setQuery('');
+    setMatches([]);
+  }
+
+  if (picked) {
+    return (
+      <View style={styles.chip}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.chipCode}>{picked.code}</Text>
+          {picked.name ? <Text style={styles.chipName}>{picked.name}</Text> : null}
+        </View>
+        <Pressable onPress={() => onPick(null)} style={styles.chipClear}>
+          <Text style={styles.chipClearText}>All students</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <View>
+      <TextInput
+        style={styles.search}
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Filter by student ID or name (optional)"
+        placeholderTextColor={colors.muted}
+        autoCorrect={false}
+        // Enter picks the top match
+        onSubmitEditing={() => matches[0] && pick(matches[0])}
+      />
+      {lookup === 'searching' && matches.length === 0 ? (
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 10 }} />
+      ) : lookup === 'notfound' ? (
+        <Text style={styles.note}>No student matches "{query.trim()}".</Text>
+      ) : null}
+      {matches.length > 0 ? (
+        <View style={styles.dropdown}>
+          {matches.map((m, i) => (
+            <Pressable
+              key={m.id}
+              onPress={() => pick(m)}
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                styles.option,
+                i > 0 && styles.optionBorder,
+                (pressed || hovered) && styles.optionActive,
+              ]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionCode}>{m.student_code}</Text>
+                <Text style={styles.optionName}>{m.full_name}</Text>
+              </View>
+              {m.deleted_at ? <Badge text="Deleted" /> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function RechargeItem({ r, showStaff }: { r: RechargeRow; showStaff: boolean }) {
+  const rev = reversalOf(r);
+  return (
+    <View style={styles.item}>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.itemCode, rev && styles.struck]}>{r.student_code}</Text>
+        <Text style={styles.itemSub}>
+          {timeLabel(r.created_at)}
+          {showStaff ? ` · by ${r.staff_name}` : ''}
+          {rev ? '' : ` · new balance ${prettyTokens(r.new_balance)}`}
+        </Text>
+        {rev ? (
+          <Text style={styles.itemSub}>
+            Undone at {timeLabel(rev.created_at)} by {rev.staff_name} · ₹{r.amount} given back
+          </Text>
+        ) : null}
+      </View>
+      {rev ? (
+        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+          <Badge text="Undone" />
+          <Text style={[styles.plus, styles.struck]}>+{r.amount}</Text>
+        </View>
+      ) : (
+        <Text style={styles.plus}>+{r.amount}</Text>
+      )}
+    </View>
+  );
+}
+
+// A contact fee: tokens taken from the student when a contact was added.
+function FeeItem({ f, showStaff }: { f: ContactFee; showStaff: boolean }) {
+  const rev = feeReversal(f);
+  if (f.corrects_fee_id !== null) {
+    // A free number fix (typo) within 15 minutes of the fee.
+    return (
+      <View style={styles.item}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.itemCode}>{f.student_code}</Text>
+          <Text style={styles.itemSub}>
+            Contact {f.slot}: number fixed to {f.contact_name} ({prettyPhone(f.phone)})
+          </Text>
+          <Text style={styles.itemSub}>
+            {timeLabel(f.created_at)}
+            {showStaff ? ` · by ${f.staff_name}` : ''}
+          </Text>
+        </View>
+        <Text style={styles.itemSub}>Free</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.item}>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.itemCode, rev && styles.struck]}>{f.student_code}</Text>
+        <Text style={styles.itemSub}>
+          Contact {f.slot}: {f.contact_name} ({prettyPhone(f.phone)})
+        </Text>
+        <Text style={styles.itemSub}>
+          {timeLabel(f.created_at)}
+          {showStaff ? ` · by ${f.staff_name}` : ''}
+          {rev ? '' : ` · new balance ${prettyTokens(f.new_balance)}`}
+        </Text>
+        {rev ? (
+          <Text style={styles.itemSub}>
+            Undone at {timeLabel(rev.created_at)} by {rev.staff_name} · {f.amount} tokens given back
+          </Text>
+        ) : null}
+      </View>
+      {rev ? (
+        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+          <Badge text="Undone" />
+          <Text style={[styles.minus, styles.struck]}>-{f.amount}</Text>
+        </View>
+      ) : (
+        <Text style={styles.minus}>-{f.amount}</Text>
+      )}
+    </View>
+  );
+}
+
+const STATUS: Record<string, { text: string; tone: 'neutral' | 'danger' | 'success' }> = {
+  ringing: { text: 'Ringing', tone: 'neutral' },
+  connected: { text: 'In call', tone: 'success' },
+  ended: { text: 'Ended', tone: 'neutral' },
+  missed: { text: 'Missed', tone: 'danger' },
+  failed: { text: 'Failed', tone: 'danger' },
+};
+
+function CallItem({ c }: { c: CallRow }) {
+  const status = STATUS[c.status] ?? { text: c.status, tone: 'neutral' as const };
+  const who = c.call_participants
+    .map((p) => (p.contact_slot ? `Contact ${p.contact_slot}` : prettyPhone(p.phone)))
+    .join(', ');
+  return (
+    <View style={styles.item}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.itemCode}>
+          {c.students?.student_code ?? '?'}
+          <Text style={styles.itemName}> {c.students?.full_name ?? ''}</Text>
+        </Text>
+        <Text style={styles.itemSub}>
+          {timeLabel(c.created_at)} · {c.call_type === 'video' ? 'Video' : 'Audio'}
+          {c.is_conference ? ' conference' : ''}
+          {who ? ` · ${who}` : ''}
+        </Text>
+        <Text style={styles.itemSub}>
+          {c.connected_at && c.ended_at ? duration(c.connected_at, c.ended_at) : 'Not connected'}
+          {c.kiosks ? ` · ${c.kiosks.name}` : ''}
+          {c.end_reason ? ` · ${c.end_reason.replace(/_/g, ' ')}` : ''}
+        </Text>
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 6 }}>
+        <Badge text={status.text} tone={status.tone} />
+        <Text style={styles.minus}>
+          {Number(c.tokens_charged) > 0 ? `−${prettyTokens(c.tokens_charged)}` : '0'}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  tabs: {
+    flexDirection: 'row',
+    backgroundColor: '#e6eaf0',
+    borderRadius: radius,
+    padding: 4,
+    marginBottom: 12,
+  },
+  tab: { flex: 1, paddingVertical: 10, borderRadius: 9, alignItems: 'center' },
+  tabOn: { backgroundColor: colors.card },
+  tabText: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  tabTextOn: { color: colors.primary, fontWeight: '700' },
+  search: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: colors.text,
+    backgroundColor: '#fff',
+  },
+  dropdown: {
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.card,
+    overflow: 'hidden',
+  },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  optionBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  optionActive: { backgroundColor: '#f0f4ff' },
+  optionCode: { fontSize: 16, fontWeight: '700', color: colors.text },
+  optionName: { fontSize: 14, color: colors.muted, marginTop: 1 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: '#f0f4ff',
+    borderWidth: 1,
+    borderColor: '#cfdcff',
+  },
+  chipCode: { fontSize: 16, fontWeight: '700', color: colors.text },
+  chipName: { fontSize: 14, color: colors.muted, marginTop: 1 },
+  chipClear: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  chipClearText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
+  ranges: { flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 6 },
+  range: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+  },
+  rangeOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  rangeText: { fontSize: 14, fontWeight: '600', color: colors.text },
+  rangeTextOn: { color: colors.primaryText },
+  note: { fontSize: 13, color: colors.muted, marginTop: 6, marginBottom: 6 },
+  totalBig: { fontSize: 30, fontWeight: '800', color: colors.success },
+  totalSmall: { fontSize: 14, color: colors.muted, marginTop: 2 },
+  empty: { color: colors.muted, textAlign: 'center', marginTop: 24 },
+  day: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: 14, marginBottom: 6 },
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  itemCode: { fontSize: 16, fontWeight: '700', color: colors.text },
+  itemName: { fontSize: 14, fontWeight: '400', color: colors.muted },
+  itemSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  plus: { fontSize: 18, fontWeight: '800', color: colors.success },
+  minus: { fontSize: 15, fontWeight: '700', color: colors.danger },
+  struck: { textDecorationLine: 'line-through', color: colors.muted },
+});
