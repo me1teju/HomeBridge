@@ -38,6 +38,22 @@ type Status = {
   balance: number;
   paid_until: string | null;
   can_pay_next_minute: boolean;
+  participants: Participant[];
+};
+
+// Everyone invited to this call (conference: more than one).
+type Participant = {
+  slot: number;
+  name: string;
+  state: 'ringing' | 'in_call' | 'left' | 'missed' | 'declined';
+  invited_at: string;
+};
+const STATE_TEXT: Record<Participant['state'], string> = {
+  ringing: 'ringing…',
+  in_call: 'in call',
+  left: 'left',
+  missed: 'no answer',
+  declined: 'busy',
 };
 
 function tokens(n: number) {
@@ -79,6 +95,11 @@ export default function CallScreen() {
   const startedAt = useRef(Date.now());
   const ending = useRef(false);
   const [copied, setCopied] = useState(false);
+  // Conference: the "Add person" list, and test join links for people added.
+  const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState<number | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addedLinks, setAddedLinks] = useState<Record<number, string>>({});
 
   const over = status ? !['ringing', 'connected'].includes(status.status) : false;
 
@@ -142,6 +163,29 @@ export default function CallScreen() {
     },
     [call, poll, refresh],
   );
+
+  // Conference: ring one more of the student's contacts. Only the kiosk can do
+  // this (the server checks it's this kiosk's call and the student's own contact).
+  async function addPerson(addSlot: number) {
+    if (!call) return;
+    setAdding(addSlot);
+    setAddError(null);
+    const { data, error } = await supabase.functions.invoke('add-to-call', {
+      body: { call_id: call.call_id, slot: addSlot },
+    });
+    setAdding(null);
+    if (error) {
+      let msg = 'Could not add this person. Please try again.';
+      try {
+        const body = await (error as { context?: Response }).context?.json();
+        if (body?.error) msg = body.error;
+      } catch {}
+      return setAddError(msg);
+    }
+    if (data?.test_join_url) setAddedLinks((old) => ({ ...old, [addSlot]: data.test_join_url }));
+    setPicking(false);
+    poll();
+  }
 
   // 3. Hang up by ourselves: nobody answered, or the paid time is used up.
   useEffect(() => {
@@ -220,6 +264,18 @@ export default function CallScreen() {
   const ringLeft = RING_SECONDS - (Date.now() - startedAt.current) / 1000; // countdown while ringing
   const low = status ? Number(status.balance) <= LOW_BALANCE : false;
 
+  // Conference: who's invited, and which of the student's contacts can still be added
+  // (everyone not ringing or in the call right now).
+  const people = status?.participants ?? [];
+  const busySlots = people.filter((p) => p.state === 'ringing' || p.state === 'in_call').map((p) => p.slot);
+  const addable = (session?.contacts ?? []).filter((c) => !busySlots.includes(c.slot));
+  const conference = people.length > 1;
+
+  function shareLink(url: string) {
+    if (Platform.OS === 'web') navigator.clipboard?.writeText(url);
+    else Share.share({ message: url });
+  }
+
   return (
     <View style={styles.screen}>
       {/* Sound and pictures (phones only) */}
@@ -234,7 +290,21 @@ export default function CallScreen() {
 
       {/* Top bar: who, time, balance */}
       <SafeAreaView style={styles.top} edges={['top']}>
-        <Text style={styles.name}>{call.contact_name}</Text>
+        <View style={styles.nameRow}>
+          <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
+            {conference ? 'Conference call' : call.contact_name}
+          </Text>
+          {addable.length > 0 ? (
+            <Pressable
+              style={({ pressed }) => [styles.addButton, pressed && { opacity: 0.7 }]}
+              onPress={() => {
+                setAddError(null);
+                setPicking(true);
+              }}>
+              <Text style={styles.addButtonText}>+ Add person</Text>
+            </Pressable>
+          ) : null}
+        </View>
         <Text style={styles.state}>
           {connected
             ? `${call.call_type === 'video' ? 'Video' : 'Audio'} call · ${clock(talkSecs)}`
@@ -254,7 +324,58 @@ export default function CallScreen() {
                 )}.`}
           </Text>
         ) : null}
+
+        {/* Conference: everyone invited and how they're doing */}
+        {conference ? (
+          <View style={styles.people}>
+            {people.map((p) => (
+              <View key={p.slot} style={[styles.person, p.state === 'in_call' && styles.personIn]}>
+                <Text style={styles.personText}>
+                  {p.name} · {STATE_TEXT[p.state]}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {/* Testing only: join links for people added to the call */}
+        {people
+          .filter((p) => p.state === 'ringing' && addedLinks[p.slot])
+          .map((p) => (
+            <Pressable key={p.slot} style={styles.testLinkSmall} onPress={() => shareLink(addedLinks[p.slot])}>
+              <Text style={styles.testLinkText}>
+                TEST: {Platform.OS === 'web' ? 'copy' : 'share'} the join link for {p.name}
+              </Text>
+            </Pressable>
+          ))}
       </SafeAreaView>
+
+      {/* "Add person": the student's other contacts */}
+      {picking ? (
+        <View style={styles.pickerBack}>
+          <View style={styles.picker}>
+            <Text style={styles.pickerTitle}>Add someone to this call</Text>
+            <Text style={styles.pickerSub}>Same price: the call still costs {tokens(status?.rate ?? 0)} tokens a minute.</Text>
+            {addable.map((c) => (
+              <Pressable
+                key={c.slot}
+                disabled={adding !== null}
+                onPress={() => addPerson(c.slot)}
+                style={({ pressed }) => [styles.pickRow, (pressed || adding === c.slot) && { opacity: 0.6 }]}>
+                <View style={styles.pickAvatar}>
+                  <Text style={styles.pickAvatarText}>{c.name.slice(0, 1).toUpperCase()}</Text>
+                </View>
+                <Text style={styles.pickName}>{c.name}</Text>
+                {adding === c.slot ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.pickCall}>Call</Text>}
+              </Pressable>
+            ))}
+            {addError ? <Text style={styles.pickError}>{addError}</Text> : null}
+            <Pressable style={styles.pickCancel} onPress={() => setPicking(false)} disabled={adding !== null}>
+              <Text style={styles.pickCancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
 
       {/* Testing only: send the join link to the "parent" device */}
       {call.test_join_url && !connected ? (
@@ -292,6 +413,56 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.35)',
   },
   name: { fontSize: 26, fontWeight: '800', color: '#fff' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  addButton: { backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20 },
+  addButtonText: { color: colors.primary, fontWeight: '800', fontSize: 15 },
+  people: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  person: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14 },
+  personIn: { backgroundColor: colors.success },
+  personText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  testLinkSmall: {
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    backgroundColor: '#fff3cd',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  pickerBack: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  picker: { backgroundColor: '#fff', borderRadius: 16, padding: 18, gap: 6 },
+  pickerTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
+  pickerSub: { fontSize: 14, color: colors.muted, marginBottom: 6 },
+  pickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  pickAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#e3ebff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickAvatarText: { fontSize: 18, fontWeight: '800', color: colors.primary },
+  pickName: { flex: 1, fontSize: 17, fontWeight: '600', color: colors.text },
+  pickCall: { fontSize: 16, fontWeight: '800', color: colors.success },
+  pickError: { color: colors.danger, fontSize: 14, marginTop: 4 },
+  pickCancel: { marginTop: 8, alignItems: 'center', paddingVertical: 10 },
+  pickCancelText: { fontSize: 16, fontWeight: '700', color: colors.muted },
   state: { fontSize: 18, color: '#dfe7ff', marginTop: 2 },
   balance: { fontSize: 16, color: '#dfe7ff', marginTop: 6, fontWeight: '600' },
   balanceLow: { color: '#ffb4b4' },

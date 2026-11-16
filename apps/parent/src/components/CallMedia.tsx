@@ -1,5 +1,19 @@
-// Browser version: calls only work in the kiosk app on a phone, so this shows
-// a note and just the End button. (The phone version is CallMedia.native.tsx.)
+// Browser version of the call's sound and video (the phone version is
+// CallMedia.native.tsx). Uses LiveKit's browser library, so a laptop can be the
+// kiosk or a parent while testing: camera, microphone, everyone's video, and
+// conference calls. All billing is still done by the server.
+// The same file is in apps/kiosk and apps/parent (copies): change both.
+import { MaterialIcons } from '@expo/vector-icons';
+import {
+  LocalVideoTrack,
+  type Participant,
+  RemoteTrack,
+  Room,
+  RoomEvent,
+  Track,
+  type TrackPublication,
+} from 'livekit-client';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/lib/theme';
 
@@ -12,21 +26,266 @@ export type CallMediaProps = {
   onHangUp: () => void;
 };
 
-export default function CallMedia({ onHangUp }: CallMediaProps) {
+type Tile = { id: string; name: string; track: RemoteTrack | LocalVideoTrack };
+
+export default function CallMedia({ serverUrl, token, video, contactName, onDisconnected, onHangUp }: CallMediaProps) {
+  const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
+  const [remotes, setRemotes] = useState<Tile[]>([]);
+  const [self, setSelf] = useState<LocalVideoTrack | null>(null);
+  const [micOn, setMicOn] = useState(true);
+  const [camOn, setCamOn] = useState(video);
+  const [problem, setProblem] = useState<string | null>(null);
+  const leaving = useRef(false);
+  const disconnectedRef = useRef(onDisconnected);
+  disconnectedRef.current = onDisconnected;
+
+  useEffect(() => {
+    const audioEls = new Map<string, HTMLMediaElement>();
+
+    const onSubscribed = (track: RemoteTrack, pub: TrackPublication, p: Participant) => {
+      if (track.kind === Track.Kind.Audio) {
+        // Sound: a hidden <audio> element per person.
+        const el = track.attach();
+        el.style.display = 'none';
+        document.body.appendChild(el);
+        audioEls.set(pub.trackSid, el);
+      } else if (track.source === Track.Source.Camera) {
+        setRemotes((old) => [
+          ...old.filter((t) => t.id !== pub.trackSid),
+          { id: pub.trackSid, name: p.name || p.identity, track },
+        ]);
+      }
+    };
+    const onUnsubscribed = (track: RemoteTrack, pub: TrackPublication) => {
+      const el = audioEls.get(pub.trackSid);
+      if (el) {
+        track.detach(el);
+        el.remove();
+        audioEls.delete(pub.trackSid);
+      }
+      setRemotes((old) => old.filter((t) => t.id !== pub.trackSid));
+    };
+    const onLocal = () => {
+      const t = room.localParticipant.getTrackPublication(Track.Source.Camera)?.track;
+      setSelf(t instanceof LocalVideoTrack ? t : null);
+    };
+    const onGone = () => {
+      if (!leaving.current) disconnectedRef.current();
+    };
+
+    room
+      .on(RoomEvent.TrackSubscribed, onSubscribed)
+      .on(RoomEvent.TrackUnsubscribed, onUnsubscribed)
+      .on(RoomEvent.LocalTrackPublished, onLocal)
+      .on(RoomEvent.LocalTrackUnpublished, onLocal)
+      .on(RoomEvent.Disconnected, onGone);
+
+    (async () => {
+      try {
+        await room.connect(serverUrl, token);
+        await room.localParticipant.setMicrophoneEnabled(true);
+        if (video) await room.localParticipant.setCameraEnabled(true);
+        await room.startAudio();
+        onLocal();
+      } catch (e) {
+        console.warn('LiveKit (browser) failed', e);
+        setProblem('Could not use the camera or microphone. Allow them in the browser and try again.');
+      }
+    })();
+
+    return () => {
+      leaving.current = true;
+      room.removeAllListeners();
+      audioEls.forEach((el) => el.remove());
+      room.disconnect();
+    };
+  }, [room, serverUrl, token, video]);
+
+  async function toggleMic() {
+    await room.localParticipant.setMicrophoneEnabled(!micOn);
+    setMicOn(!micOn);
+  }
+  async function toggleCam() {
+    await room.localParticipant.setCameraEnabled(!camOn);
+    setCamOn(!camOn);
+  }
+
+  const cols = remotes.length <= 2 ? 1 : 2;
+  const rows: Tile[][] = [];
+  for (let i = 0; i < remotes.length; i += cols) rows.push(remotes.slice(i, i + cols));
+
   return (
     <View style={styles.box}>
-      <Text style={styles.text}>Sound and video only work in the kiosk app on a phone.</Text>
-      <Text style={styles.text}>(Billing works here, for testing.)</Text>
-      <Pressable style={styles.end} onPress={onHangUp}>
-        <Text style={styles.endText}>End call</Text>
-      </Pressable>
+      {/* Everyone else's video (a grid in a conference), or the first letter of the name */}
+      {video && remotes.length > 0 ? (
+        <View style={styles.fill}>
+          {rows.map((row, r) => (
+            <View key={r} style={styles.gridRow}>
+              {row.map((t) => (
+                <View key={t.id} style={styles.gridCell}>
+                  <VideoBox track={t.track} />
+                  {remotes.length > 1 ? <Text style={styles.gridName}>{t.name}</Text> : null}
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>
+      ) : (
+        <View style={[styles.fill, styles.center]}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{contactName.slice(0, 1).toUpperCase()}</Text>
+          </View>
+        </View>
+      )}
+
+      {/* My own camera, small, bottom right */}
+      {video && self && camOn ? (
+        <View style={styles.self}>
+          <VideoBox track={self} mirror />
+        </View>
+      ) : null}
+
+      {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+
+      {/* Buttons: mute, camera, end */}
+      <View style={styles.bar}>
+        <Round icon={micOn ? 'mic' : 'mic-off'} label={micOn ? 'Mute' : 'Unmute'} off={!micOn} onPress={toggleMic} />
+        {video ? (
+          <Round
+            icon={camOn ? 'videocam' : 'videocam-off'}
+            label={camOn ? 'Camera' : 'Camera off'}
+            off={!camOn}
+            onPress={toggleCam}
+          />
+        ) : null}
+        <Pressable style={({ pressed }) => [styles.end, pressed && { opacity: 0.7 }]} onPress={onHangUp}>
+          <MaterialIcons name="call-end" size={34} color="#fff" />
+        </Pressable>
+      </View>
     </View>
   );
 }
 
+// One video, drawn with the browser's own <video> element (inside a View, which is a <div> on the web).
+function VideoBox({ track, mirror }: { track: RemoteTrack | LocalVideoTrack; mirror?: boolean }) {
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => {
+    const box = ref.current as unknown as HTMLElement | null;
+    if (!box) return;
+    const el = track.attach();
+    el.style.width = '100%';
+    el.style.height = '100%';
+    el.style.objectFit = 'cover';
+    if (mirror) el.style.transform = 'scaleX(-1)';
+    box.appendChild(el);
+    return () => {
+      track.detach(el);
+      el.remove();
+    };
+  }, [track, mirror]);
+  return <View ref={ref} style={styles.fill} />;
+}
+
+function Round({
+  icon,
+  label,
+  onPress,
+  off,
+}: {
+  icon: keyof typeof MaterialIcons.glyphMap;
+  label: string;
+  onPress: () => void;
+  off?: boolean;
+}) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.roundWrap, pressed && { opacity: 0.6 }]}>
+      <View style={[styles.round, off && styles.roundOff]}>
+        <MaterialIcons name={icon} size={28} color={off ? colors.text : '#fff'} />
+      </View>
+      <Text style={styles.roundLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  box: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1b2a41', padding: 24, gap: 8 },
-  text: { color: '#fff', fontSize: 16, textAlign: 'center' },
-  end: { marginTop: 24, backgroundColor: colors.danger, paddingHorizontal: 48, paddingVertical: 18, borderRadius: 40 },
-  endText: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  box: { flex: 1, backgroundColor: '#1b2a41' },
+  fill: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  gridRow: { flex: 1, flexDirection: 'row' },
+  gridCell: { flex: 1, borderWidth: 1, borderColor: '#1b2a41', overflow: 'hidden' },
+  gridName: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    color: '#fff',
+    fontWeight: '700',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  avatar: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: '#e3ebff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 60, fontWeight: '800', color: colors.primary },
+  self: {
+    position: 'absolute',
+    right: 16,
+    bottom: 140,
+    width: 160,
+    height: 120,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#fff',
+    backgroundColor: '#1b2a41',
+  },
+  problem: {
+    position: 'absolute',
+    top: '45%',
+    alignSelf: 'center',
+    color: '#fff',
+    backgroundColor: colors.danger,
+    padding: 12,
+    borderRadius: 10,
+    maxWidth: 420,
+    textAlign: 'center',
+  },
+  bar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-evenly',
+    alignItems: 'flex-start',
+    paddingTop: 14,
+    paddingBottom: 18,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  roundWrap: { alignItems: 'center', width: 70 },
+  round: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roundOff: { backgroundColor: '#ffffff' },
+  roundLabel: { color: '#fff', fontSize: 13, marginTop: 6, fontWeight: '600' },
+  end: {
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -8,
+  },
 });

@@ -75,7 +75,8 @@ function cornerXY(c: Corner, w: number, h: number) {
 //  • tap the small picture: the two pictures swap places
 function Views({ video, contactName }: { video: boolean; contactName: string }) {
   const tracks = useTracks([Track.Source.Camera], { onlySubscribed: false });
-  const remote = tracks.find((t) => !t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted);
+  const remotes = tracks.filter((t) => !t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted);
+  const remote = remotes[0];
   const local = tracks.find((t) => t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted);
 
   const [swapped, setSwapped] = useState(false); // false = family big, student small
@@ -148,14 +149,37 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
         box.current = { w: width, h: height };
         pos.setValue(cornerXY(corner.current, width, height));
       }}>
-      {/* Big picture. zOrder 0 = underneath. */}
-      {swapped ? me(false) : family(false)}
+      {/* Big picture. zOrder 0 = underneath. Conference (2+ family videos): all of them in a grid. */}
+      {remotes.length >= 2 ? <Grid tracks={remotes} /> : swapped ? me(false) : family(false)}
 
       {/* Small picture: drag to move, tap to swap. zOrder 1 = drawn on top
           (without it, Android hides it behind the big one). */}
       <Animated.View style={[styles.self, { transform: pos.getTranslateTransform() }]} {...pan.panHandlers}>
-        {swapped ? family(true) : me(true)}
+        {swapped && remotes.length < 2 ? family(true) : me(true)}
       </Animated.View>
+    </View>
+  );
+}
+
+// Conference: every family member's video, 1 column for 2 people, 2 columns for more.
+function Grid({ tracks }: { tracks: ReturnType<typeof useTracks> }) {
+  const cols = tracks.length <= 2 ? 1 : 2;
+  const rows: (typeof tracks)[] = [];
+  for (let i = 0; i < tracks.length; i += cols) rows.push(tracks.slice(i, i + cols));
+  return (
+    <View style={styles.fill}>
+      {rows.map((row, r) => (
+        <View key={r} style={styles.gridRow}>
+          {row.map((t) =>
+            isTrackReference(t) ? (
+              <View key={t.participant.identity} style={styles.gridCell}>
+                <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
+                <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text>
+              </View>
+            ) : null,
+          )}
+        </View>
+      ))}
     </View>
   );
 }
@@ -261,6 +285,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#1b2a41',
   },
   avatarSmall: { width: 60, height: 60, borderRadius: 30 },
+  gridRow: { flex: 1, flexDirection: 'row' },
+  gridCell: { flex: 1, borderWidth: 1, borderColor: '#1b2a41', backgroundColor: '#1b2a41' },
+  gridName: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    color: '#fff',
+    fontWeight: '700',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
   bar: {
     position: 'absolute',
     left: 0,

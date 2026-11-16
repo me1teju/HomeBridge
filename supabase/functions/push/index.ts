@@ -4,6 +4,7 @@
 // request for something that isn't real sends nothing.
 //   incoming_call → high-priority data message: the phone rings
 //   call_update   → high-priority data message: stop ringing
+//   participant_update → same, for one person added to a conference
 //   notice        → normal notification (missed call / low balance)
 import { adminClient, json } from '../_shared/livekit.ts';
 
@@ -106,6 +107,18 @@ Deno.serve(async (req) => {
           sent++;
       }
       return json({ ok: true, sent });
+    }
+
+    if (kind === 'participant_update') {
+      // Someone added to a conference stopped ringing (answered, declined, missed).
+      const { data } = await db.rpc('claim_participant_end_push', { p_participant_id: id });
+      if (!data) return json({ ok: true, sent: 0 });
+      const ok = await sendFcm(sa, {
+        token: data.token,
+        data: { type: 'call_update', call_id: data.call_id, status: data.status },
+        android: { priority: 'HIGH', ttl: '60s' },
+      });
+      return json({ ok, sent: ok ? 1 : 0 });
     }
 
     if (kind === 'notice') {
