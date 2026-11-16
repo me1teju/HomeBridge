@@ -74,7 +74,7 @@ Run app commands from inside the app folder (e.g. `apps/admin`).
 
 All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versions, so check the docs for that version instead of relying on memory (see each app's `AGENTS.md`).
 
-**Pitfalls seen on this PC:** PowerShell's `Set-Content -Encoding utf8` writes a BOM, which breaks Edge Function `deno.json` files (write them from Bash). A running Metro server doesn't see packages installed after it started: restart it with `--clear`. The CLI needs `--yes` for anything that changes the hosted project. No global git identity is set: commit with `git -c user.name=… -c user.email=…`. The root `.gitignore` ignores only `/apps/*/android/` and `/apps/*/ios/` (the generated folders): a plain `android/` rule once hid `modules/kiosk-lock/android` from git and EAS, so the build had no lockdown code ("Unknown admin"). `adb` (Platform-Tools) is unzipped at `C:platform-tools` on this PC.
+**Pitfalls seen on this PC:** PowerShell's `Set-Content -Encoding utf8` writes a BOM, which breaks Edge Function `deno.json` files (write them from Bash). A running Metro server doesn't see packages installed after it started: restart it with `--clear`. The CLI needs `--yes` for anything that changes the hosted project. No global git identity is set: commit with `git -c user.name=… -c user.email=…`. The root `.gitignore` ignores only `/apps/*/android/` and `/apps/*/ios/` (the generated folders): a plain `android/` rule once hid `modules/kiosk-lock/android` from git and EAS, so the build had no lockdown code ("Unknown admin"). `adb` (Platform-Tools) is unzipped at `C:\platform-tools` on this PC.
 
 ### How the code fits together
 
@@ -112,7 +112,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 - **Calls go out only.** Students call parents. Parents can't call the kiosk, but they can send a "Call me" notification.
 - **Video:** LiveKit Cloud handles audio, video and conference calls.
 - **Tokens:** 1 token = ₹1. An operator recharges them at the kiosk for cash.
-- **Student login:** ID only, no PIN, because each ID can only call its own 3 linked parents.
+- **Student login:** ID only, no PIN, because each ID can only call its own linked contacts (up to 5).
 - **Roles:** many **operators** who run everything day to day (students, contacts, blocking, recharge, history, kiosks), and a few **super users** who can do all of that plus trends and analysis (built later).
 
 ---
@@ -133,7 +133,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 
 **Screens**
 1. Login (stays logged in on that device until "Log out"), with "Forgot password" by emailed 6-digit code. A wrong password and an unknown email show different messages.
-2. Student IDs: create, edit, delete, block, and each student's 3 contacts.
+2. Student IDs: create, edit, delete, block, and each student's contacts (up to 5).
 3. Token recharge: type a student ID to see the balance, then tap 50, 100 or 200.
 4. Recharge and call history.
 5. Kiosk devices: active and inactive.
@@ -145,8 +145,8 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 - Restarts itself after a crash or a reboot.
 - Sends a regular "still online" signal for the admin device list.
 - Student login with ID only. Blocked IDs can't log in.
-- Shows the token balance and 3 contact cards.
-- Audio and video calls through LiveKit Cloud, plus conference calls with any of the 3 contacts. Only students can start a conference.
+- Shows the token balance and the student's contact cards (up to 5).
+- Audio and video calls through LiveKit Cloud, plus conference calls with any of the student's contacts. Only students can start a conference.
 - **Live billing:**
   - charging starts when the parent joins, and the server deducts the tokens
   - the screen shows call time and the live balance
@@ -293,7 +293,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - **Undo a recharge (2026-11-15):** operators can undo their **own** recharges, super users can undo **anyone's**, only **within 15 minutes**, and only if the student hasn't spent those tokens. The original recharge row is never changed; a row in `recharge_reversals` records the undo.
 - **Who sees recharges:** operators see only their **own**; super users see **everyone's**.
 - **Kiosks belong to operators (2026-11-15):** each kiosk is assigned to at most one operator (`kiosks.operator_id`); an operator can have many. Operators **see only their own kiosks**, read-only. Only **super users** can add, rename, assign, set/reset PINs, and switch kiosks off/on (one at a time, or all of one operator's at once). Kiosks are never deleted, only switched off. A kiosk counts as **active** if it checked in within the last 5 minutes.
-- **Kiosk pairing (2026-11-15):** the kiosk app signs in with a Supabase **anonymous** login (saved on the phone). A super user makes an 8-digit pairing code (10 minutes, single use, stored hashed) in the admin app; typing it on the phone runs `pair_kiosk`, which sets `kiosks.auth_user_id` to that login. Student login (`kiosk_student_login`) only works on a paired, switched-on kiosk and opens a row in `kiosk_sessions`. The kiosk never reads tables directly; it only calls `kiosk_*` functions. It receives the logged-in student's own 3 contacts with names **and mobile numbers** (shown under each contact; owner's decision 2026-11-15). `kiosk_status` (every 60 s) doubles as the "still online" signal.
+- **Kiosk pairing (2026-11-15):** the kiosk app signs in with a Supabase **anonymous** login (saved on the phone). A super user makes an 8-digit pairing code (10 minutes, single use, stored hashed) in the admin app; typing it on the phone runs `pair_kiosk`, which sets `kiosks.auth_user_id` to that login. Student login (`kiosk_student_login`) only works on a paired, switched-on kiosk and opens a row in `kiosk_sessions`. The kiosk never reads tables directly; it only calls `kiosk_*` functions. It receives the logged-in student's own contacts with names **and mobile numbers** (shown under each contact; owner's decision 2026-11-15). `kiosk_status` (every 60 s) doubles as the "still online" signal.
 - **One device at a time (2026-11-15):** a student ID can be logged in at only **one kiosk**; a new login ends the session on the other kiosk ("newest login wins", enforced by a unique index on open `kiosk_sessions`). Parents: same rule for their phone (build in Phase 6). Operators and super users **may** be logged in on many devices at once. The kiosk saves the open student session on the phone, so a refresh/restart within the 2-minute timeout brings the student back.
 - **Calls and billing (Phase 5, 2026-11-15):** the kiosk calls the `start-call` Edge Function, which runs `kiosk_start_call` as the kiosk and returns a LiveKit token (room `hb-<call id>`, kiosk identity `kiosk`, parent identity `parent-<slot>`). LiveKit Cloud sends webhooks to `livekit-webhook`: a parent joining starts the clock and charges minute 1; leaving ends the call. A `pg_cron` job (`bill-calls`, every 5 s) charges each minute as it starts (`call_charges` is unique per call+minute), marks calls still ringing after 1 minute as missed (`RING_SECONDS` in kiosk `call.tsx` must match), ends calls whose kiosk session ended, ends calls the balance can't pay, and calls `close-rooms` (via `pg_net`) to shut those LiveKit rooms. The kiosk only polls `kiosk_call_status` and displays it. Billing logic lives in `charge_due_minutes()` / `end_call()`. While `CALL_TEST_LINKS=on`, start-call also returns a meet.livekit.io join link for testing without the parent app.
 - **Parent login (2026-11-15):** no SMS. Parents sign up with email + password, confirm the email with a code (Supabase "Confirm signup" template must show `{{ .Token }}`, no link), then save name + phone number (`register_parent`). Login is phone + password through the `parent-login` Edge Function (it looks up the email server-side; apps never see emails). The phone number is **not** verified (owner accepted this). One phone at a time: `parent_claim_device` + sign out other sessions; the app logs itself out if `active_device_id` isn't its own. Emails are checked before sending (format, common-provider typos, DNS mail records). **Before launch:** set up a real email sender (custom SMTP); Supabase's built-in one only sends a few emails per hour. MSG91 is now only needed for the 30-second SMS join link.
