@@ -19,7 +19,7 @@ function prettyTokens(n: number | string) {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
-// After login: balance, the 3 contacts, notifications, logout.
+// After login: balance, the contacts that have been added (up to 5), notifications, logout.
 export default function HomeScreen() {
   const { session, logout } = useSession();
   if (!session) return null;
@@ -70,23 +70,23 @@ export default function HomeScreen() {
 
         {/* Contacts */}
         <Text style={styles.section}>Your family</Text>
-        {([1, 2, 3] as const).map((slot) => (
-          <ContactCard key={slot} slot={slot} contact={contacts.find((c) => c.slot === slot)} balance={balance} />
-        ))}
+        {/* Only the contacts that have been added (up to 5), in slot order */}
+        {contacts.length === 0 ? (
+          <View style={[styles.contact, styles.contactEmpty]}>
+            <Text style={styles.emptyText}>No family members added yet. Ask the operator to add one.</Text>
+          </View>
+        ) : (
+          [...contacts]
+            .sort((a, b) => a.slot - b.slot)
+            .map((c) => <ContactCard key={c.slot} contact={c} balance={balance} />)
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function ContactCard({ slot, contact, balance }: { slot: 1 | 2 | 3; contact?: Contact; balance: number }) {
-  if (!contact) {
-    return (
-      <View style={[styles.contact, styles.contactEmpty]}>
-        <Text style={styles.contactSlot}>Contact {slot}</Text>
-        <Text style={styles.emptyText}>Not added. Ask the operator to add a family member.</Text>
-      </View>
-    );
-  }
+function ContactCard({ contact, balance }: { contact: Contact; balance: number }) {
+  const { slot } = contact;
   return (
     <View style={styles.contact}>
       <View style={styles.avatar}>

@@ -15,7 +15,7 @@ Deno.serve(async (req) => {
     if (!req.headers.get('Authorization')) return json({ error: 'Not signed in' }, 401);
     const { session_id, slot, call_type } = await req.json();
     if (call_type !== 'audio' && call_type !== 'video') return json({ error: 'Unknown call type' }, 400);
-    if (![1, 2, 3].includes(Number(slot))) return json({ error: 'Unknown contact' }, 400);
+    if (![1, 2, 3, 4, 5].includes(Number(slot))) return json({ error: 'Unknown contact' }, 400);
 
     const db = callerClient(req);
     const { data: call, error } = await db.rpc('kiosk_start_call', {

@@ -12,7 +12,7 @@ const receiver = new WebhookReceiver(API_KEY, API_SECRET);
 
 // "parent-2" → 2, "kiosk" → null
 function slotOf(identity: string | undefined): number | null {
-  const m = /^parent-([1-3])$/.exec(identity ?? '');
+  const m = /^parent-([1-5])$/.exec(identity ?? '');
   return m ? Number(m[1]) : null;
 }
 

@@ -85,7 +85,7 @@ export default function CallScreen() {
   // 1. Start the call (the server checks tokens, contact, kiosk, session).
   useEffect(() => {
     if (!session) return;
-    if (!type || ![1, 2, 3].includes(slot)) {
+    if (!type || ![1, 2, 3, 4, 5].includes(slot)) {
       // Opened without a contact (e.g. the app reopened this screen by itself): go to contacts.
       router.replace('/home');
       return;

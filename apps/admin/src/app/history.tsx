@@ -6,15 +6,16 @@ import { OperatorSelect } from '@/components/OperatorSelect';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
-import { prettyPhone, prettyTokens } from '@/lib/types';
+import { feeReversal, prettyPhone, prettyTokens, type ContactFee } from '@/lib/types';
 
-// History screen: past recharges and past calls.
+// History screen: past recharges, contact fees and calls.
 // The database rules decide what comes back: operators see only their own
-// recharges, super users see everyone's. Both roles see all calls.
+// recharges and contact fees, super users see everyone's. Both roles see all calls.
 
 const PAGE_SIZE = 50;
 
-type Tab = 'recharges' | 'calls';
+type Tab = 'recharges' | 'fees' | 'calls';
+const TAB_LABEL: Record<Tab, string> = { recharges: 'Recharges', fees: 'Contact fees', calls: 'Calls' };
 type Range = 'today' | '7d' | '30d' | 'all';
 const RANGES: { key: Range; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -95,6 +96,7 @@ export default function HistoryScreen() {
   );
   const [recharges, setRecharges] = useState<RechargeRow[] | null>(null);
   const [calls, setCalls] = useState<CallRow[] | null>(null);
+  const [fees, setFees] = useState<ContactFee[] | null>(null);
   const [total, setTotal] = useState<{ count: number; cash: number } | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -118,6 +120,18 @@ export default function HistoryScreen() {
         if (operatorId) q = q.eq('staff_id', operatorId);
         const { data, error } = await q;
         return { rows: (data ?? []) as RechargeRow[], error };
+      }
+      if (tab === 'fees') {
+        let q = supabase
+          .from('contact_fees')
+          .select('*, contact_fee_reversals(id, staff_name, created_at)')
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        if (start) q = q.gte('created_at', start);
+        if (studentId) q = q.eq('student_id', studentId);
+        if (operatorId) q = q.eq('staff_id', operatorId);
+        const { data, error } = await q;
+        return { rows: (data ?? []) as ContactFee[], error };
       }
       // Each call also brings the student's ID and name, the kiosk and who was called.
       let q = supabase
@@ -164,7 +178,8 @@ export default function HistoryScreen() {
         if (tab === 'recharges') {
           setRecharges(rows as RechargeRow[]);
           fetchTotal();
-        } else setCalls(rows as CallRow[]);
+        } else if (tab === 'fees') setFees(rows as ContactFee[]);
+        else setCalls(rows as CallRow[]);
         setHasMore(rows.length === PAGE_SIZE);
       }, 250);
       return () => {
@@ -175,12 +190,13 @@ export default function HistoryScreen() {
   );
 
   async function loadMore() {
-    const shown = (tab === 'recharges' ? recharges : calls) ?? [];
+    const shown = (tab === 'recharges' ? recharges : tab === 'fees' ? fees : calls) ?? [];
     setLoadingMore(true);
     const { rows, error } = await fetchPage(shown.length);
     setLoadingMore(false);
     if (error) return setError(error.message);
     if (tab === 'recharges') setRecharges([...(recharges ?? []), ...(rows as RechargeRow[])]);
+    else if (tab === 'fees') setFees([...(fees ?? []), ...(rows as ContactFee[])]);
     else setCalls([...(calls ?? []), ...(rows as CallRow[])]);
     setHasMore(rows.length === PAGE_SIZE);
   }
@@ -191,17 +207,16 @@ export default function HistoryScreen() {
     setTab(t);
   }
 
-  const rows = tab === 'recharges' ? recharges : calls;
+  const rows: { id: number | string; created_at: string }[] | null =
+    tab === 'recharges' ? recharges : tab === 'fees' ? fees : calls;
 
   return (
     <Page>
-      {/* Recharges | Calls */}
+      {/* Recharges | Contact fees | Calls */}
       <View style={styles.tabs}>
-        {(['recharges', 'calls'] as const).map((t) => (
+        {(['recharges', 'fees', 'calls'] as const).map((t) => (
           <Pressable key={t} onPress={() => switchTab(t)} style={[styles.tab, tab === t && styles.tabOn]}>
-            <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>
-              {t === 'recharges' ? 'Recharges' : 'Calls'}
-            </Text>
+            <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{TAB_LABEL[t]}</Text>
           </Pressable>
         ))}
       </View>
@@ -216,12 +231,14 @@ export default function HistoryScreen() {
         ))}
       </View>
 
-      {tab !== 'recharges' ? null : isSuper ? (
+      {tab === 'calls' ? null : isSuper ? (
         <View style={{ marginTop: 4, marginBottom: 6 }}>
           <OperatorSelect label="Made by" value={operatorId} onChange={setOperatorId} noneLabel="All operators" />
         </View>
       ) : (
-        <Text style={styles.note}>Showing only recharges you made.</Text>
+        <Text style={styles.note}>
+          {tab === 'fees' ? 'Showing only contact fees you charged.' : 'Showing only recharges you made.'}
+        </Text>
       )}
 
       <Message text={error} />
@@ -239,7 +256,7 @@ export default function HistoryScreen() {
         <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
       ) : rows.length === 0 ? (
         <Text style={styles.empty}>
-          {tab === 'recharges' ? 'No recharges' : 'No calls'} for this filter.
+          No {TAB_LABEL[tab].toLowerCase()} for this filter.
         </Text>
       ) : (
         <>
@@ -251,6 +268,8 @@ export default function HistoryScreen() {
                 {newDay ? <Text style={styles.day}>{dayLabel(row.created_at)}</Text> : null}
                 {tab === 'recharges' ? (
                   <RechargeItem r={row as RechargeRow} showStaff={isSuper} />
+                ) : tab === 'fees' ? (
+                  <FeeItem f={row as ContactFee} showStaff={isSuper} />
                 ) : (
                   <CallItem c={row as CallRow} />
                 )}
@@ -388,6 +407,57 @@ function RechargeItem({ r, showStaff }: { r: RechargeRow; showStaff: boolean }) 
         </View>
       ) : (
         <Text style={styles.plus}>+{r.amount}</Text>
+      )}
+    </View>
+  );
+}
+
+// A contact fee: credits taken from the student when a contact was added.
+function FeeItem({ f, showStaff }: { f: ContactFee; showStaff: boolean }) {
+  const rev = feeReversal(f);
+  if (f.corrects_fee_id !== null) {
+    // A free number fix (typo) within 15 minutes of the fee.
+    return (
+      <View style={styles.item}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.itemCode}>{f.student_code}</Text>
+          <Text style={styles.itemSub}>
+            Contact {f.slot}: number fixed to {f.contact_name} ({prettyPhone(f.phone)})
+          </Text>
+          <Text style={styles.itemSub}>
+            {timeLabel(f.created_at)}
+            {showStaff ? ` · by ${f.staff_name}` : ''}
+          </Text>
+        </View>
+        <Text style={styles.itemSub}>Free</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.item}>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.itemCode, rev && styles.struck]}>{f.student_code}</Text>
+        <Text style={styles.itemSub}>
+          Contact {f.slot}: {f.contact_name} ({prettyPhone(f.phone)})
+        </Text>
+        <Text style={styles.itemSub}>
+          {timeLabel(f.created_at)}
+          {showStaff ? ` · by ${f.staff_name}` : ''}
+          {rev ? '' : ` · new balance ${prettyTokens(f.new_balance)}`}
+        </Text>
+        {rev ? (
+          <Text style={styles.itemSub}>
+            Undone at {timeLabel(rev.created_at)} by {rev.staff_name} · {f.amount} credits given back
+          </Text>
+        ) : null}
+      </View>
+      {rev ? (
+        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+          <Badge text="Undone" />
+          <Text style={[styles.minus, styles.struck]}>-{f.amount}</Text>
+        </View>
+      ) : (
+        <Text style={styles.minus}>-{f.amount}</Text>
       )}
     </View>
   );

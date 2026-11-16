@@ -13,7 +13,7 @@ export type Student = {
 export type Contact = {
   id: string;
   student_id: string;
-  slot: 1 | 2 | 3;
+  slot: 1 | 2 | 3 | 4 | 5;
   contact_name: string;
   phone: string; // stored as +91XXXXXXXXXX
 };
@@ -28,4 +28,30 @@ export function prettyPhone(phone: string) {
 export function prettyTokens(n: number | string) {
   const v = Number(n);
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+// Adding a contact costs this many credits. Must match c_fee in set_student_contact().
+export const CONTACT_FEE = 50;
+
+export type ContactFee = {
+  id: number;
+  student_id: string;
+  student_code: string;
+  slot: number;
+  contact_name: string;
+  phone: string;
+  staff_name: string;
+  amount: number;
+  new_balance: number;
+  created_at: string;
+  corrects_fee_id: number | null; // set = a free number fix (amount 0) of that fee
+  previous_contact_name: string | null; // the contact this one replaced (null = slot was empty)
+  previous_phone: string | null;
+  contact_fee_reversals: { id: number; staff_name: string; created_at: string } | { id: number; staff_name: string; created_at: string }[] | null;
+};
+
+// PostgREST returns a one-to-one link as an object or a one-item list: get the undo row, if any.
+export function feeReversal(f: ContactFee) {
+  const r = f.contact_fee_reversals;
+  return Array.isArray(r) ? (r[0] ?? null) : r;
 }
