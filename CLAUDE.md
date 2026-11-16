@@ -264,8 +264,8 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 
 ### Phase 8: Kiosk lockdown and devices (2–3 weeks)
 - [x] Lock the phone to the app, block system controls, admin PIN to unlock (Device Owner + lock task; tested on a Samsung test phone 2026-11-16; setup: `docs/kiosk-setup.md`)
-- [ ] Auto-restart after a crash or reboot (built: the app is the permanent home screen; still to test with a reboot); "still online" signal (done in Phase 4: `kiosk_status` every 60 s)
-- [ ] **Done when:** a student can't leave the app, and a rebooted kiosk comes back by itself
+- [x] Auto-restart after a crash or reboot (the app is the permanent home screen; reboot tested 2026-11-16); "still online" signal (done in Phase 4: `kiosk_status` every 60 s)
+- [x] **Done when:** a student can't leave the app, and a rebooted kiosk comes back by itself (tested on a Samsung test phone, 2026-11-16)
 
 ### Phase 9: Languages, testing and release (3–4 weeks)
 - [ ] Telugu, Hindi and English in the kiosk and parent apps
