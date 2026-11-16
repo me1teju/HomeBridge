@@ -490,3 +490,15 @@ entrypoint = "./functions/answer-call/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/answer-call/*.html" ]
+
+[functions.zone-login]
+enabled = true
+verify_jwt = false
+import_map = "./functions/zone-login/deno.json"
+entrypoint = "./functions/zone-login/index.ts"
+
+[functions.create-zone]
+enabled = true
+verify_jwt = false
+import_map = "./functions/create-zone/deno.json"
+entrypoint = "./functions/create-zone/index.ts"
