@@ -5,7 +5,7 @@
 // 2. We give the kiosk a pass (token) for the call's LiveKit room.
 // 3. While testing (secret CALL_TEST_LINKS=on) we also return a browser link
 //    for the parent to join. The parent app replaces this in Phase 6.
-import { callerClient, cors, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
+import { adminClient, callerClient, cors, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -25,7 +25,14 @@ Deno.serve(async (req) => {
     });
     if (error) return json({ error: error.message }, 400);
 
-    const token = await joinToken(call.room, 'kiosk', 'Student');
+    // The student's real name, so the family sees it under the video (not "Student").
+    const { data: who } = await adminClient()
+      .from('calls')
+      .select('students(full_name)')
+      .eq('id', call.call_id)
+      .single();
+    const studentName = (who?.students as { full_name?: string } | null)?.full_name || 'Student';
+    const token = await joinToken(call.room, 'kiosk', studentName);
 
     let test_join_url: string | null = null;
     if (Deno.env.get('CALL_TEST_LINKS') === 'on') {

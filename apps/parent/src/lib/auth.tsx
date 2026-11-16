@@ -32,8 +32,8 @@ type AuthState = {
   needsProfile: boolean; // email confirmed, but phone/name not saved yet
   loggedOutMessage: string | null;
   signIn: (phone: string, password: string) => Promise<string | null>;
-  // null = code sent; 'continue' = email was already confirmed, go straight to step 3
-  signUp: (email: string, password: string) => Promise<string | null | 'continue'>;
+  // null = code sent; 'exists' = this email already has an account (go to sign in)
+  signUp: (email: string, password: string) => Promise<string | null | 'exists'>;
   confirmSignUp: (email: string, code: string) => Promise<string | null>;
   resendSignUpCode: (email: string) => Promise<string | null>;
   saveProfile: (name: string, phone: string) => Promise<string | null>;
@@ -153,36 +153,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   // Sign up, step 1: email + password → Supabase emails a code.
-  async function signUp(email: string, password: string): Promise<string | null | 'continue'> {
+  // If the email is already in our system, we never try the password: the
+  // parent is just told to sign in instead (owner's decision 2026-11-16).
+  async function signUp(email: string, password: string): Promise<string | null | 'exists'> {
     const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
     const exists =
       error?.code === 'user_already_exists' ||
       error?.code === 'email_exists' ||
       // Supabase hides "already registered" by returning a user without identities.
       (!error && data.user && (data.user.identities ?? []).length === 0);
-    if (error && !exists) return friendly(error);
-    if (!exists) return null; // a code was emailed
-
-    // This email already has an account. If it's confirmed and the password is right,
-    // continue the sign-up where it stopped (e.g. the email link was used instead of the code).
-    busyAuth.current = true;
-    try {
-      const { error: loginError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (loginError?.code === 'email_not_confirmed') {
-        await supabase.auth.resend({ type: 'signup', email: email.trim() });
-        return null; // a new code was emailed
-      }
-      if (loginError) return 'This email already has an account. Sign in, or use "Forgot password".';
-      await refresh(); // no parent details yet → "step 3" screen; complete account → home
-      const { data: hasProfile } = await supabase.rpc('parent_home').then(
-        (r) => ({ data: !r.error }),
-        () => ({ data: false }),
-      );
-      if (hasProfile) await claimThisPhone();
-      return 'continue';
-    } finally {
-      busyAuth.current = false;
-    }
+    if (exists) return 'exists';
+    if (error) return friendly(error);
+    return null; // a code was emailed
   }
 
   async function resendSignUpCode(email: string) {

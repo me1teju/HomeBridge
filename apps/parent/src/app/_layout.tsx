@@ -1,11 +1,18 @@
 import '@/lib/livekit-setup'; // phones: switch on the calling engine first
 import { router, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { AlertBanner } from '@/components/AlertBanner';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { registerForPush, setupCalls, takeAnsweredCall, whenAlertTapped, whenAnswered } from '@/lib/incoming';
+import {
+  answeredHere,
+  registerForPush,
+  setupCalls,
+  takeAnsweredCall,
+  whenAlertTapped,
+  whenAnswered,
+} from '@/lib/incoming';
 import { colors } from '@/lib/theme';
 
 function Screens() {
@@ -42,9 +49,13 @@ function Screens() {
 
   // Open the call screen only once the screens below have been drawn
   // (opening it any earlier is what caused "router unavailable before first render").
+  // Never open a second call screen for a call that's already open.
+  const openCall = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || !loggedIn || !answeredCall) return;
     const t = setTimeout(() => {
+      if (openCall.current === answeredCall && answeredHere(answeredCall)) return setAnsweredCall(null);
+      openCall.current = answeredCall;
       router.push({ pathname: '/call', params: { id: answeredCall } });
       setAnsweredCall(null);
     }, 50);

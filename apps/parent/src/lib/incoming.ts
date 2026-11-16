@@ -6,7 +6,13 @@ export function whenAnswered(_handler: (callId: string) => void) {}
 export async function takeAnsweredCall(): Promise<string | null> {
   return null;
 }
-export function markCallActive(_callId: string) {}
+const answered = new Set<string>();
+export function markCallActive(callId: string) {
+  answered.add(callId);
+}
+export function answeredHere(callId: string) {
+  return answered.has(callId);
+}
 export function endCallScreen(_callId: string) {}
 export async function handlePush(_msg: unknown) {}
 export async function whenAlertTapped(_handler: () => void) {}

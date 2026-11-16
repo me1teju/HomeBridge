@@ -8,6 +8,7 @@ import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import {
   CALLS_SUPPORTED,
+  answeredHere,
   areNotificationsOn,
   isCallingAccountOn,
   isOverlayDone,
@@ -18,24 +19,25 @@ import {
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
-const LOW_BALANCE = 20;
-
-function tokens(n: number) {
-  const v = Number(n);
-  return Number.isInteger(v) ? String(v) : v.toFixed(1);
-}
-
-// Home: the linked student(s), their balance, and "Call me".
+// Home: the linked student(s), "Call me", and the calls of the last 7 days.
 export default function HomeScreen() {
   const { home, refresh, signOut } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
 
-  // Fresh balance every time this screen is shown.
+  // Recent calls (last 7 days), fetched by the server for this parent only.
+  const [calls, setCalls] = useState<RecentCall[] | null>(null);
+  const loadCalls = useCallback(async () => {
+    const { data } = await supabase.rpc('parent_recent_calls');
+    if (data) setCalls(data as RecentCall[]);
+  }, []);
+
+  // Fresh details and call list every time this screen is shown (e.g. after a call).
   useFocusEffect(
     useCallback(() => {
       refresh();
-    }, [refresh]),
+      loadCalls();
+    }, [refresh, loadCalls]),
   );
 
   // Backup to the ringing: while the app is open, show calls that are ringing for me.
@@ -44,7 +46,8 @@ export default function HomeScreen() {
     if (!home) return;
     const check = async () => {
       const { data } = await supabase.rpc('parent_ringing_calls');
-      setRinging((data ?? []) as Ringing[]);
+      // Leave out a call this phone is already in (it would look like it's ringing again).
+      setRinging(((data ?? []) as Ringing[]).filter((r) => !answeredHere(r.call_id)));
     };
     check();
     const t = setInterval(check, 4000);
@@ -64,7 +67,7 @@ export default function HomeScreen() {
             refreshing={pulling}
             onRefresh={async () => {
               setPulling(true);
-              await refresh();
+              await Promise.all([refresh(), loadCalls()]);
               setPulling(false);
             }}
           />
@@ -120,6 +123,8 @@ export default function HomeScreen() {
             <StudentCard student={selected} />
           </>
         )}
+
+        <RecentCalls calls={calls} />
 
         <Pressable
           style={styles.logout}
@@ -242,7 +247,6 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
 function StudentCard({ student }: { student: Student }) {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const low = Number(student.balance) < LOW_BALANCE;
 
   async function callMe() {
     setBusy(true);
@@ -256,17 +260,11 @@ function StudentCard({ student }: { student: Student }) {
 
   return (
     <>
-      <View style={[styles.card, low && styles.cardLow]}>
+      <View style={styles.card}>
         <Text style={styles.studentName}>{student.name}</Text>
         <Text style={styles.sub}>
           ID {student.code} · you are "{student.my_name}" (contact {student.slot})
         </Text>
-        <Text style={styles.balanceLabel}>Token balance</Text>
-        <Text style={[styles.balance, low && { color: colors.danger }]}>{tokens(student.balance)}</Text>
-        <Text style={styles.sub}>Video call 2 tokens/min · Audio call 1.5 tokens/min · 1 token = ₹1</Text>
-        {low ? (
-          <Text style={styles.lowText}>Balance is low. {student.name} can recharge with the college operator.</Text>
-        ) : null}
         {student.is_blocked ? <Text style={styles.lowText}>This ID is blocked by the college for now.</Text> : null}
       </View>
 
@@ -275,11 +273,77 @@ function StudentCard({ student }: { student: Student }) {
         disabled={busy}
         onPress={callMe}
         style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
-        <MaterialIcons name="phone-callback" size={26} color="#fff" />
+        <MaterialIcons name="notifications-active" size={26} color="#fff" />
         <Text style={styles.callMeText}>Ask {student.name} to call me</Text>
       </Pressable>
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
     </>
+  );
+}
+
+type RecentCall = {
+  call_id: string;
+  student_name: string;
+  call_type: 'audio' | 'video';
+  created_at: string;
+  outcome: 'ringing' | 'joined' | 'missed' | 'declined';
+  seconds: number;
+};
+
+// "3 min 05 sec" / "45 sec"
+function duration(secs: number) {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return m > 0 ? `${m} min ${String(s).padStart(2, '0')} sec` : `${s} sec`;
+}
+
+// "Today, 4:05 pm" / "Yesterday, 9:30 am" / "Sat 14 Nov, 6:10 pm"
+function when(iso: string) {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const day = (x: Date) => x.toDateString();
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86400000);
+  if (day(d) === day(today)) return `Today, ${time}`;
+  if (day(d) === day(yesterday)) return `Yesterday, ${time}`;
+  return `${d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
+}
+
+// The calls of the last 7 days: name, how long, date and time.
+function RecentCalls({ calls }: { calls: RecentCall[] | null }) {
+  if (!calls) return null;
+  return (
+    <View style={{ marginTop: 28 }}>
+      <Text style={styles.section}>Recent calls (last 7 days)</Text>
+      {calls.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.sub}>No calls in the last 7 days.</Text>
+        </View>
+      ) : (
+        <View style={[styles.card, { paddingVertical: 4 }]}>
+          {calls.map((c, i) => {
+            const talked = c.outcome === 'joined' || c.seconds > 0;
+            const missed = !talked && c.outcome !== 'ringing';
+            return (
+              <View key={c.call_id} style={[styles.callRow, i > 0 && styles.callRowLine]}>
+                <MaterialIcons
+                  name={missed ? 'phone-missed' : c.call_type === 'video' ? 'videocam' : 'call'}
+                  size={24}
+                  color={missed ? colors.danger : colors.primary}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.callName}>{c.student_name}</Text>
+                  <Text style={styles.callWhen}>{when(c.created_at)}</Text>
+                </View>
+                <Text style={[styles.callTime, missed && { color: colors.danger }]}>
+                  {talked ? duration(c.seconds) : c.outcome === 'declined' ? 'Declined' : c.outcome === 'ringing' ? 'Ringing' : 'Missed'}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -324,15 +388,12 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: 20,
   },
-  cardLow: { borderColor: '#f3c4c4', backgroundColor: colors.dangerBg },
   cardTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
   studentName: { fontSize: 22, fontWeight: '800', color: colors.text },
-  balanceLabel: { fontSize: 14, color: colors.muted, fontWeight: '600', marginTop: 18 },
-  balance: { fontSize: 52, fontWeight: '800', color: colors.primary },
   lowText: { fontSize: 15, color: colors.danger, fontWeight: '700', marginTop: 10 },
   callMe: {
     marginTop: 16,
-    backgroundColor: colors.success,
+    backgroundColor: colors.primary, // blue, like the kiosk's messages button
     borderRadius: radius,
     paddingVertical: 18,
     flexDirection: 'row',
@@ -373,6 +434,12 @@ const styles = StyleSheet.create({
   incomingTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
   incomingSub: { color: '#e6f6ec', fontSize: 14, marginTop: 2 },
   incomingButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  section: { fontSize: 18, fontWeight: '800', color: colors.text, marginBottom: 10 },
+  callRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  callRowLine: { borderTopWidth: 1, borderTopColor: colors.border },
+  callName: { fontSize: 16, fontWeight: '700', color: colors.text },
+  callWhen: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  callTime: { fontSize: 14, fontWeight: '700', color: colors.text },
   logout: { marginTop: 32, alignSelf: 'center', padding: 10 },
   logoutText: { color: colors.danger, fontWeight: '700', fontSize: 15 },
 });

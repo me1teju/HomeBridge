@@ -6,13 +6,15 @@ import {
   isTrackReference,
   LiveKitRoom,
   useLocalParticipant,
+  useRemoteParticipants,
+  useSpeakingParticipants,
   useTracks,
   VideoTrack,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { LocalVideoTrack, Track } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 
@@ -23,12 +25,31 @@ export type CallMediaProps = {
   contactName: string;
   onDisconnected: () => void;
   onHangUp: () => void;
+  /** false = the buttons are hidden (tap the picture to bring them back). */
+  showControls?: boolean;
+  /** Tapping the picture (not a button). */
+  onTap?: () => void;
 };
 
-export default function CallMedia({ serverUrl, token, video, contactName, onDisconnected, onHangUp }: CallMediaProps) {
+export default function CallMedia({
+  serverUrl,
+  token,
+  video,
+  contactName,
+  onDisconnected,
+  onHangUp,
+  showControls = true,
+  onTap,
+}: CallMediaProps) {
   // Use the phone's loudspeaker by default, like a kiosk should.
   useEffect(() => {
     (async () => {
+      // Android 12+: allow HomeBridge to see Bluetooth earphones (asked once).
+      if (Platform.OS === 'android' && Number(Platform.Version) >= 31) {
+        try {
+          await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
+        } catch {}
+      }
       await AudioSession.configureAudio({
         android: { preferredOutputList: ['speaker'], audioTypeOptions: AndroidAudioTypePresets.communication },
         ios: { defaultOutput: 'speaker' },
@@ -49,8 +70,11 @@ export default function CallMedia({ serverUrl, token, video, contactName, onDisc
       video={video}
       options={{ adaptiveStream: { pixelDensity: 'screen' } }}
       onDisconnected={onDisconnected}>
-      <Views video={video} contactName={contactName} />
-      <Controls video={video} onHangUp={onHangUp} />
+      {/* Tap anywhere on the picture to hide or show the buttons */}
+      <Pressable style={styles.fill} onPress={onTap}>
+        <Views video={video} contactName={contactName} />
+      </Pressable>
+      <Controls video={video} onHangUp={onHangUp} visible={showControls} />
     </LiveKitRoom>
   );
 }
@@ -111,8 +135,8 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   ).current;
 
   if (!video) {
-    // Audio call: just the family member's initial
-    return <Avatar letter={contactName} />;
+    // Audio call: everyone in the call, with their names (a conference shows all of them)
+    return <AudioPeople contactName={contactName} />;
   }
 
   // What goes in the big and the small place
@@ -187,6 +211,33 @@ function Grid({ tracks }: { tracks: ReturnType<typeof useTracks> }) {
   );
 }
 
+// Audio call: a circle with the first letter and the name of each person in the
+// call (the student first). The circle gets a green ring while that person is talking.
+function AudioPeople({ contactName }: { contactName: string }) {
+  const people = useRemoteParticipants();
+  const speaking = new Set(useSpeakingParticipants().map((p) => p.identity));
+  const list = [...people].sort((a, b) => Number(b.identity === 'kiosk') - Number(a.identity === 'kiosk'));
+  if (list.length === 0) return <Avatar letter={contactName} />; // nobody else here yet
+  const big = list.length === 1;
+  return (
+    <View style={[styles.fill, styles.center, styles.people]}>
+      {list.map((p) => {
+        const name = p.name || 'Family';
+        return (
+          <View key={p.identity} style={[styles.person, big && { width: 220 }]}>
+            <View style={[styles.avatar, !big && styles.avatarMid, speaking.has(p.identity) && styles.avatarSpeaking]}>
+              <Text style={[styles.avatarText, !big && { fontSize: 38 }]}>{name.slice(0, 1).toUpperCase()}</Text>
+            </View>
+            <Text style={[styles.personName, big && { fontSize: 22 }]} numberOfLines={1}>
+              {name}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function Avatar({ letter, small }: { letter: string; small?: boolean }) {
   return (
     <View style={[styles.fill, styles.center]}>
@@ -197,11 +248,55 @@ function Avatar({ letter, small }: { letter: string; small?: boolean }) {
   );
 }
 
-// The buttons at the bottom: mute, camera, end, flip (parents' phones), speaker.
-function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void }) {
+// Where the sound comes out (Android's names). "headset" = wired earphones.
+type Output = 'speaker' | 'earpiece' | 'headset' | 'bluetooth';
+const OUTPUT_LOOK: Record<Output, { icon: keyof typeof MaterialIcons.glyphMap; label: string }> = {
+  speaker: { icon: 'volume-up', label: 'Speaker' },
+  earpiece: { icon: 'hearing', label: 'Phone' },
+  headset: { icon: 'headset', label: 'Earphones' },
+  bluetooth: { icon: 'bluetooth-audio', label: 'Bluetooth' },
+};
+
+// The buttons at the bottom: mute, camera, end, flip (parents' phones), sound output.
+// When hidden they stay in place (invisible), so they remember their settings.
+function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () => void; visible: boolean }) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
-  const [speaker, setSpeaker] = useState(true);
+  const [output, setOutput] = useState<Output>('speaker');
+  const outputRef = useRef<Output>('speaker');
   const [front, setFront] = useState(true);
+
+  // Android: which outputs are there right now? (Bluetooth earphones come and go.)
+  // If the chosen one went away (e.g. Bluetooth switched off): back to the loudspeaker.
+  const [available, setAvailable] = useState<string[]>([]);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const check = async () => {
+      try {
+        const list = await AudioSession.getAudioOutputs();
+        setAvailable(list);
+        const cur = outputRef.current;
+        if ((cur === 'bluetooth' || cur === 'headset') && !list.includes(cur)) {
+          outputRef.current = 'speaker';
+          setOutput('speaker');
+          await AudioSession.selectAudioOutput('speaker');
+        }
+      } catch {}
+    };
+    check();
+    const t = setInterval(check, 3000);
+    return () => clearInterval(t);
+  }, []);
+
+  // The order the sound button goes through: Speaker -> Phone (or Earphones) -> Bluetooth.
+  const choices: Output[] =
+    Platform.OS === 'android'
+      ? [
+          'speaker',
+          available.includes('headset') ? 'headset' : 'earpiece',
+          ...(available.includes('bluetooth') ? (['bluetooth'] as Output[]) : []),
+        ]
+      : ['speaker', 'earpiece'];
+
 
   // Switch between the front and back camera.
   async function flipCamera() {
@@ -212,15 +307,19 @@ function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void })
     setFront(next);
   }
 
-  async function toggleSpeaker() {
-    const next = !speaker;
-    if (Platform.OS === 'android') await AudioSession.selectAudioOutput(next ? 'speaker' : 'earpiece');
-    else await AudioSession.selectAudioOutput(next ? 'force_speaker' : 'default');
-    setSpeaker(next);
+  async function nextOutput() {
+    const next = choices[(choices.indexOf(output) + 1) % choices.length];
+    if (Platform.OS === 'android') await AudioSession.selectAudioOutput(next);
+    else await AudioSession.selectAudioOutput(next === 'speaker' ? 'force_speaker' : 'default');
+    outputRef.current = next;
+    setOutput(next);
   }
 
   return (
-    <SafeAreaView edges={['bottom']} style={styles.bar}>
+    <SafeAreaView
+      edges={['bottom']}
+      style={[styles.bar, !visible && { opacity: 0 }]}
+      pointerEvents={visible ? 'auto' : 'none'}>
       <View style={styles.row}>
         <Round
           icon={isMicrophoneEnabled ? 'mic' : 'mic-off'}
@@ -244,7 +343,7 @@ function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void })
         {video ? (
           <Round icon="flip-camera-android" label="Flip" onPress={flipCamera} disabled={!isCameraEnabled} />
         ) : null}
-        <Round icon={speaker ? 'volume-up' : 'hearing'} label={speaker ? 'Speaker' : 'Earpiece'} onPress={toggleSpeaker} />
+        <Round icon={OUTPUT_LOOK[output].icon} label={OUTPUT_LOOK[output].label} onPress={nextOutput} />
       </View>
     </SafeAreaView>
   );
@@ -301,6 +400,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#1b2a41',
   },
   avatarSmall: { width: 60, height: 60, borderRadius: 30 },
+  avatarMid: { width: 88, height: 88, borderRadius: 44 },
+  avatarSpeaking: { borderWidth: 4, borderColor: '#4ade80' },
+  people: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', gap: 18, padding: 20 },
+  person: { width: 120, alignItems: 'center' },
+  personName: { color: '#fff', fontSize: 16, fontWeight: '700', marginTop: 10, textAlign: 'center' },
   gridRow: { flex: 1, flexDirection: 'row' },
   gridCell: { flex: 1, borderWidth: 1, borderColor: '#1b2a41', backgroundColor: '#1b2a41' },
   gridName: {

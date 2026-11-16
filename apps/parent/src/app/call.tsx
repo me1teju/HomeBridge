@@ -35,6 +35,8 @@ export default function CallScreen() {
   const [call, setCall] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
+  // Tap the picture to hide the buttons (to see the video better); tap again to show them.
+  const [showControls, setShowControls] = useState(true);
 
   // Android's Back button does nothing while a call is running: only the red End
   // button ends a call. (Still works on "Connecting…", so nobody gets stuck there.)
@@ -134,8 +136,13 @@ export default function CallScreen() {
         contactName={call.student_name}
         onDisconnected={hangUp}
         onHangUp={hangUp}
+        showControls={showControls}
+        onTap={() => setShowControls((v) => !v)}
       />
-      <SafeAreaView style={styles.top} edges={['top']}>
+      <SafeAreaView
+        style={[styles.top, !showControls && { opacity: 0 }]}
+        edges={['top']}
+        pointerEvents="none">
         <Text style={styles.name}>{call.student_name}</Text>
         <Text style={styles.state}>
           {call.call_type === 'video' ? 'Video' : 'Audio'} call · {clock((now - joinedAt.current) / 1000)}

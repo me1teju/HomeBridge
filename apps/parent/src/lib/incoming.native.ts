@@ -29,6 +29,45 @@ let isSetUp = false;
 const answeredCalls = new Set<string>(); // calls answered on this phone (never 'declined')
 let onAnswered: ((callId: string) => void) | null = null;
 
+// ---- "I'm already in this call" ----
+// While this phone is in a call, a repeated "ringing" message or a repeated
+// Answer for that same call is ignored (it used to make the call come again).
+// Saved on the phone too, because the ringing part can run while the app is
+// closed. Cleared when the parent hangs up, so a re-invite to the same
+// conference still rings. Entries older than 2 hours are ignored.
+const IN_CALL_KEY = 'homebridge.in_call';
+const IN_CALL_MAX_MS = 2 * 3600 * 1000;
+const inCall = new Set<string>();
+
+async function readInCall(): Promise<Record<string, number>> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(IN_CALL_KEY)) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+async function setInCall(callId: string, on: boolean) {
+  if (on) inCall.add(callId);
+  else inCall.delete(callId);
+  try {
+    const all = await readInCall();
+    if (on) all[callId] = Date.now();
+    else delete all[callId];
+    for (const [id, at] of Object.entries(all)) if (Date.now() - at > IN_CALL_MAX_MS) delete all[id];
+    await AsyncStorage.setItem(IN_CALL_KEY, JSON.stringify(all));
+  } catch {}
+}
+async function isInCall(callId: string) {
+  if (inCall.has(callId)) return true;
+  const at = (await readInCall())[callId];
+  return !!at && Date.now() - at < IN_CALL_MAX_MS;
+}
+
+// In this call on this phone right now? (So the home screen doesn't offer it again.)
+export function answeredHere(callId: string) {
+  return inCall.has(callId);
+}
+
 export const CALLS_SUPPORTED = true;
 
 // Prepare Android's call screen. (Shows a one-time "allow calls" prompt when the app is open.)
@@ -59,7 +98,13 @@ export async function setupCalls() {
 
   // Answer: remember it (the app may be starting up), bring the app to the front.
   RNCallKeep.addEventListener('answerCall', async ({ callUUID }) => {
+    // Android sometimes reports the same Answer twice: open the call only once.
+    if (await isInCall(callUUID)) {
+      RNCallKeep.reportEndCallWithUUID(callUUID, 4);
+      return;
+    }
     answeredCalls.add(callUUID);
+    await setInCall(callUUID, true);
     // Android's call screen is only for ringing. Once answered, close it at
     // once ("answered elsewhere" = no missed-call entry) so it doesn't take
     // over the screen, camera and sound; the app's own call screen runs the call.
@@ -95,6 +140,7 @@ export async function takeAnsweredCall(): Promise<string | null> {
 // the app's green card), stop that ringing quietly.
 export function markCallActive(callId: string) {
   answeredCalls.add(callId);
+  setInCall(callId, true);
   RNCallKeep.reportEndCallWithUUID(callId, 4);
 }
 
@@ -116,12 +162,16 @@ function keepAppInFront() {
 }
 export function endCallScreen(callId: string) {
   RNCallKeep.endCall(callId);
+  setInCall(callId, false); // hung up: a new invite to this call may ring again
 }
 
 // Every push message (app open, in the background, or closed) comes here.
 export async function handlePush(msg: RemoteMessage) {
   const d = (msg.data ?? {}) as Record<string, string>;
   if (d.type === 'incoming_call' && d.call_id) {
+    // The same "ringing" message delivered again for a call we already answered:
+    // don't ring again.
+    if (await isInCall(d.call_id)) return;
     await setupCalls();
     RNCallKeep.displayIncomingCall(
       d.call_id,

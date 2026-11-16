@@ -17,10 +17,12 @@ export default function SignUpScreen() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exists, setExists] = useState(false); // the email is already registered
 
   async function onCreate() {
     if (busy) return;
     setError(null);
+    setExists(false);
     if (password.length < MIN_PASSWORD) return setError(`Password must be at least ${MIN_PASSWORD} characters.`);
     if (password !== confirm) return setError('The two passwords do not match.');
     setBusy(true);
@@ -31,7 +33,10 @@ export default function SignUpScreen() {
     }
     const message = await signUp(email, password);
     setBusy(false);
-    if (message === 'continue') return; // already confirmed: the layout opens step 3 (or home)
+    if (message === 'exists') {
+      setExists(true);
+      return setError('This email already has an account. Please sign in.');
+    }
     if (message) return setError(message);
     setInfo(`We sent a code to ${email.trim()}. It may take a minute; check spam too.`);
     setStep('code');
@@ -65,7 +70,10 @@ export default function SignUpScreen() {
           <Field
             label="Email"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(t) => {
+              setEmail(t);
+              setExists(false); // a different email: let them try again
+            }}
             placeholder="you@gmail.com"
             autoCapitalize="none"
             autoComplete="email"
@@ -93,7 +101,11 @@ export default function SignUpScreen() {
             onSubmitEditing={onCreate}
           />
           <Message text={error} />
-          <Button title="Continue" onPress={onCreate} busy={busy} />
+          {exists ? (
+            <Button title="Go to sign in" onPress={() => router.replace('/login')} />
+          ) : (
+            <Button title="Continue" onPress={onCreate} busy={busy} />
+          )}
         </>
       ) : (
         <>
