@@ -85,6 +85,7 @@ function Screens() {
         <Stack.Protected guard={paired && loggedIn}>
           <Stack.Screen name="home" />
           <Stack.Screen name="notifications" />
+          <Stack.Screen name="history" />
           <Stack.Screen name="call" options={{ gestureEnabled: false }} />
         </Stack.Protected>
       </Stack>

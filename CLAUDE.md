@@ -129,7 +129,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 - Recharge tokens with **three buttons only: 50, 100, 200**. No keypad.
 - Save every recharge as its own entry: operator or super user name, student ID, amount, new balance and time.
 - Block a student ID temporarily, for example after a lost ID card.
-- Call history for each student (operators and super users; never students or parents).
+- Call history for each student (operators and super users). Students see their own last 7 days on the kiosk, parents see calls that rang them (both added later).
 - Device list that shows each kiosk as active or inactive, based on its regular "still online" signal.
 - Two roles: **operators** see and manage everything above; **super users** also get trends and analysis (later).
 
@@ -171,6 +171,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 - **"Call me" notifications** from parents (e.g. "Contact 2 wants to speak with you"):
   - shown only after login, with no limit on how many
   - each one is removed after 7 days
+- **Call history** (added 2026-11-17): a History button at the top of the home screen opens the student's own calls of the last 7 days (who, video/audio, when, how long, tokens; missed/declined/cancelled), from any kiosk (`kiosk_recent_calls`).
 - Logout button, plus automatic logout after 2 minutes of no activity.
 - Languages: Telugu, Hindi and English.
 
@@ -179,6 +180,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 2. Contacts and token balance.
 3. Call screen (video, audio, conference).
 4. Notifications.
+5. Call history (last 7 days).
 
 ### App 3: Parent app (parents, Android + iOS)
 
@@ -326,6 +328,9 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - **Zones replace operator email logins (2026-11-17; server, admin app and Super app built):** the admin app is used by a **team per zone** with **one shared login per zone**: Zone ID (`staff.login_id`, e.g. `ZONE-01`, 3–20 of A–Z 0–9 -) + a **6-digit PIN**; no email, no forgot password. A zone is a `staff` row with role `operator` (kiosks, recharges and history unchanged; history shows the zone name, not the person). Each zone has a hidden Supabase login (`zone-<uuid>@zones.homebridge.invalid`, random password nobody knows). `zone-login` Edge Function: `zone_login_check` (service role only; 5 wrong PINs → locked 15 min) → one-time magic-link code made on the server → session for the app. PINs are **viewable by super users only**: encrypted with pgcrypto in `zone_secrets` (no app can read that table) with a random key in **Supabase Vault** (`zone_pin_key`). Super-user-only functions: `super_list_zones`, `create-zone` Edge Function → `super_create_zone`, `super_update_zone`, `super_set_zone_pin`, `super_view_zone_pin`, `super_set_zone_blocked`, `super_remove_zone` (kept as removed with `deleted_at`, Zone ID freed, kiosks moved or unassigned). Changing a PIN, blocking or removing a zone deletes its `auth.sessions` (logged out everywhere). `set_staff_active` now refuses zones. Existing operator became `ZONE-01` (no PIN yet). **Super users** keep email + password and get a **separate Super app** (`apps/super`, Step 3) containing everything the admin app has plus zone management; Step 2 changes the admin app to Zone ID + PIN. Tests: 33 SQL rule tests + 20 end-to-end tests (2026-11-17).
 
 - **Kiosk app changes (2026-11-17):** home shows only **unread** "call me" messages (`unread` from `kiosk_student_view`); opening Messages marks them read (`kiosk_mark_notices_read`) and still lists all of the last 7 days. "ID: <code>" under the name; "Your contacts". Call screen: tap the picture to slide the buttons down/up; no earpiece option (always loudspeaker); audio calls show a circle + name per person (green ring while talking); after a call, back home in 0.5 s and the end message names who hung up / declined (`ended_by` from `kiosk_call_status`); a **ringing tone** plays while ringing (`expo-audio`, `assets/sounds/ringback.wav`, Indian ringback cadence generated in code, 2026-11-17; needed a kiosk rebuild). The player must use `setAudioModeAsync({ interruptionMode: 'mixWithOthers' })`, otherwise LiveKit taking the audio focus pauses it at once (silent ringing).
+
+- **Kiosk call history (2026-11-17, owner's request):** students may now see their **own** call history on the kiosk (the earlier rule was staff only). History button next to Log out → `app/history.tsx` → `kiosk_recent_calls(p_session_id)`: read-only, only for an open session on this kiosk, last 7 days, newest 100. Test: `scripts/tests/kiosk-history.sql`.
+- **Test files (2026-11-17):** rollback SQL tests live in `scripts/tests/` (`billing.sql`, `no-direct-balance-writes.sql`, `zones.sql`, `kiosk-history.sql`); run each with `supabase db query --remote --yes -f <file>`. Long results get cut off by the CLI, so keep each result line short.
 
 ## 8. Open questions
 
