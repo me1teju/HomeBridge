@@ -14,7 +14,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { LocalVideoTrack, Track } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 
@@ -111,6 +111,21 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   const local = tracks.find((t) => t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted);
 
   const [swapped, setSwapped] = useState(false); // false = family big, student small
+
+  // Back from another app (e.g. WhatsApp): Android stopped our camera while we were
+  // away, and the video pictures can stay black. Restart the camera and redraw them.
+  const { localParticipant } = useLocalParticipant();
+  const [resumeKey, setResumeKey] = useState(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') return;
+      const pub = localParticipant.getTrackPublication(Track.Source.Camera);
+      if (pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
+      setResumeKey((k) => k + 1);
+    });
+    return () => sub.remove();
+  }, [localParticipant]);
+
   const box = useRef({ w: 0, h: 0 });
   const corner = useRef<Corner>('br');
   const pos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
@@ -147,7 +162,7 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   const family = (small: boolean) =>
     remote && isTrackReference(remote) ? (
       <VideoTrack
-        key={`family-${small}`}
+        key={`family-${small}-${resumeKey}`}
         trackRef={remote}
         style={styles.fill}
         objectFit="cover"
@@ -159,7 +174,7 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   const me = (small: boolean) =>
     local && isTrackReference(local) ? (
       <VideoTrack
-        key={`me-${small}`}
+        key={`me-${small}-${resumeKey}`}
         trackRef={local}
         style={styles.fill}
         objectFit="cover"
@@ -180,8 +195,16 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
         box.current = { w: width, h: height };
         pos.setValue(cornerXY(corner.current, width, height));
       }}>
-      {/* Big picture. zOrder 0 = underneath. Conference (2+ other videos): all of them in a grid. */}
-      {remotes.length >= 2 ? <Grid tracks={remotes} /> : swapped ? me(false) : family(false)}
+      {/* Big picture. zOrder 0 = underneath. Other people's videos are always drawn by the
+          same Grid (one person = one full-size cell), so when someone leaves a conference
+          the student's picture stays where it is instead of being rebuilt (it went black). */}
+      {swapped && remotes.length < 2 ? (
+        me(false)
+      ) : remotes.length > 0 ? (
+        <Grid tracks={remotes} resumeKey={resumeKey} />
+      ) : (
+        family(false)
+      )}
 
       {/* Small picture: drag to move, tap to swap. zOrder 1 = drawn on top
           (without it, Android hides it behind the big one). */}
@@ -192,8 +215,9 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   );
 }
 
-// Conference: everyone's video, 1 column for 2 people, 2 columns for more.
-function Grid({ tracks }: { tracks: ReturnType<typeof useTracks> }) {
+// Other people's video: one full-size picture, 1 column for 2 people, 2 columns for more.
+// Names are shown only when there is more than one person.
+function Grid({ tracks, resumeKey }: { tracks: ReturnType<typeof useTracks>; resumeKey: number }) {
   const cols = tracks.length <= 2 ? 1 : 2;
   const rows: (typeof tracks)[] = [];
   for (let i = 0; i < tracks.length; i += cols) rows.push(tracks.slice(i, i + cols));
@@ -203,9 +227,9 @@ function Grid({ tracks }: { tracks: ReturnType<typeof useTracks> }) {
         <View key={r} style={styles.gridRow}>
           {row.map((t) =>
             isTrackReference(t) ? (
-              <View key={t.participant.identity} style={styles.gridCell}>
+              <View key={`${t.participant.identity}-${resumeKey}`} style={styles.gridCell}>
                 <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
-                <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text>
+                {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
               </View>
             ) : null,
           )}

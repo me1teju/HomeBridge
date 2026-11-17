@@ -14,6 +14,13 @@ export function answeredHere(callId: string) {
   return answered.has(callId);
 }
 export function endCallScreen(_callId: string) {}
+let openCallScreen: string | null = null;
+export function setCallScreenOpen(callId: string | null) {
+  openCallScreen = callId;
+}
+export function isCallScreenOpen(callId: string) {
+  return openCallScreen === callId;
+}
 export async function handlePush(_msg: unknown) {}
 export async function whenAlertTapped(_handler: () => void) {}
 export type Alert = { title: string; body: string };

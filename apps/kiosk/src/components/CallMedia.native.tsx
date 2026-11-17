@@ -168,7 +168,10 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
         pos.setValue(cornerXY(corner.current, width, height));
       }}>
       {/* Big picture. zOrder 0 = underneath. Conference (2+ family videos): all of them in a grid. */}
-      {remotes.length >= 2 ? <Grid tracks={remotes} /> : swapped ? me(false) : family(false)}
+      {/* Other people's videos are always drawn by the same Grid (one person = one
+          full-size cell), so when someone leaves a conference the remaining picture
+          stays where it is instead of being rebuilt (it went black on Android). */}
+      {swapped && remotes.length < 2 ? me(false) : remotes.length > 0 ? <Grid tracks={remotes} /> : family(false)}
 
       {/* Small picture: drag to move, tap to swap. zOrder 1 = drawn on top
           (without it, Android hides it behind the big one). */}
@@ -192,7 +195,7 @@ function Grid({ tracks }: { tracks: ReturnType<typeof useTracks> }) {
             isTrackReference(t) ? (
               <View key={t.participant.identity} style={styles.gridCell}>
                 <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
-                <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text>
+                {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
               </View>
             ) : null,
           )}

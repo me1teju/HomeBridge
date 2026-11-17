@@ -163,6 +163,23 @@ function keepAppInFront() {
 export function endCallScreen(callId: string) {
   RNCallKeep.endCall(callId);
   setInCall(callId, false); // hung up: a new invite to this call may ring again
+  // Also forget that we answered it, so Decline on a re-invite to this same
+  // conference is sent to the server again (it used to be swallowed).
+  answeredCalls.delete(callId);
+  AsyncStorage.getItem(ANSWERED_KEY)
+    .then((id) => (id === callId ? AsyncStorage.removeItem(ANSWERED_KEY) : undefined))
+    .catch(() => {});
+}
+
+// Which call screen is open right now (null = none). The app uses this so a
+// second Answer for an open call doesn't open a second screen, while an Answer
+// to a re-invite (after hanging up) still opens one.
+let openCallScreen: string | null = null;
+export function setCallScreenOpen(callId: string | null) {
+  openCallScreen = callId;
+}
+export function isCallScreenOpen(callId: string) {
+  return openCallScreen === callId;
 }
 
 // Every push message (app open, in the background, or closed) comes here.

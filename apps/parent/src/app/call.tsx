@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
-import { endCallScreen, markCallActive } from '@/lib/incoming';
+import { endCallScreen, markCallActive, setCallScreenOpen } from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 
@@ -59,6 +59,14 @@ export default function CallScreen() {
     });
     return () => sub.remove();
   }, []);
+
+  // This call's screen is open while this screen exists (a re-invite after it
+  // closes must be able to open it again).
+  useEffect(() => {
+    if (!id) return;
+    setCallScreenOpen(id);
+    return () => setCallScreenOpen(null);
+  }, [id]);
 
   // Answer: the server checks we were invited and the call is still on.
   const answered = useRef(false);
