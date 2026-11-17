@@ -1,3 +1,4 @@
+import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
@@ -29,6 +30,7 @@ type Started = {
 type Status = {
   status: 'ringing' | 'connected' | 'ended' | 'missed' | 'failed';
   end_reason: string | null;
+  ended_by: string | null; // name of the person who hung up / declined
   server_now: string;
   connected_at: string | null;
   ended_at: string | null;
@@ -71,11 +73,12 @@ function goHome() {
   else router.replace('/home');
 }
 
+// What the student sees after the call. {name} = who hung up or declined.
 const END_TEXT: Record<string, string> = {
   hung_up: 'Call ended',
-  parent_left: 'Your family member hung up',
+  parent_left: '{name} ended the call',
   no_answer: 'No answer',
-  declined: 'Your family member is busy right now',
+  declined: '{name} is busy right now',
   no_balance: 'Call ended: no tokens left',
   session_ended: 'Call ended: you were logged out',
   replaced: 'Call ended',
@@ -100,6 +103,10 @@ export default function CallScreen() {
   const [adding, setAdding] = useState<number | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [addedLinks, setAddedLinks] = useState<Record<number, string>>({});
+  // Tap the picture to slide the buttons away (to see the video better); tap again to bring them back.
+  const [showControls, setShowControls] = useState(true);
+  // Ringing tone while the call rings, like a normal phone call.
+  const ringTone = useAudioPlayer(require('../../assets/sounds/ringback.wav'));
 
   const over = status ? !['ringing', 'connected'].includes(status.status) : false;
 
@@ -196,6 +203,27 @@ export default function CallScreen() {
     poll();
   }
 
+  // Play the ringing tone until someone answers or the call ends.
+  const ringing = !!call && !error && !over && status?.status !== 'connected';
+  // The call (LiveKit) takes over the phone's sound when it starts. By default
+  // the ringtone player then pauses itself, so tell it to play alongside the
+  // call instead ('mixWithOthers'), and also when the phone is on silent.
+  useEffect(() => {
+    setAudioModeAsync({ interruptionMode: 'mixWithOthers', playsInSilentMode: true }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    try {
+      if (ringing) {
+        ringTone.loop = true;
+        ringTone.volume = 1;
+        ringTone.seekTo(0);
+        ringTone.play();
+      } else {
+        ringTone.pause();
+      }
+    } catch {}
+  }, [ringing, ringTone]);
+
   // 3. Hang up by ourselves: nobody answered, or the paid time is used up.
   useEffect(() => {
     if (!status || ending.current) return;
@@ -213,7 +241,7 @@ export default function CallScreen() {
     }
   }, [now, status, hangUp]);
 
-  // 4. After the call: back to the home screen after a few seconds.
+  // 4. After the call: back to the home screen after half a second.
   // Runs once, when the call ends. (It must not depend on `refresh`: refresh
   // changes every time the balance updates, which restarted this timer forever
   // and kept the kiosk stuck on the call-ended screen.)
@@ -221,7 +249,7 @@ export default function CallScreen() {
     if (!over) return;
     setInCall(false);
     refresh();
-    const t = setTimeout(() => goHome(), 3000); // back to contacts by itself
+    const t = setTimeout(() => goHome(), 500); // back to contacts by itself
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over]);
@@ -256,7 +284,9 @@ export default function CallScreen() {
         : 0;
     return (
       <SafeAreaView style={[styles.screen, styles.center]}>
-        <Text style={styles.endTitle}>{END_TEXT[status.end_reason ?? ''] ?? 'Call ended'}</Text>
+        <Text style={styles.endTitle}>
+          {(END_TEXT[status.end_reason ?? ''] ?? 'Call ended').replace('{name}', status.ended_by ?? call.contact_name)}
+        </Text>
         <Text style={styles.endSub}>
           {status.connected_at
             ? `You talked for ${clock(talked)} · ${tokens(status.tokens_charged)} tokens used`
@@ -295,6 +325,8 @@ export default function CallScreen() {
         contactName={call.contact_name}
         onDisconnected={() => hangUp('hung_up')}
         onHangUp={() => hangUp('hung_up')}
+        showControls={showControls}
+        onTap={() => setShowControls((v) => !v)}
       />
 
       {/* Top bar: who, time, balance */}

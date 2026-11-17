@@ -6,6 +6,8 @@ import {
   isTrackReference,
   LiveKitRoom,
   useLocalParticipant,
+  useRemoteParticipants,
+  useSpeakingParticipants,
   useTracks,
   VideoTrack,
 } from '@livekit/react-native';
@@ -23,9 +25,22 @@ export type CallMediaProps = {
   contactName: string;
   onDisconnected: () => void;
   onHangUp: () => void;
+  /** false = the buttons slide down out of sight (tap the picture to bring them back). */
+  showControls?: boolean;
+  /** Tapping the picture (not a button). */
+  onTap?: () => void;
 };
 
-export default function CallMedia({ serverUrl, token, video, contactName, onDisconnected, onHangUp }: CallMediaProps) {
+export default function CallMedia({
+  serverUrl,
+  token,
+  video,
+  contactName,
+  onDisconnected,
+  onHangUp,
+  showControls = true,
+  onTap,
+}: CallMediaProps) {
   // Use the phone's loudspeaker by default, like a kiosk should.
   useEffect(() => {
     (async () => {
@@ -49,8 +64,11 @@ export default function CallMedia({ serverUrl, token, video, contactName, onDisc
       video={video}
       options={{ adaptiveStream: { pixelDensity: 'screen' } }}
       onDisconnected={onDisconnected}>
-      <Views video={video} contactName={contactName} />
-      <Controls video={video} onHangUp={onHangUp} />
+      {/* Tap anywhere on the picture to hide or show the buttons */}
+      <Pressable style={styles.fill} onPress={onTap}>
+        <Views video={video} contactName={contactName} />
+      </Pressable>
+      <Controls video={video} onHangUp={onHangUp} visible={showControls} />
     </LiveKitRoom>
   );
 }
@@ -108,8 +126,8 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   ).current;
 
   if (!video) {
-    // Audio call: just the family member's initial
-    return <Avatar letter={contactName} />;
+    // Audio call: everyone in the call, with their names (a conference shows all of them)
+    return <AudioPeople contactName={contactName} />;
   }
 
   // What goes in the big and the small place
@@ -184,6 +202,32 @@ function Grid({ tracks }: { tracks: ReturnType<typeof useTracks> }) {
   );
 }
 
+// Audio call: a circle with the first letter and the name of each person in the
+// call. The circle gets a green ring while that person is talking.
+function AudioPeople({ contactName }: { contactName: string }) {
+  const people = useRemoteParticipants();
+  const speaking = new Set(useSpeakingParticipants().map((p) => p.identity));
+  if (people.length === 0) return <Avatar letter={contactName} />; // nobody else here yet
+  const big = people.length === 1;
+  return (
+    <View style={[styles.fill, styles.center, styles.people]}>
+      {people.map((p) => {
+        const name = p.name || contactName;
+        return (
+          <View key={p.identity} style={[styles.person, big && { width: 260 }]}>
+            <View style={[styles.avatar, !big && styles.avatarMid, speaking.has(p.identity) && styles.avatarSpeaking]}>
+              <Text style={[styles.avatarText, !big && { fontSize: 38 }]}>{name.slice(0, 1).toUpperCase()}</Text>
+            </View>
+            <Text style={[styles.personName, big && { fontSize: 24 }]} numberOfLines={1}>
+              {name}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 function Avatar({ letter, small }: { letter: string; small?: boolean }) {
   return (
     <View style={[styles.fill, styles.center]}>
@@ -195,18 +239,20 @@ function Avatar({ letter, small }: { letter: string; small?: boolean }) {
 }
 
 // The buttons at the bottom: mute, camera, end, speaker.
-function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void }) {
+// Kiosks always use the loudspeaker (no earpiece option).
+// Hidden = slid down below the screen edge (they stay in place, so they keep their state).
+function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () => void; visible: boolean }) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
-  const [speaker, setSpeaker] = useState(true);
+  const slide = useRef(new Animated.Value(0)).current; // 0 = shown, 1 = hidden
 
-  async function toggleSpeaker() {
-    const next = !speaker;
-    if (Platform.OS === 'android') await AudioSession.selectAudioOutput(next ? 'speaker' : 'earpiece');
-    else await AudioSession.selectAudioOutput(next ? 'force_speaker' : 'default');
-    setSpeaker(next);
-  }
+  useEffect(() => {
+    Animated.timing(slide, { toValue: visible ? 0 : 1, duration: 250, useNativeDriver: true }).start();
+  }, [visible, slide]);
 
   return (
+    <Animated.View
+      style={[styles.barWrap, { transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [0, 220] }) }] }]}
+      pointerEvents={visible ? 'box-none' : 'none'}>
     <SafeAreaView edges={['bottom']} style={styles.bar}>
       <View style={styles.row}>
         <Round
@@ -228,9 +274,9 @@ function Controls({ video, onHangUp }: { video: boolean; onHangUp: () => void })
           <MaterialIcons name="call-end" size={34} color="#fff" />
         </Pressable>
 
-        <Round icon={speaker ? 'volume-up' : 'hearing'} label={speaker ? 'Speaker' : 'Earpiece'} onPress={toggleSpeaker} />
       </View>
     </SafeAreaView>
+    </Animated.View>
   );
 }
 
@@ -285,6 +331,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#1b2a41',
   },
   avatarSmall: { width: 60, height: 60, borderRadius: 30 },
+  avatarMid: { width: 88, height: 88, borderRadius: 44 },
+  avatarSpeaking: { borderWidth: 4, borderColor: '#4ade80' },
+  people: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', gap: 18, padding: 20 },
+  person: { width: 130, alignItems: 'center' },
+  personName: { color: '#fff', fontSize: 17, fontWeight: '700', marginTop: 10, textAlign: 'center' },
+  barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   gridRow: { flex: 1, flexDirection: 'row' },
   gridCell: { flex: 1, borderWidth: 1, borderColor: '#1b2a41', backgroundColor: '#1b2a41' },
   gridName: {

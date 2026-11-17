@@ -1,9 +1,10 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession, type Notice } from '@/lib/session';
+import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
 // "Call me" messages from parents. Shown only after login, no limit on how many,
@@ -28,9 +29,15 @@ function text(n: Notice) {
 export default function NotificationsScreen() {
   const { session, refresh } = useSession();
 
-  // Get the newest list when this screen opens.
+  // Opening this screen marks the messages as read (the home screen counts only
+  // new ones). The ones that were new stay marked "New" until the screen closes.
+  const sessionId = session?.id;
+  const [wasNew] = useState(() => new Set((session?.notifications ?? []).filter((n) => !n.read).map((n) => n.id)));
   useEffect(() => {
-    refresh();
+    (async () => {
+      if (sessionId) await supabase.rpc('kiosk_mark_notices_read', { p_session_id: sessionId });
+      refresh();
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -51,12 +58,13 @@ export default function NotificationsScreen() {
           <Text style={styles.empty}>No messages from your family right now.</Text>
         ) : (
           list.map((n) => (
-            <View key={n.id} style={styles.item}>
+            <View key={n.id} style={[styles.item, wasNew.has(n.id) && styles.itemNew]}>
               <MaterialIcons name="phone-callback" size={28} color={colors.primary} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.itemText}>{text(n)}</Text>
                 <Text style={styles.itemTime}>{ago(n.created_at)}</Text>
               </View>
+              {wasNew.has(n.id) ? <Text style={styles.newBadge}>New</Text> : null}
             </View>
           ))
         )}
@@ -92,6 +100,17 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: 16,
     marginBottom: 10,
+  },
+  itemNew: { borderColor: colors.primary, borderWidth: 2 },
+  newBadge: {
+    backgroundColor: colors.primary,
+    color: '#fff',
+    fontWeight: '800',
+    fontSize: 13,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
   itemText: { fontSize: 18, fontWeight: '700', color: colors.text },
   itemTime: { fontSize: 14, color: colors.muted, marginTop: 4 },

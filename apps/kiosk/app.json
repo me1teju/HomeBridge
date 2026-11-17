@@ -54,7 +54,8 @@
           "cameraPermission": "HomeBridge uses the camera for video calls with your family.",
           "microphonePermission": "HomeBridge uses the microphone for calls with your family."
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true,

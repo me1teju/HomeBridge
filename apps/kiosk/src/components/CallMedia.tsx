@@ -24,11 +24,24 @@ export type CallMediaProps = {
   contactName: string;
   onDisconnected: () => void;
   onHangUp: () => void;
+  /** false = the buttons are hidden (tap the picture to bring them back). */
+  showControls?: boolean;
+  /** Tapping the picture (not a button). */
+  onTap?: () => void;
 };
 
 type Tile = { id: string; name: string; track: RemoteTrack | LocalVideoTrack };
 
-export default function CallMedia({ serverUrl, token, video, contactName, onDisconnected, onHangUp }: CallMediaProps) {
+export default function CallMedia({
+  serverUrl,
+  token,
+  video,
+  contactName,
+  onDisconnected,
+  onHangUp,
+  showControls = true,
+  onTap,
+}: CallMediaProps) {
   const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
   const [remotes, setRemotes] = useState<Tile[]>([]);
   const [self, setSelf] = useState<LocalVideoTrack | null>(null);
@@ -115,7 +128,7 @@ export default function CallMedia({ serverUrl, token, video, contactName, onDisc
   for (let i = 0; i < remotes.length; i += cols) rows.push(remotes.slice(i, i + cols));
 
   return (
-    <View style={styles.box}>
+    <Pressable style={styles.box} onPress={onTap}>
       {/* Everyone else's video (a grid in a conference), or the first letter of the name */}
       {video && remotes.length > 0 ? (
         <View style={styles.fill}>
@@ -148,7 +161,7 @@ export default function CallMedia({ serverUrl, token, video, contactName, onDisc
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
 
       {/* Buttons: mute, camera, end */}
-      <View style={styles.bar}>
+      <View style={[styles.bar, !showControls && { opacity: 0 }]} pointerEvents={showControls ? 'auto' : 'none'}>
         <Round icon={micOn ? 'mic' : 'mic-off'} label={micOn ? 'Mute' : 'Unmute'} off={!micOn} onPress={toggleMic} />
         {video ? (
           <Round
@@ -162,7 +175,7 @@ export default function CallMedia({ serverUrl, token, video, contactName, onDisc
           <MaterialIcons name="call-end" size={34} color="#fff" />
         </Pressable>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

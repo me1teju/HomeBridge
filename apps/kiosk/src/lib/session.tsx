@@ -18,11 +18,13 @@ export type Notice = {
   slot: number | null;
   contact_name: string | null;
   created_at: string;
+  read: boolean; // the student has opened the Messages screen since it came
 };
 export type StudentView = {
   student: { code: string; name: string; balance: number };
   contacts: Contact[];
-  notifications: Notice[];
+  notifications: Notice[]; // all of the last 7 days
+  unread: number; // shown on the home screen
 };
 
 type SessionState = {

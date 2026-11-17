@@ -23,7 +23,8 @@ function prettyTokens(n: number | string) {
 export default function HomeScreen() {
   const { session, logout } = useSession();
   if (!session) return null;
-  const { student, contacts, notifications } = session;
+  const { student, contacts } = session;
+  const unread = Number(session.unread ?? 0); // only new messages count on this screen
   const balance = Number(student.balance);
 
   return (
@@ -33,7 +34,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.hello}>Hello, {student.name}</Text>
-            <Text style={styles.code}>{student.code}</Text>
+            <Text style={styles.code}>ID: {student.code}</Text>
           </View>
           <Pressable onPress={() => logout()} style={styles.logout}>
             <Text style={styles.logoutText}>Log out</Text>
@@ -55,25 +56,23 @@ export default function HomeScreen() {
         {/* Notifications */}
         <Pressable
           onPress={() => router.push('/notifications')}
-          style={({ pressed }) => [styles.notices, notifications.length > 0 && styles.noticesNew, pressed && { opacity: 0.7 }]}>
+          style={({ pressed }) => [styles.notices, unread > 0 && styles.noticesNew, pressed && { opacity: 0.7 }]}>
           <MaterialIcons
-            name={notifications.length > 0 ? 'notifications-active' : 'notifications-none'}
+            name={unread > 0 ? 'notifications-active' : 'notifications-none'}
             size={24}
-            color={notifications.length > 0 ? colors.primaryText : colors.muted}
+            color={unread > 0 ? colors.primaryText : colors.muted}
           />
-          <Text style={[styles.noticesText, notifications.length > 0 && { color: colors.primaryText }]}>
-            {notifications.length > 0
-              ? `${notifications.length} message${notifications.length === 1 ? '' : 's'} from your family`
-              : 'No messages'}
+          <Text style={[styles.noticesText, unread > 0 && { color: colors.primaryText }]}>
+            {unread > 0 ? `${unread} new message${unread === 1 ? '' : 's'}` : 'No new messages'}
           </Text>
         </Pressable>
 
         {/* Contacts */}
-        <Text style={styles.section}>Your family</Text>
+        <Text style={styles.section}>Your contacts</Text>
         {/* Only the contacts that have been added (up to 5), in slot order */}
         {contacts.length === 0 ? (
           <View style={[styles.contact, styles.contactEmpty]}>
-            <Text style={styles.emptyText}>No family members added yet. Ask the operator to add one.</Text>
+            <Text style={styles.emptyText}>No contacts added yet. Ask the operator to add one.</Text>
           </View>
         ) : (
           [...contacts]
