@@ -8,6 +8,10 @@ if (Platform.OS !== 'web') {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { handlePush } = require('./src/lib/incoming');
   setBackgroundMessageHandler(getMessaging(), handlePush);
+  // Other people's video: software decoding (the hardware decoder on some phones
+  // goes black mid-call). See modules/video-decoder.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  console.log('Video decoder:', require('./modules/video-decoder').videoDecoderStatus());
 }
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports

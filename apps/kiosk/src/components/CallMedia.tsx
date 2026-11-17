@@ -49,6 +49,9 @@ export default function CallMedia({
   const [camOn, setCamOn] = useState(video);
   const [problem, setProblem] = useState<string | null>(null);
   const [swappedWish, setSwappedWish] = useState(false); // true = my camera big, family small
+  // Audio calls: everyone else in the call (a circle + name each), and who is talking.
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [speaking, setSpeaking] = useState<Set<string>>(new Set());
   const leaving = useRef(false);
   const disconnectedRef = useRef(onDisconnected);
   disconnectedRef.current = onDisconnected;
@@ -86,12 +89,20 @@ export default function CallMedia({
     const onGone = () => {
       if (!leaving.current) disconnectedRef.current();
     };
+    const onPeople = () =>
+      setPeople([...room.remoteParticipants.values()].map((p) => ({ id: p.identity, name: p.name || 'Family' })));
+    const onSpeakers = (list: Participant[]) => setSpeaking(new Set(list.map((p) => p.identity)));
 
     room
       .on(RoomEvent.TrackSubscribed, onSubscribed)
       .on(RoomEvent.TrackUnsubscribed, onUnsubscribed)
       .on(RoomEvent.LocalTrackPublished, onLocal)
       .on(RoomEvent.LocalTrackUnpublished, onLocal)
+      .on(RoomEvent.ParticipantConnected, onPeople)
+      .on(RoomEvent.ParticipantDisconnected, onPeople)
+      .on(RoomEvent.ParticipantNameChanged, onPeople)
+      .on(RoomEvent.Connected, onPeople)
+      .on(RoomEvent.ActiveSpeakersChanged, onSpeakers)
       .on(RoomEvent.Disconnected, onGone);
 
     (async () => {
@@ -155,6 +166,27 @@ export default function CallMedia({
                   {remotes.length > 1 ? <Text style={styles.gridName}>{t.name}</Text> : null}
                 </View>
               ))}
+            </View>
+          ))}
+        </View>
+      ) : !video && people.length > 0 ? (
+        // Audio call: a circle + name for each person (green ring while talking), like the phone.
+        <View style={[styles.fill, styles.center, styles.people]}>
+          {people.map((p) => (
+            <View key={p.id} style={[styles.person, people.length === 1 && { width: 220 }]}>
+              <View
+                style={[
+                  styles.avatar,
+                  people.length > 1 && styles.avatarMid,
+                  speaking.has(p.id) && styles.avatarSpeaking,
+                ]}>
+                <Text style={[styles.avatarText, people.length > 1 && { fontSize: 38 }]}>
+                  {p.name.slice(0, 1).toUpperCase()}
+                </Text>
+              </View>
+              <Text style={[styles.personName, people.length === 1 && { fontSize: 22 }]} numberOfLines={1}>
+                {p.name}
+              </Text>
             </View>
           ))}
         </View>
@@ -261,6 +293,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarText: { fontSize: 60, fontWeight: '800', color: colors.primary },
+  avatarMid: { width: 88, height: 88, borderRadius: 44 },
+  avatarSpeaking: { borderWidth: 4, borderColor: '#4ade80' },
+  people: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', gap: 18, padding: 20 },
+  person: { width: 120, alignItems: 'center' },
+  personName: { color: '#fff', fontSize: 16, fontWeight: '700', marginTop: 10, textAlign: 'center' },
   self: {
     position: 'absolute',
     right: 16,
