@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
 import { supabase } from './supabase';
 
 // The student who is logged in at this kiosk right now (or nobody).
@@ -150,9 +151,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (left <= 0) logout('timeout');
     }, 1000);
     const again = setInterval(refresh, REFRESH_SECONDS * 1000);
+    // Coming back on screen (phone woken up, browser tab shown again): re-check at once.
+    // Hidden browser tabs slow their timers down, so the 15-second check can be late.
+    const back = AppState.addEventListener('change', (s) => {
+      if (s === 'active') refresh();
+    });
     return () => {
       clearInterval(tick);
       clearInterval(again);
+      back.remove();
     };
   }, [session, logout, refresh]);
 
