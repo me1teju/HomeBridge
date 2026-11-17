@@ -26,7 +26,7 @@ The owner is a **complete beginner** building this with Claude Code. We test on 
 
 | Part | Choice |
 |---|---|
-| All 3 apps | **Expo (React Native) + TypeScript** |
+| All 4 apps | **Expo (React Native) + TypeScript** |
 | Database, logins, server code | **Supabase**: Postgres, Auth, Edge Functions, Row Level Security |
 | Audio, video and conference calls | **LiveKit Cloud** |
 | Push notifications | **Expo push notifications** |
@@ -84,10 +84,10 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 - **Rules live in two places:** some limits appear in both a migration and an app screen (e.g. `UNDO_MINUTES = 15` in `recharge.tsx` must match `revert_recharge()`). The server version is the real rule. If you change one, change both.
 - **Logs never change:** `recharges` rows are never updated or deleted, and an undo is a separate `recharge_reversals` row. Log tables copy in names and IDs (`student_code`, `staff_name`), so history stays correct after edits or deletions. Students are soft-deleted (`deleted_at`), so filter with `.is('deleted_at', null)`.
 - **Three kinds of login, one Supabase project:**
-  - **Staff** (admin app): email + password; logged in only with an active `staff` row. `is_admin()` = any active operator or super user; `is_super_user()` for super-user-only rules.
+  - **Staff:** zones (admin app) log in with **Zone ID + 6-digit PIN** through the `zone-login` Edge Function (a hidden Supabase login per zone); super users (Super app) use email + password. Either way they count as logged in only with an active, not removed `staff` row. `is_admin()` = any active operator (zone) or super user; `is_super_user()` for super-user-only rules.
   - **Kiosk** (kiosk app): an **anonymous** Supabase login saved on the phone, linked to a `kiosks` row by pairing (`kiosks.auth_user_id`). It reads no tables; it only calls `kiosk_*` functions. The logged-in student is a row in `kiosk_sessions`, not a Supabase user.
   - **Parent** (parent app): email + password under the hood, but they log in with **phone + password** through the `parent-login` Edge Function. RLS links a parent to students through `student_contacts.phone = my_parent_phone()`.
-- **Edge Functions (`supabase/functions/`, Deno, shared helpers in `_shared/livekit.ts`):** `start-call` (kiosk → LiveKit token), `answer-call` (parent → LiveKit token), `livekit-webhook` (LiveKit join/leave events drive billing), `close-rooms` and `push` (called by the database through `pg_net`), `parent-login`, `add-to-call` (kiosk adds a contact to a running call). Functions that act for an app call database functions **as the caller** (`callerClient(req)`), so the database's own checks apply; server-only work uses `adminClient()`. All are deployed with `--no-verify-jwt` and do their own checks.
+- **Edge Functions (`supabase/functions/`, Deno, shared helpers in `_shared/livekit.ts`):** `start-call` (kiosk → LiveKit token), `answer-call` (parent → LiveKit token), `livekit-webhook` (LiveKit join/leave events drive billing), `close-rooms` and `push` (called by the database through `pg_net`), `parent-login`, `add-to-call` (kiosk adds a contact to a running call), `zone-login` (Zone ID + PIN → session), `create-zone` (Super app makes a zone and its hidden login). Functions that act for an app call database functions **as the caller** (`callerClient(req)`), so the database's own checks apply; server-only work uses `adminClient()`. All are deployed with `--no-verify-jwt` and do their own checks.
 - **Database → server code:** triggers and the `bill-calls` `pg_cron` job (every 5 s) call Edge Functions with `net.http_post`. Anything a function does more than once is "claimed" in the database first (e.g. `push_sent_at`), so a repeated or forged request does nothing new.
 - **Phone-only code:** files ending in `.native.ts(x)` load on phones and the plain file of the same name loads in the browser (e.g. `lib/livekit-setup`, `components/CallMedia`, parent `lib/incoming`). Both must export the same things. LiveKit's React Native packages, Firebase and CallKeep must only be imported from `.native` files, so the browser versions still run. The browser `components/CallMedia.tsx` (kiosk and parent, copies) really joins calls with the plain `livekit-client` browser library, so a laptop can be the kiosk or a parent while testing (2026-11-16).
 - **Copied, not shared:** `components/ui.tsx` and `lib/theme.ts` exist in each app as copies (admin is the original). The **Super app** (`apps/super`, 2026-11-17) is a copy of the admin app from before zones (commit a662c33) and has every admin screen plus Zones (`app/zones/*`, `lib/zones.ts`) and a Super users screen (`app/staff.tsx`); "operator" is shown as "Zone" there (`components/OperatorSelect.tsx` shows `ZONE-01 · name`). Screens that exist in both (students, recharge, history, kiosks list) must be changed in both. `components/CallMedia.native.tsx` is in kiosk and parent; the parent copy also has a Flip button. A change meant for every app must be made in every copy.
@@ -106,7 +106,8 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 
 | App | Who uses it | Platform | How it's installed |
 |---|---|---|---|
-| Admin app | Admins and operators | Android | APK via QR code or link |
+| Admin app | Zone teams (operators) | Android | APK via QR code or link |
+| Super app | Super users | Android | APK via QR code or link |
 | Kiosk app | Students | Android only | APK, phone locked to the app |
 | Parent app | Parents (up to 3 per student) | Android and iOS | Play Store and App Store |
 
@@ -118,7 +119,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 
 ---
 
-## 4. The three apps
+## 4. The four apps
 
 ### App 1: Admin app (admins + operators, Android)
 
@@ -138,6 +139,21 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 3. Token recharge: type a student ID to see the balance, then tap 50, 100 or 200.
 4. Recharge and call history.
 5. Kiosk devices: active and inactive.
+
+### App 1b: Super app (super users, Android; added 2026-11-17)
+
+**Features**
+- Everything the admin app does (students, contacts, recharge, history, kiosks), across **all** zones.
+- **Zones:** add a zone (Zone ID + name + 6-digit PIN), edit it, view or change its PIN, block or unblock it, and remove it (its kiosks are moved to another zone or left unassigned). Changing the PIN, blocking or removing logs that zone out everywhere.
+- **Kiosks:** add, rename, assign to a zone, set unlock PINs, make pairing codes, switch off/on (one at a time or all of one zone's).
+- **Super users:** make super users active or inactive.
+- Trends and analysis (later; the menu tile shows "Coming soon").
+
+**Screens**
+1. Login with **email + password**, with forgot password by emailed code. Zone logins are refused here (they use the admin app).
+2. Zones: list, add, details (PIN, block, remove).
+3. Students, Recharge, History, Kiosks: same as the admin app, plus the super-user extras (zone filter in history, add kiosk, kiosk details).
+4. Super users.
 
 ### App 2: Kiosk app (students, Android only)
 
