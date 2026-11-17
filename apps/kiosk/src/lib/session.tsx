@@ -61,6 +61,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sessionId = session?.id ?? null;
+  const currentId = useRef<string | null>(null); // the session logged in right now (for late answers)
+  currentId.current = sessionId;
   const touched = useCallback(() => {
     lastTouch.current = Date.now();
     // Save the time of the last touch now and then (not on every single touch).
@@ -75,7 +77,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Show the login screen again, with a reason.
   const end = useCallback(
     (message: string | null) => {
+      currentId.current = null;
       setSession(null);
+      setSecondsLeft(IDLE_LOGOUT_SECONDS); // so the next login doesn't flash "Still there?"
       setEndedMessage(message);
       save(null);
     },
@@ -113,6 +117,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const { data, error } = await supabase.rpc('kiosk_student_login', { p_student_code: studentCode });
       if (error) return error.message;
       lastTouch.current = Date.now();
+      setSecondsLeft(IDLE_LOGOUT_SECONDS);
       setEndedMessage(null);
       setSession({ id: data.session_id, ...(data as StudentView) });
       save(data.session_id);
@@ -133,6 +138,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!session) return;
     const { data, error } = await supabase.rpc('kiosk_session_view', { p_session_id: session.id });
+    // Logged out (or someone else logged in) while this check was on its way:
+    // ignore the answer, so it can't replace the logout message.
+    if (currentId.current !== session.id) return;
     if (error) {
       // Blocked, logged in at another kiosk, or closed: back to the login screen.
       if (/blocked|Session ended/i.test(error.message)) end(error.message);
