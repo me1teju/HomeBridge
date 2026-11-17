@@ -117,7 +117,7 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
     try {
       hash = await AsyncStorage.getItem(PIN_HASH_KEY);
     } catch {}
-    if (!hash) return 'No unlock PIN is set for this kiosk. A super user can set one in the admin app (Kiosks).';
+    if (!hash) return 'No unlock PIN is set for this kiosk. A super user can set one in the Super app (Kiosks).';
     let ok = false;
     try {
       ok = compareSync(pin, hash);

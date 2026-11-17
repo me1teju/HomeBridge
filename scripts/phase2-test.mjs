@@ -102,10 +102,11 @@ contact.ok && contact.data.phone === '+919876543210'
   ? ok('saved as ' + contact.data.phone)
   : bad('set contact: ' + JSON.stringify(contact.data));
 
+// Adding a contact costs 50 tokens (contact fee, 2026-11-16): 150 - 50 = 100.
 console.log('\n9. Read back balance and recharge log');
 const check = await call(`/rest/v1/students?id=eq.${student.id}&select=balance`, { token });
 const log = await call(`/rest/v1/recharges?student_id=eq.${student.id}&select=amount,new_balance,staff_name&order=id`, { token });
-Number(check.data[0]?.balance) === 150 ? ok('balance is 150') : bad('balance is ' + JSON.stringify(check.data));
+Number(check.data[0]?.balance) === 100 ? ok('balance is 100 (150 minus the 50-token contact fee)') : bad('balance is ' + JSON.stringify(check.data));
 log.data.length === 2 ? ok('recharge log has 2 entries: ' + log.data.map((r) => `+${r.amount}→${r.new_balance}`).join(', '))
   : bad('recharge log: ' + JSON.stringify(log.data));
 
@@ -113,8 +114,8 @@ console.log('\n10. Undo the 50 recharge');
 const undo = await call('/rest/v1/rpc/revert_recharge', {
   method: 'POST', token, body: { p_recharge_id: r2.data.id, p_reason: 'test' },
 });
-undo.ok && Number(undo.data.new_balance) === 100
-  ? ok('undone by ' + undo.data.staff_name + ', balance back to 100')
+undo.ok && Number(undo.data.new_balance) === 50
+  ? ok('undone by ' + undo.data.staff_name + ', balance back to 50')
   : bad('undo: ' + JSON.stringify(undo.data));
 
 console.log('\n11. Try to undo the same recharge again (must be refused)');

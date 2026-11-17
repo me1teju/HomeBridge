@@ -4,7 +4,7 @@ import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
 import { colors, radius } from '@/lib/theme';
 
-// First start only: a super user makes an 8-digit pairing code in the admin app
+// First start only: a super user makes an 8-digit pairing code in the Super app
 // (Kiosks → the kiosk → "Make pairing code") and types it here.
 export default function SetupScreen() {
   const { pair } = useKiosk();
@@ -27,7 +27,7 @@ export default function SetupScreen() {
       <View style={styles.card}>
         <Text style={styles.title}>Set up this kiosk</Text>
         <Text style={styles.help}>
-          Ask a super user to open this kiosk in the admin app and tap "Make pairing code". Type the 8-digit code
+          Ask a super user to open this kiosk in the Super app and tap "Make pairing code". Type the 8-digit code
           below.
         </Text>
         <TextInput

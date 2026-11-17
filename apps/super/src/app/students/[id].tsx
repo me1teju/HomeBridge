@@ -349,10 +349,10 @@ function RecentFees({ fees, onUndone }: { fees: ContactFee[]; onUndone: () => vo
     <View style={styles.fees}>
       <Text style={styles.feesTitle}>Contact fees you can still undo</Text>
       {open.map((f) => {
-        const minsLeft = Math.max(
+        const minsLeft = Math.min(FEE_UNDO_MINUTES, Math.max(
           1,
           Math.ceil((new Date(f.created_at).getTime() + FEE_UNDO_MINUTES * 60 * 1000 - now) / 60000),
-        );
+        ));
         return (
           <View key={f.id} style={styles.feeRow}>
             <View style={{ flex: 1 }}>
