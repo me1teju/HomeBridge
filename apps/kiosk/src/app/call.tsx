@@ -84,6 +84,9 @@ const END_TEXT: Record<string, string> = {
   replaced: 'Call ended',
   room_finished: 'Call ended',
 };
+// Endings the student caused (they know why): leave the end screen at once.
+const STUDENT_ENDED = ['hung_up', 'replaced', 'room_finished'];
+const END_MESSAGE_MS = 4000; // how long other end messages stay on screen
 
 export default function CallScreen() {
   const params = useLocalSearchParams<{ slot: string; kind: string }>();
@@ -241,15 +244,18 @@ export default function CallScreen() {
     }
   }, [now, status, hangUp]);
 
-  // 4. After the call: back to the home screen after half a second.
+  // 4. After the call: back to the home screen by itself.
+  // The student ended it → half a second. Anything else (declined, no answer,
+  // family hung up, no tokens...) → 4 seconds, so the student can read why.
   // Runs once, when the call ends. (It must not depend on `refresh`: refresh
   // changes every time the balance updates, which restarted this timer forever
   // and kept the kiosk stuck on the call-ended screen.)
+  const studentEnded = !status?.end_reason || STUDENT_ENDED.includes(status.end_reason);
   useEffect(() => {
     if (!over) return;
     setInCall(false);
     refresh();
-    const t = setTimeout(() => goHome(), 500); // back to contacts by itself
+    const t = setTimeout(() => goHome(), studentEnded ? 500 : END_MESSAGE_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over]);
@@ -293,6 +299,11 @@ export default function CallScreen() {
             : 'No tokens used.'}
         </Text>
         <Text style={styles.endBalance}>Balance: {tokens(status.balance)} tokens</Text>
+        {studentEnded ? null : (
+          <Pressable style={styles.backButton} onPress={() => goHome()}>
+            <Text style={styles.backButtonText}>OK</Text>
+          </Pressable>
+        )}
       </SafeAreaView>
     );
   }

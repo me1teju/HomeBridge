@@ -261,6 +261,12 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
           off={!isMicrophoneEnabled}
           onPress={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}
         />
+
+        {/* End sits in the middle on video calls (Mute · End · Camera) */}
+        <Pressable style={({ pressed }) => [styles.end, pressed && { opacity: 0.7 }]} onPress={onHangUp}>
+          <MaterialIcons name="call-end" size={34} color="#fff" />
+        </Pressable>
+
         {video ? (
           <Round
             icon={isCameraEnabled ? 'videocam' : 'videocam-off'}
@@ -269,11 +275,6 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
             onPress={() => localParticipant.setCameraEnabled(!isCameraEnabled)}
           />
         ) : null}
-
-        <Pressable style={({ pressed }) => [styles.end, pressed && { opacity: 0.7 }]} onPress={onHangUp}>
-          <MaterialIcons name="call-end" size={34} color="#fff" />
-        </Pressable>
-
       </View>
     </SafeAreaView>
     </Animated.View>

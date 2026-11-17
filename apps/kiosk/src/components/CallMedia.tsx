@@ -160,9 +160,12 @@ export default function CallMedia({
 
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
 
-      {/* Buttons: mute, camera, end */}
+      {/* Buttons: mute, end (in the middle), camera */}
       <View style={[styles.bar, !showControls && { opacity: 0 }]} pointerEvents={showControls ? 'auto' : 'none'}>
         <Round icon={micOn ? 'mic' : 'mic-off'} label={micOn ? 'Mute' : 'Unmute'} off={!micOn} onPress={toggleMic} />
+        <Pressable style={({ pressed }) => [styles.end, pressed && { opacity: 0.7 }]} onPress={onHangUp}>
+          <MaterialIcons name="call-end" size={34} color="#fff" />
+        </Pressable>
         {video ? (
           <Round
             icon={camOn ? 'videocam' : 'videocam-off'}
@@ -171,9 +174,6 @@ export default function CallMedia({
             onPress={toggleCam}
           />
         ) : null}
-        <Pressable style={({ pressed }) => [styles.end, pressed && { opacity: 0.7 }]} onPress={onHangUp}>
-          <MaterialIcons name="call-end" size={34} color="#fff" />
-        </Pressable>
       </View>
     </Pressable>
   );
