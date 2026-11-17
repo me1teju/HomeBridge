@@ -10,11 +10,11 @@ import {
   CALLS_SUPPORTED,
   answeredHere,
   areNotificationsOn,
-  isCallingAccountOn,
-  isOverlayDone,
-  openCallingAccounts,
+  canRingFullScreen,
+  isBatteryDone,
+  openBatterySettings,
+  openFullScreenSettings,
   openNotificationSettings,
-  openOverlaySettings,
 } from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
@@ -140,14 +140,15 @@ export default function HomeScreen() {
 }
 
 // One-time setup so calls ring and open the app (Android settings).
+// (Each step only shows when this phone needs it.)
 function CallSetupCard() {
-  const [account, setAccount] = useState(true);
-  const [overlay, setOverlay] = useState(true);
+  const [account, setAccount] = useState(true); // ringing screen over the lock screen (Android 14+)
+  const [overlay, setOverlay] = useState(true); // battery: OnePlus/Oppo/Xiaomi/Vivo… only
   const [notices, setNotices] = useState(true);
 
   const check = useCallback(async () => {
-    setAccount(await isCallingAccountOn());
-    setOverlay(await isOverlayDone());
+    setAccount(await canRingFullScreen());
+    setOverlay(await isBatteryDone());
     setNotices(await areNotificationsOn());
   }, []);
   // Check when the screen is shown (e.g. coming back from Settings).
@@ -167,10 +168,10 @@ function CallSetupCard() {
       {!account ? (
         <SetupStep
           n={num(0)}
-          text={'Allow HomeBridge calls: switch on "HomeBridge" in Calling accounts.'}
-          button="Open Calling accounts"
+          text={'Let calls ring on the lock screen: switch on "Allow full screen notifications" for HomeBridge.'}
+          button="Open setting"
           onPress={async () => {
-            await openCallingAccounts();
+            await openFullScreenSettings();
             check();
           }}
         />
@@ -178,10 +179,12 @@ function CallSetupCard() {
       {!overlay ? (
         <SetupStep
           n={num(1)}
-          text={'Let calls open the app: switch on "Allow display over other apps" for HomeBridge.'}
-          button="Open setting"
+          text={
+            'So calls ring on time: open Battery and choose "Allow background activity" (or "No restrictions") for HomeBridge.'
+          }
+          button="Open app settings"
           onPress={async () => {
-            await openOverlaySettings();
+            await openBatterySettings();
             check();
           }}
         />

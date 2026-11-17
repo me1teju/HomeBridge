@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- The ringing screen may open over the lock screen (calling apps get this by default). -->
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <application>
+    <!-- HomeBridge's own ringing screen (student's name, Answer, Decline). -->
+    <activity
+      android:name="expo.modules.callring.IncomingCallActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:launchMode="singleTop"
+      android:screenOrientation="portrait"
+      android:showWhenLocked="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+      android:turnScreenOn="true" />
+    <!-- Decline button (from the notification or the ringing screen). -->
+    <receiver
+      android:name="expo.modules.callring.CallActionReceiver"
+      android:exported="false" />
+    <!-- Tells the server "declined" even when the app's screens aren't open. -->
+    <service
+      android:name="expo.modules.callring.DeclineTaskService"
+      android:exported="false" />
+  </application>
+</manifest>

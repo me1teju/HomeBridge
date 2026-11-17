@@ -26,14 +26,15 @@ export async function whenAlertTapped(_handler: () => void) {}
 export type Alert = { title: string; body: string };
 export function onAlertWhileOpen(_handler: (a: Alert) => void) {}
 export async function registerForPush() {}
-export async function isCallingAccountOn() {
+export async function sendDecline(_callId: string) {}
+export async function canRingFullScreen() {
   return true;
 }
-export async function openCallingAccounts() {}
-export async function isOverlayDone() {
+export async function openFullScreenSettings() {}
+export async function isBatteryDone() {
   return true;
 }
-export async function openOverlaySettings() {}
+export async function openBatterySettings() {}
 export async function areNotificationsOn() {
   return true;
 }

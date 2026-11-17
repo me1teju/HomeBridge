@@ -30,12 +30,7 @@
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.BLUETOOTH_CONNECT",
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.BIND_TELECOM_CONNECTION_SERVICE",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.READ_PHONE_STATE",
-        "android.permission.READ_PHONE_NUMBERS",
-        "android.permission.CALL_PHONE",
-        "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.WAKE_LOCK",
         "android.permission.BLUETOOTH"
       ]
@@ -57,7 +52,6 @@
       "@livekit/react-native-expo-plugin",
       "@react-native-firebase/app",
       "@react-native-firebase/messaging",
-      "@config-plugins/react-native-callkeep",
       [
         "@config-plugins/react-native-webrtc",
         {

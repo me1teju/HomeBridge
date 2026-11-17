@@ -1,10 +1,13 @@
-// Phones only: incoming calls ring like a normal phone call.
-//  • Firebase push "incoming_call" → Android's own incoming-call screen
-//    (react-native-callkeep), even when the app is closed or the phone is locked.
-//  • Answer → Android's call screen closes at once and the app's own call
-//    screen runs the call (camera, sound).  Decline → tell the server.
-//  • Push "call_update" (answered elsewhere, missed, hung up) → stop ringing.
-// The call id from the server is used as CallKeep's call id.
+// Phones only: incoming calls ring with HomeBridge's OWN ringing ("self-managed"),
+// not through Android's phone system (whose spam filter blocked our calls).
+//  • Firebase push "incoming_call" → our ringing notification (ringtone, Answer /
+//    Decline), or our full-screen ringing screen on a locked/idle phone. Works
+//    when the app is closed. (Android part: modules/call-ring.)
+//  • Answer → the app opens and its own call screen joins the call.
+//  • Decline → the server is told (modules/call-ring → "HomeBridgeDecline" in index.ts).
+//  • Push "call_update" (missed, hung up before answering) → stop ringing.
+// The functions below keep the same names the screens used with the old ringing
+// (CallKeep, replaced 2026-11-17), so the screens didn't change.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getInitialNotification,
@@ -17,8 +20,7 @@ import {
   requestPermission,
 } from '@react-native-firebase/messaging';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { AppState } from 'react-native';
-import RNCallKeep from 'react-native-callkeep';
+import * as Ring from '../../modules/call-ring';
 import { supabase } from './supabase';
 
 // The shape of a push message (taken from Firebase's own onMessage).
@@ -26,7 +28,6 @@ type RemoteMessage = Parameters<Parameters<typeof onMessage>[1]>[0];
 
 const ANSWERED_KEY = 'homebridge.answered_call';
 let isSetUp = false;
-const answeredCalls = new Set<string>(); // calls answered on this phone (never 'declined')
 let onAnswered: ((callId: string) => void) | null = null;
 
 // ---- "I'm already in this call" ----
@@ -68,60 +69,28 @@ export function answeredHere(callId: string) {
   return inCall.has(callId);
 }
 
-export const CALLS_SUPPORTED = true;
+export const CALLS_SUPPORTED = Ring.available;
 
-// Prepare Android's call screen. (Shows a one-time "allow calls" prompt when the app is open.)
+// Answer tapped while the app is running → open the call screen.
+// Also sends a Decline that couldn't be sent earlier.
 export async function setupCalls() {
   if (isSetUp) return;
   isSetUp = true;
-  try {
-    await RNCallKeep.setup({
-      ios: { appName: 'HomeBridge' },
-      android: {
-        alertTitle: 'Allow HomeBridge calls',
-        alertDescription: 'So your phone can ring when your child calls from the college kiosk.',
-        cancelButton: 'Not now',
-        okButton: 'Allow',
-        additionalPermissions: [],
-        selfManaged: false,
-        foregroundService: {
-          channelId: 'com.homebridge.parent.calls',
-          channelName: 'HomeBridge calls',
-          notificationTitle: 'HomeBridge call in progress',
-        },
-      },
-    });
-    RNCallKeep.setAvailable(true);
-  } catch (e) {
-    console.warn('CallKeep setup failed', e);
-  }
-
-  // Answer: remember it (the app may be starting up), bring the app to the front.
-  RNCallKeep.addEventListener('answerCall', async ({ callUUID }) => {
+  Ring.onAnswer(async (callId) => {
+    Ring.takePendingAnswer(); // handled here, so the app's start-up doesn't open it again
     // Android sometimes reports the same Answer twice: open the call only once.
-    if (await isInCall(callUUID)) {
-      RNCallKeep.reportEndCallWithUUID(callUUID, 4);
-      return;
-    }
-    answeredCalls.add(callUUID);
-    await setInCall(callUUID, true);
-    // Android's call screen is only for ringing. Once answered, close it at
-    // once ("answered elsewhere" = no missed-call entry) so it doesn't take
-    // over the screen, camera and sound; the app's own call screen runs the call.
-    RNCallKeep.reportEndCallWithUUID(callUUID, 4);
-    keepAppInFront();
-    // App's screens already running: open the call screen now. Otherwise save
-    // it, so the call screen opens once the app has started.
-    if (onAnswered) onAnswered(callUUID);
-    else await AsyncStorage.setItem(ANSWERED_KEY, callUUID);
+    if (await isInCall(callId)) return;
+    if (onAnswered) onAnswered(callId);
+    else await AsyncStorage.setItem(ANSWERED_KEY, callId);
   });
+  const declined = Ring.takePendingDecline();
+  if (declined) await sendDecline(declined);
+}
 
-  // Decline (or hang up from the system screen): tell the server, unless we answered it.
-  RNCallKeep.addEventListener('endCall', async ({ callUUID }) => {
-    const answered = await AsyncStorage.getItem(ANSWERED_KEY);
-    if (answered === callUUID || answeredCalls.has(callUUID)) return; // an answered call ending, not a decline
-    await supabase.rpc('parent_decline_call', { p_call_id: callUUID });
-  });
+// Tell the server "declined" (used by the Decline button, see index.ts).
+export async function sendDecline(callId: string) {
+  Ring.cancelIncoming(callId);
+  await supabase.rpc('parent_decline_call', { p_call_id: callId });
 }
 
 // The app's own screens register here to open the call screen when answered.
@@ -131,41 +100,23 @@ export function whenAnswered(handler: (callId: string) => void) {
 
 // A call answered before the app's screens were ready (app was closed).
 export async function takeAnsweredCall(): Promise<string | null> {
-  const id = await AsyncStorage.getItem(ANSWERED_KEY);
-  if (id) await AsyncStorage.removeItem(ANSWERED_KEY);
-  return id;
+  const fromRing = Ring.takePendingAnswer();
+  const saved = await AsyncStorage.getItem(ANSWERED_KEY);
+  if (saved) await AsyncStorage.removeItem(ANSWERED_KEY);
+  return fromRing ?? saved;
 }
 
-// The call joined in the app. If Android is still ringing for it (answered from
-// the app's green card), stop that ringing quietly.
+// The call joined in the app: stop any ringing for it.
 export function markCallActive(callId: string) {
-  answeredCalls.add(callId);
   setInCall(callId, true);
-  RNCallKeep.reportEndCallWithUUID(callId, 4);
+  Ring.cancelIncoming(callId);
 }
 
-// Right after Answer, bring the app to the front (it may be closed, or behind
-// Android's ringing screen). For a few seconds, keep checking.
-const KEEP_IN_FRONT_MS = 6000;
-let keepInFrontUntil = 0;
-function keepAppInFront() {
-  const alreadyRunning = Date.now() < keepInFrontUntil;
-  keepInFrontUntil = Date.now() + KEEP_IN_FRONT_MS;
-  RNCallKeep.backToForeground();
-  if (alreadyRunning) return;
-  const check = () => {
-    if (Date.now() > keepInFrontUntil) return;
-    if (AppState.currentState !== 'active') RNCallKeep.backToForeground();
-    setTimeout(check, 500);
-  };
-  setTimeout(check, 500);
-}
+// Call over on this phone.
 export function endCallScreen(callId: string) {
-  RNCallKeep.endCall(callId);
+  Ring.cancelIncoming(callId);
+  Ring.leaveLockScreen(); // the app goes back behind the lock screen
   setInCall(callId, false); // hung up: a new invite to this call may ring again
-  // Also forget that we answered it, so Decline on a re-invite to this same
-  // conference is sent to the server again (it used to be swallowed).
-  answeredCalls.delete(callId);
   AsyncStorage.getItem(ANSWERED_KEY)
     .then((id) => (id === callId ? AsyncStorage.removeItem(ANSWERED_KEY) : undefined))
     .catch(() => {});
@@ -186,21 +137,13 @@ export function isCallScreenOpen(callId: string) {
 export async function handlePush(msg: RemoteMessage) {
   const d = (msg.data ?? {}) as Record<string, string>;
   if (d.type === 'incoming_call' && d.call_id) {
-    // The same "ringing" message delivered again for a call we already answered:
-    // don't ring again.
+    // The same "ringing" message delivered again for a call we're already in: don't ring.
     if (await isInCall(d.call_id)) return;
-    await setupCalls();
-    RNCallKeep.displayIncomingCall(
-      d.call_id,
-      'HomeBridge',
-      `${d.student_name ?? 'Your child'} (${d.call_type === 'video' ? 'video' : 'audio'} call)`,
-      'generic',
-      d.call_type === 'video',
-    );
+    Ring.showIncoming(d.call_id, d.student_name ?? 'Your child', d.call_type === 'video');
   }
   if (d.type === 'call_update' && d.call_id && d.status !== 'connected') {
-    // Missed / declined / hung up before answering: stop the ringing (6 = missed).
-    RNCallKeep.reportEndCallWithUUID(d.call_id, 6);
+    // Missed / declined / hung up before answering: stop the ringing.
+    Ring.cancelIncoming(d.call_id);
   }
 }
 
@@ -231,25 +174,29 @@ export async function whenAlertTapped(handler: () => void) {
 }
 
 // ---- One-time phone setup (shown on the home screen until done) ----
-const OVERLAY_KEY = 'homebridge.overlay_done';
+const BATTERY_KEY = 'homebridge.battery_done';
 
-// Is "HomeBridge" switched on under Settings → Calling accounts?
-export async function isCallingAccountOn() {
-  try {
-    return await RNCallKeep.checkPhoneAccountEnabled();
-  } catch {
-    return true; // can't tell: don't nag
-  }
+// Android 14+: may the ringing screen open over the lock screen?
+export async function canRingFullScreen() {
+  return Ring.canUseFullScreen();
 }
-export async function openCallingAccounts() {
-  try {
-    await IntentLauncher.startActivityAsync('android.telecom.action.CHANGE_PHONE_ACCOUNTS');
-  } catch {
-    await IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.SETTINGS);
-  }
+export async function openFullScreenSettings() {
+  Ring.openFullScreenSettings();
 }
 
-// Are notifications allowed for HomeBridge? (Needed for missed-call and low-balance alerts.)
+// OnePlus/Oppo/Xiaomi/Vivo… freeze apps in the background, so calls ring late.
+// Only asked on those brands. (Android can't tell us every brand's own battery
+// switch, so we also remember that the parent opened the setting.)
+export async function isBatteryDone() {
+  if (!Ring.isStrictBatteryBrand() || Ring.isBatteryUnrestricted()) return true;
+  return (await AsyncStorage.getItem(BATTERY_KEY)) === 'yes';
+}
+export async function openBatterySettings() {
+  Ring.openAppSettings();
+  await AsyncStorage.setItem(BATTERY_KEY, 'yes');
+}
+
+// Are notifications allowed for HomeBridge? (Needed for ringing, missed-call and low-balance alerts.)
 export async function areNotificationsOn() {
   try {
     const status = await hasPermission(getMessaging());
@@ -265,18 +212,6 @@ export async function openNotificationSettings() {
       extra: { 'android.provider.extra.APP_PACKAGE': 'com.homebridge.parent' },
     });
   }
-}
-
-// "Display over other apps": lets Answer open HomeBridge by itself.
-// (Android doesn't let us check this one, so we remember that it was done.)
-export async function isOverlayDone() {
-  return (await AsyncStorage.getItem(OVERLAY_KEY)) === 'yes';
-}
-export async function openOverlaySettings() {
-  await IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.MANAGE_OVERLAY_PERMISSION, {
-    data: 'package:com.homebridge.parent',
-  });
-  await AsyncStorage.setItem(OVERLAY_KEY, 'yes');
 }
 
 // Save this phone's push address so the server can reach it.
