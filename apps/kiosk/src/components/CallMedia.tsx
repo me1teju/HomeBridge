@@ -48,6 +48,7 @@ export default function CallMedia({
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(video);
   const [problem, setProblem] = useState<string | null>(null);
+  const [swappedWish, setSwappedWish] = useState(false); // true = my camera big, family small
   const leaving = useRef(false);
   const disconnectedRef = useRef(onDisconnected);
   disconnectedRef.current = onDisconnected;
@@ -127,10 +128,24 @@ export default function CallMedia({
   const rows: Tile[][] = [];
   for (let i = 0; i < remotes.length; i += cols) rows.push(remotes.slice(i, i + cols));
 
+  // Tap the small picture: the student's own camera goes big and the family
+  // member's goes small (tap again to swap back). Like the phone version.
+  // Only in a 1-to-1 video call; a conference keeps its grid.
+  const showSelf = video && !!self && camOn;
+  const swapped = swappedWish && showSelf && remotes.length === 1;
+
   return (
     <Pressable style={styles.box} onPress={onTap}>
-      {/* Everyone else's video (a grid in a conference), or the first letter of the name */}
-      {video && remotes.length > 0 ? (
+      {swapped ? (
+        <>
+          <View style={styles.fill}>
+            <VideoBox track={self!} mirror />
+          </View>
+          <Pressable style={styles.self} onPress={() => setSwappedWish(false)}>
+            <VideoBox track={remotes[0].track} />
+          </Pressable>
+        </>
+      ) : video && remotes.length > 0 ? (
         <View style={styles.fill}>
           {rows.map((row, r) => (
             <View key={r} style={styles.gridRow}>
@@ -151,11 +166,11 @@ export default function CallMedia({
         </View>
       )}
 
-      {/* My own camera, small, bottom right */}
-      {video && self && camOn ? (
-        <View style={styles.self}>
-          <VideoBox track={self} mirror />
-        </View>
+      {/* My own camera, small, bottom right (tap it to make it big) */}
+      {showSelf && !swapped ? (
+        <Pressable style={styles.self} onPress={() => setSwappedWish(true)}>
+          <VideoBox track={self!} mirror />
+        </Pressable>
       ) : null}
 
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
