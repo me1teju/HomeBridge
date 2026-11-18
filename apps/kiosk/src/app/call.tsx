@@ -408,10 +408,12 @@ export default function CallScreen() {
         <View style={styles.pickerBack}>
           <View style={styles.picker}>
             <Text style={styles.pickerTitle}>Add someone to this call</Text>
-            {/* The call costs base_rate tokens a minute for each family member in it (server: call_current_rate). */}
+            {/* Each family member has their own meter: base_rate a minute from the moment they join
+                (server: charge_due_minutes). rate = all meters together right now. */}
             <Text style={styles.pickerSub}>
-              Each person costs {tokens(status?.base_rate ?? status?.rate ?? 0)} tokens a minute. With one more person
-              the call costs {tokens((status?.rate ?? 0) + (status?.base_rate ?? status?.rate ?? 0))} tokens a minute.
+              Each person costs {tokens(status?.base_rate ?? status?.rate ?? 0)} tokens a minute, counted from the
+              moment they answer. Now the call costs {tokens(status?.rate ?? 0)} tokens a minute; with one more person
+              it costs {tokens((status?.rate ?? 0) + (status?.base_rate ?? status?.rate ?? 0))} tokens a minute.
             </Text>
             {addable.map((c) => (
               <Pressable

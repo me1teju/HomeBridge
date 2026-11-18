@@ -26,6 +26,8 @@ begin
   loop
     insert into public.calls (student_id, call_type, status, connected_at)
     values (v_student, c.call_type, 'connected', v_at) returning id into v_call;
+    insert into public.call_participants (call_id, contact_slot, phone, outcome, joined_at, meter_started_at)
+    values (v_call, 1, '9999999999', 'joined', v_at, v_at);  -- the parent's meter starts when they join
     perform public.charge_due_minutes(v_call, v_at + make_interval(secs => c.secs));
     select tokens_charged into v_tokens from public.calls where id = v_call;
     r := r || format(E'\n%s  %s %s:%s -> %s tokens (expected %s)',
@@ -57,6 +59,8 @@ begin
   update public.students set balance = 5 where id = v_student;
   insert into public.calls (student_id, call_type, status, connected_at)
   values (v_student, 'video', 'connected', now() - interval '5 minutes') returning id into v_call;
+  insert into public.call_participants (call_id, contact_slot, phone, outcome, joined_at, meter_started_at)
+  values (v_call, 1, '9999999999', 'joined', now() - interval '5 minutes', now() - interval '5 minutes');
   v_ok := public.charge_due_minutes(v_call, now());
   select balance into v_bal from public.students where id = v_student;
   r := r || format(E'\n%s  out of tokens: charging stops (returned %s), balance %s, never below 0',
