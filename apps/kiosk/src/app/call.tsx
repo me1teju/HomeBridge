@@ -14,6 +14,7 @@ import { colors } from '@/lib/theme';
 
 const LOW_BALANCE = 20; // spec: warn at 20 tokens
 const RING_SECONDS = 45; // must match bill_all_calls(): missed after 45 seconds of ringing
+const MAX_FAMILY_IN_CALL = 3; // must match c_max_parents in kiosk_add_to_call(): student + 3 = 4 people
 const POLL_MS = 2000;
 
 type Started = {
@@ -319,7 +320,8 @@ export default function CallScreen() {
   // (everyone not ringing or in the call right now).
   const people = status?.participants ?? [];
   const busySlots = people.filter((p) => p.state === 'ringing' || p.state === 'in_call').map((p) => p.slot);
-  const addable = (session?.contacts ?? []).filter((c) => !busySlots.includes(c.slot));
+  const callFull = busySlots.length >= MAX_FAMILY_IN_CALL;
+  const addable = callFull ? [] : (session?.contacts ?? []).filter((c) => !busySlots.includes(c.slot));
   const conference = people.length > 1;
 
   function shareLink(url: string) {
@@ -356,6 +358,8 @@ export default function CallScreen() {
               }}>
               <Text style={styles.addButtonText}>+ Add person</Text>
             </Pressable>
+          ) : callFull ? (
+            <Text style={styles.fullText}>Call is full ({MAX_FAMILY_IN_CALL} family members)</Text>
           ) : null}
         </View>
         <Text style={styles.state}>
@@ -475,6 +479,7 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   addButton: { backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20 },
   addButtonText: { color: colors.primary, fontWeight: '800', fontSize: 15 },
+  fullText: { color: '#dfe7ff', fontWeight: '700', fontSize: 14 },
   people: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   person: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14 },
   personIn: { backgroundColor: colors.success },
