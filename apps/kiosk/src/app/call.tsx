@@ -36,7 +36,8 @@ type Status = {
   ended_at: string | null;
   minutes_charged: number;
   tokens_charged: number;
-  rate: number;
+  rate: number; // tokens a minute right now (base_rate × family members in the call)
+  base_rate?: number; // tokens a minute for one family member
   balance: number;
   paid_until: string | null;
   can_pay_next_minute: boolean;
@@ -407,7 +408,11 @@ export default function CallScreen() {
         <View style={styles.pickerBack}>
           <View style={styles.picker}>
             <Text style={styles.pickerTitle}>Add someone to this call</Text>
-            <Text style={styles.pickerSub}>Same price: the call still costs {tokens(status?.rate ?? 0)} tokens a minute.</Text>
+            {/* The call costs base_rate tokens a minute for each family member in it (server: call_current_rate). */}
+            <Text style={styles.pickerSub}>
+              Each person costs {tokens(status?.base_rate ?? status?.rate ?? 0)} tokens a minute. With one more person
+              the call costs {tokens((status?.rate ?? 0) + (status?.base_rate ?? status?.rate ?? 0))} tokens a minute.
+            </Text>
             {addable.map((c) => (
               <Pressable
                 key={c.slot}

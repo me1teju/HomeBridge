@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import CallMedia from '@/components/CallMedia';
 import { endCallScreen, markCallActive, setCallScreenOpen } from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
@@ -112,6 +113,17 @@ export default function CallScreen() {
   }, [ended, error]);
 
   inCall.current = !!call && !ended && !error;
+
+  // Keep the screen on while the call is running (it used to dim and lock
+  // mid-call). Back to normal when the call ends or this screen closes.
+  const keepOn = !!call && !ended && !error;
+  useEffect(() => {
+    if (!keepOn) return;
+    activateKeepAwakeAsync('homebridge-call').catch(() => {});
+    return () => {
+      deactivateKeepAwake('homebridge-call').catch(() => {});
+    };
+  }, [keepOn]);
 
   if (error || ended) {
     return (

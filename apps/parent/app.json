@@ -58,6 +58,15 @@
           "cameraPermission": "HomeBridge uses the camera for video calls with your child.",
           "microphonePermission": "HomeBridge uses the microphone for calls with your child."
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false
+          }
+        }
       ]
     ],
     "experiments": {
