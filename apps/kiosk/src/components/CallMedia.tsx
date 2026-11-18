@@ -5,6 +5,8 @@
 // The same file is in apps/kiosk and apps/parent (copies): change both.
 import { MaterialIcons } from '@expo/vector-icons';
 import {
+  ConnectionQuality,
+  ConnectionState,
   LocalVideoTrack,
   type Participant,
   RemoteTrack,
@@ -14,7 +16,7 @@ import {
   type TrackPublication,
 } from 'livekit-client';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/lib/theme';
 
 export type CallMediaProps = {
@@ -52,6 +54,8 @@ export default function CallMedia({
   // Audio calls: everyone else in the call (a circle + name each), and who is talking.
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [speaking, setSpeaking] = useState<Set<string>>(new Set());
+  // "Reconnecting…" / "<name>'s connection is weak…" (like the phone version).
+  const [net, setNet] = useState<string | null>(null);
   const leaving = useRef(false);
   const disconnectedRef = useRef(onDisconnected);
   disconnectedRef.current = onDisconnected;
@@ -92,6 +96,15 @@ export default function CallMedia({
     const onPeople = () =>
       setPeople([...room.remoteParticipants.values()].map((p) => ({ id: p.identity, name: p.name || 'Family' })));
     const onSpeakers = (list: Participant[]) => setSpeaking(new Set(list.map((p) => p.identity)));
+    const onNet = () => {
+      if (room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting) {
+        return setNet('Reconnecting… the internet is slow');
+      }
+      const weak = [...room.remoteParticipants.values()]
+        .filter((p) => p.connectionQuality === ConnectionQuality.Lost)
+        .map((p) => p.name || 'Family');
+      setNet(weak.length ? `${weak.join(' and ')}'s connection is weak…` : null);
+    };
 
     room
       .on(RoomEvent.TrackSubscribed, onSubscribed)
@@ -103,6 +116,9 @@ export default function CallMedia({
       .on(RoomEvent.ParticipantNameChanged, onPeople)
       .on(RoomEvent.Connected, onPeople)
       .on(RoomEvent.ActiveSpeakersChanged, onSpeakers)
+      .on(RoomEvent.ConnectionStateChanged, onNet)
+      .on(RoomEvent.ConnectionQualityChanged, onNet)
+      .on(RoomEvent.ParticipantDisconnected, onNet)
       .on(RoomEvent.Disconnected, onGone);
 
     (async () => {
@@ -206,6 +222,12 @@ export default function CallMedia({
       ) : null}
 
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+      {net && !problem ? (
+        <View pointerEvents="none" style={styles.netBanner}>
+          <ActivityIndicator color="#fff" size="small" />
+          <Text style={styles.netText}>{net}</Text>
+        </View>
+      ) : null}
 
       {/* Buttons: mute, end (in the middle), camera */}
       <View style={[styles.bar, !showControls && { opacity: 0 }]} pointerEvents={showControls ? 'auto' : 'none'}>
@@ -310,6 +332,20 @@ const styles = StyleSheet.create({
     borderColor: '#fff',
     backgroundColor: '#1b2a41',
   },
+  netBanner: {
+    position: 'absolute',
+    top: 150,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 24,
+    maxWidth: '90%',
+  },
+  netText: { color: '#fff', fontSize: 16, fontWeight: '700', flexShrink: 1 },
   problem: {
     position: 'absolute',
     top: '45%',

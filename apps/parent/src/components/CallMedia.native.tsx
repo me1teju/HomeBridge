@@ -7,14 +7,15 @@ import {
   LiveKitRoom,
   useLocalParticipant,
   useRemoteParticipants,
+  useRoomContext,
   useSpeakingParticipants,
   useTracks,
   VideoTrack,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { LocalVideoTrack, Track } from 'livekit-client';
+import { ConnectionState, LocalVideoTrack, RoomEvent, Track } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 
@@ -79,7 +80,35 @@ export default function CallMedia({
         <Views video={video} contactName={contactName} />
       </Pressable>
       <Controls video={video} onHangUp={onHangUp} visible={showControls} />
+      <ConnectionBanner selfText="Reconnecting… your internet is slow" />
     </LiveKitRoom>
+  );
+}
+
+// A message while this phone's connection is reconnecting (weak mobile data):
+// LiveKit drops the video for 10–30 s while it reconnects, and without this the
+// parent only saw a blank screen (OnePlus on 5G, 2026-11-18). LiveKit itself
+// gives up and ends the call if it can't get back.
+function ConnectionBanner({ selfText }: { selfText: string }) {
+  const room = useRoomContext();
+  const [reconnecting, setReconnecting] = useState(false);
+  useEffect(() => {
+    const update = () =>
+      setReconnecting(
+        room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting,
+      );
+    update();
+    room.on(RoomEvent.ConnectionStateChanged, update);
+    return () => {
+      room.off(RoomEvent.ConnectionStateChanged, update);
+    };
+  }, [room]);
+  if (!reconnecting) return null;
+  return (
+    <View pointerEvents="none" style={styles.netBanner}>
+      <ActivityIndicator color="#fff" size="small" />
+      <Text style={styles.netText}>{selfText}</Text>
+    </View>
   );
 }
 
@@ -116,14 +145,24 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   // away, and the video pictures can stay black. Restart the camera and redraw them.
   const { localParticipant } = useLocalParticipant();
   const [resumeKey, setResumeKey] = useState(0);
+  // Wait a moment first: Android rebuilds the video surfaces itself when the app
+  // comes back, and rebuilding ours at the same instant left one picture black
+  // for good (seen on a OnePlus in a conference, 2026-11-18).
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const sub = AppState.addEventListener('change', (s) => {
+      if (timer) clearTimeout(timer);
       if (s !== 'active') return;
-      const pub = localParticipant.getTrackPublication(Track.Source.Camera);
-      if (pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
-      setResumeKey((k) => k + 1);
+      timer = setTimeout(() => {
+        const pub = localParticipant.getTrackPublication(Track.Source.Camera);
+        if (pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
+        setResumeKey((k) => k + 1);
+      }, 800);
     });
-    return () => sub.remove();
+    return () => {
+      if (timer) clearTimeout(timer);
+      sub.remove();
+    };
   }, [localParticipant]);
 
   const box = useRef({ w: 0, h: 0 });
@@ -415,6 +454,20 @@ function Round({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  netBanner: {
+    position: 'absolute',
+    top: 150,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 24,
+    maxWidth: '90%',
+  },
+  netText: { color: '#fff', fontSize: 16, fontWeight: '700', flexShrink: 1 },
   center: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1b2a41' },
   avatar: {
     width: 140,

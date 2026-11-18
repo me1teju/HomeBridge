@@ -7,14 +7,15 @@ import {
   LiveKitRoom,
   useLocalParticipant,
   useRemoteParticipants,
+  useRoomContext,
   useSpeakingParticipants,
   useTracks,
   VideoTrack,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Track } from 'livekit-client';
+import { ConnectionQuality, ConnectionState, RoomEvent, Track } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 
@@ -69,6 +70,7 @@ export default function CallMedia({
         <Views video={video} contactName={contactName} />
       </Pressable>
       <Controls video={video} onHangUp={onHangUp} visible={showControls} />
+      <ConnectionBanner />
     </LiveKitRoom>
   );
 }
@@ -310,8 +312,59 @@ function Round({
   );
 }
 
+// A message while the connection is reconnecting (weak internet), or when a
+// family member's connection is lost for a moment: without it the screen just
+// went blank for 10–30 s (2026-11-18). LiveKit reconnects by itself.
+function ConnectionBanner() {
+  const room = useRoomContext();
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    const update = () => {
+      if (room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting) {
+        return setText('Reconnecting… the internet is slow');
+      }
+      const weak = [...room.remoteParticipants.values()]
+        .filter((p) => p.connectionQuality === ConnectionQuality.Lost)
+        .map((p) => p.name || 'Family');
+      setText(weak.length ? `${weak.join(' and ')}'s connection is weak…` : null);
+    };
+    update();
+    room
+      .on(RoomEvent.ConnectionStateChanged, update)
+      .on(RoomEvent.ConnectionQualityChanged, update)
+      .on(RoomEvent.ParticipantDisconnected, update);
+    return () => {
+      room
+        .off(RoomEvent.ConnectionStateChanged, update)
+        .off(RoomEvent.ConnectionQualityChanged, update)
+        .off(RoomEvent.ParticipantDisconnected, update);
+    };
+  }, [room]);
+  if (!text) return null;
+  return (
+    <View pointerEvents="none" style={styles.netBanner}>
+      <ActivityIndicator color="#fff" size="small" />
+      <Text style={styles.netText}>{text}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  netBanner: {
+    position: 'absolute',
+    top: 150,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 24,
+    maxWidth: '90%',
+  },
+  netText: { color: '#fff', fontSize: 16, fontWeight: '700', flexShrink: 1 },
   center: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1b2a41' },
   avatar: {
     width: 140,
