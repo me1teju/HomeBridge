@@ -186,7 +186,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [x] Audio and video calls through LiveKit (kiosk test build via EAS; mute, camera, speaker; movable/swappable self-view)
 - [x] Per-minute deduction, live balance on screen, warning at 20 tokens, auto-end at zero
 - [x] **Done when:** a call charges exactly as the billing table says (11/11 server billing tests + real call, 2026-11-15)
-- [ ] **Before release:** switch off test join links (`supabase secrets set CALL_TEST_LINKS=off`)
+- [x] **Before release:** switch off test join links (removed completely 2026-11-19: code, kiosk buttons and the `CALL_TEST_LINKS` secret)
 
 ### Phase 6: Parent app (5–6 weeks)
 - [x] Login by phone number + password, sign-up with email code, forgot password by email code; one device at a time
@@ -229,4 +229,4 @@ Every decision, with dates and reasons, is in [docs/decisions.md](docs/decisions
 - **Don't re-add without asking:** keeping a call alive after the parent app is swiped away (dropped 2026-11-17), and CallKeep ringing (replaced by our own `call-ring` module).
 - **Self-managed ringing is still being tested** (paused): what is and isn't tested is in docs/decisions.md.
 - **Kiosk:** `bcryptjs` must stay at 2.4.3 (v3 breaks Metro). Lockdown is tested only on a **spare phone**; the owner's own phone is never made Device Owner.
-- **Before launch:** `supabase secrets set CALL_TEST_LINKS=off`, and a real email sender (custom SMTP) for parent sign-up codes.
+- **Before launch:** a real email sender (custom SMTP) for parent sign-up codes. (Test join links were removed on 2026-11-19.)

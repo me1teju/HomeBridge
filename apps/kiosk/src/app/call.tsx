@@ -1,7 +1,7 @@
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
 import { useSession } from '@/lib/session';
@@ -25,7 +25,6 @@ type Started = {
   slot: number;
   livekit_url: string;
   token: string;
-  test_join_url: string | null;
 };
 
 type Status = {
@@ -102,12 +101,10 @@ export default function CallScreen() {
   const offset = useRef(0); // server clock minus this phone's clock
   const startedAt = useRef(Date.now());
   const ending = useRef(false);
-  const [copied, setCopied] = useState(false);
-  // Conference: the "Add person" list, and test join links for people added.
+  // Conference: the "Add person" list.
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState<number | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
-  const [addedLinks, setAddedLinks] = useState<Record<number, string>>({});
   // Tap the picture to slide the buttons away (to see the video better); tap again to bring them back.
   const [showControls, setShowControls] = useState(true);
   // Ringing tone while the call rings, like a normal phone call.
@@ -191,7 +188,7 @@ export default function CallScreen() {
     if (!call) return;
     setAdding(addSlot);
     setAddError(null);
-    const { data, error } = await supabase.functions.invoke('add-to-call', {
+    const { error } = await supabase.functions.invoke('add-to-call', {
       body: { call_id: call.call_id, slot: addSlot },
     });
     setAdding(null);
@@ -203,7 +200,6 @@ export default function CallScreen() {
       } catch {}
       return setAddError(msg);
     }
-    if (data?.test_join_url) setAddedLinks((old) => ({ ...old, [addSlot]: data.test_join_url }));
     setPicking(false);
     poll();
   }
@@ -324,10 +320,6 @@ export default function CallScreen() {
   const addable = callFull ? [] : (session?.contacts ?? []).filter((c) => !busySlots.includes(c.slot));
   const conference = people.length > 1;
 
-  function shareLink(url: string) {
-    if (Platform.OS === 'web') navigator.clipboard?.writeText(url);
-    else Share.share({ message: url });
-  }
 
   return (
     <View style={styles.screen}>
@@ -395,16 +387,6 @@ export default function CallScreen() {
           </View>
         ) : null}
 
-        {/* Testing only: join links for people added to the call */}
-        {people
-          .filter((p) => p.state === 'ringing' && addedLinks[p.slot])
-          .map((p) => (
-            <Pressable key={p.slot} style={styles.testLinkSmall} onPress={() => shareLink(addedLinks[p.slot])}>
-              <Text style={styles.testLinkText}>
-                TEST: {Platform.OS === 'web' ? 'copy' : 'share'} the join link for {p.name}
-              </Text>
-            </Pressable>
-          ))}
       </SafeAreaView>
 
       {/* "Add person": the student's other contacts */}
@@ -440,25 +422,6 @@ export default function CallScreen() {
         </View>
       ) : null}
 
-      {/* Testing only: send the join link to the "parent" device */}
-      {call.test_join_url && !connected ? (
-        <Pressable
-          style={styles.testLink}
-          onPress={() => {
-            if (Platform.OS === 'web') {
-              navigator.clipboard?.writeText(call.test_join_url!);
-              setCopied(true);
-            } else Share.share({ message: call.test_join_url! });
-          }}>
-          <Text style={styles.testLinkText}>
-            {Platform.OS === 'web'
-              ? copied
-                ? 'TEST: link copied – open it on another device'
-                : 'TEST: copy the join link'
-              : 'TEST: share the join link'}
-          </Text>
-        </Pressable>
-      ) : null}
 
     </View>
   );
@@ -484,14 +447,6 @@ const styles = StyleSheet.create({
   person: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14 },
   personIn: { backgroundColor: colors.success },
   personText: { color: '#fff', fontWeight: '600', fontSize: 14 },
-  testLinkSmall: {
-    marginTop: 8,
-    alignSelf: 'flex-start',
-    backgroundColor: '#fff3cd',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 10,
-  },
   pickerBack: {
     position: 'absolute',
     top: 0,
@@ -540,16 +495,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     overflow: 'hidden',
   },
-  testLink: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '40%',
-    backgroundColor: '#fff3cd',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  testLinkText: { color: '#7a5b00', fontWeight: '700' },
   endTitle: { fontSize: 28, fontWeight: '800', color: '#fff', textAlign: 'center' },
   endSub: { fontSize: 18, color: '#dfe7ff', textAlign: 'center' },
   endBalance: { fontSize: 20, color: '#fff', fontWeight: '700', marginTop: 6 },

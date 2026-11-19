@@ -3,8 +3,6 @@
 //    (registered kiosk, open session, contact exists, enough tokens) and
 //    creates the call.
 // 2. We give the kiosk a pass (token) for the call's LiveKit room.
-// 3. While testing (secret CALL_TEST_LINKS=on) we also return a browser link
-//    for the parent to join. The parent app replaces this in Phase 6.
 import { adminClient, callerClient, cors, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
 
 Deno.serve(async (req) => {
@@ -34,15 +32,7 @@ Deno.serve(async (req) => {
     const studentName = (who?.students as { full_name?: string } | null)?.full_name || 'Student';
     const token = await joinToken(call.room, 'kiosk', studentName);
 
-    let test_join_url: string | null = null;
-    if (Deno.env.get('CALL_TEST_LINKS') === 'on') {
-      const parentToken = await joinToken(call.room, `parent-${call.slot}`, call.contact_name, 1);
-      test_join_url =
-        `https://meet.livekit.io/custom?liveKitUrl=${encodeURIComponent(LIVEKIT_URL)}` +
-        `&token=${encodeURIComponent(parentToken)}`;
-    }
-
-    return json({ ...call, livekit_url: LIVEKIT_URL, token, test_join_url });
+    return json({ ...call, livekit_url: LIVEKIT_URL, token });
   } catch (e) {
     console.error('start-call failed', e);
     return json({ error: 'Could not start the call. Please try again.' }, 500);
