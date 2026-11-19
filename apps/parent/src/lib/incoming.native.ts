@@ -19,6 +19,7 @@ import {
   onTokenRefresh,
   requestPermission,
 } from '@react-native-firebase/messaging';
+import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Ring from '../../modules/call-ring';
 import { supabase } from './supabase';
@@ -193,8 +194,14 @@ export async function openFullScreenSettings() {
 // OnePlus/Oppo/Xiaomi/Vivo… freeze apps in the background, so calls ring late.
 // Only asked on those brands. (Android can't tell us every brand's own battery
 // switch, so we also remember that the parent opened the setting.)
+// Samsung is added here in JS (2026-11-19, no new build needed): it puts apps that
+// aren't opened for a few days into "Sleeping apps", and parents rarely open HomeBridge.
+function isSamsung() {
+  return `${Device.manufacturer ?? ''} ${Device.brand ?? ''}`.toLowerCase().includes('samsung');
+}
 export async function isBatteryDone() {
-  if (!Ring.isStrictBatteryBrand() || Ring.isBatteryUnrestricted()) return true;
+  const strict = Ring.isStrictBatteryBrand() || isSamsung();
+  if (!strict || Ring.isBatteryUnrestricted()) return true;
   return (await AsyncStorage.getItem(BATTERY_KEY)) === 'yes';
 }
 export async function openBatterySettings() {

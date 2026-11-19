@@ -37,7 +37,7 @@ For each one: did it ring? How many seconds? Full-screen ringing or just a banne
 
 | Brand | Skin | Battery step asked? | Status |
 |---|---|---|---|
-| Samsung (Galaxy A/M/F) | One UI | No (check "Sleeping apps"!) | to test |
+| Samsung (Galaxy A/M/F) | One UI | No (check "Sleeping apps"!) | **tested** Galaxy M11 (rings fine right after use; idle test still to do) |
 | Xiaomi / Redmi / POCO | HyperOS / MIUI | Yes | **tested** Redmi Note 11 Pro+ (needs lock-screen switches, see results) |
 | vivo / iQOO | Funtouch / OriginOS | Yes | **tested** I2018 |
 | Oppo / Realme | ColorOS / Realme UI | Yes | to test |
@@ -59,6 +59,7 @@ Old, cheap phones on Android 9–11 are worth one test too (some parents will ha
 | 2026-11-19 | vivo I2018 (13) | 4 of 4, no skips (after fix) | Unrestricted / Optimized / Restricted | ✅ ~7 s, full screen | ? | ? | ? | Notification pop-up not shown, settings page opened instead (works). Hint said "Allow high background power usage": fixed to mention "Unrestricted". |
 | 2026-11-19 | Motorola edge 70 fusion (17) | 4 of 4, no skips | (no battery step) | ✅ ~9 s, full screen | ? | ? | ? | Not on the strict-battery list: check if 30-min idle still rings. |
 | 2026-11-19 | Xiaomi Redmi Note 11 Pro+ 5G 21091116I (13, HyperOS 1.0) | done by hand (laptop can't tap on Xiaomi) | App info → "Battery saver" → "No restrictions" (hint matches). No "Autostart" switch on this version. | ❌ by default: only a small lock-screen notification, Answer/Decline hidden behind ⌄. ✅ full screen after switching on 2 hidden switches (see notes) | ? | ? | ? | **Xiaomi "Other permissions" page: "Show on Lock screen" and "Open new windows while running in the background" are OFF by default and our setup doesn't ask for them.** Also "Pause app activity if unused" is ON by default (could stop notifications after months unused). Unlocked phone: banner at top, tap → full screen (same as others). Laptop setup: needs "Install via USB" + "USB debugging (Security settings)", Mi account + SIM, screen on during install. |
+| 2026-11-19 | Samsung Galaxy M11 SM-M115F (12, One UI 4.1) | 3 of 3 (camera, Bluetooth, test), no skips; no notification step (Android 12 has no notification pop-up, on by default) | (no battery step) App info → Battery: Unrestricted / **Optimised** (default) / Restricted | ✅ ~8 s, full screen | ? | ? | ? | Laptop can tap on Samsung (easy to test). "Remove permissions if app is unused" is ON by default. Battery left on "Optimised": Samsung puts apps nobody opens for a few days into "Sleeping apps", so the **30-min idle / several-days test matters most here**. |
 | 2026-11-19 | OnePlus CPH2491 (16) | (already set up; phone blocks resetting permissions from the laptop) | ? (check by hand) | ✅ ~8 s, full screen | ? | ? | ? | Battery is not "unrestricted" by Android's own check, but the app counts the step as done once the page was opened. |
 
 ## Bugs found by this checklist

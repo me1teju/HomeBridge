@@ -78,7 +78,7 @@ export async function isStepDone(id: StepId): Promise<boolean> {
       case 'bluetooth':
         return !bluetoothAsked || (await allowed([P.BLUETOOTH_CONNECT]));
       case 'battery':
-        return await isBatteryDone(); // only asked on OnePlus/Oppo/Xiaomi/Vivo… (they freeze apps)
+        return await isBatteryDone(); // only asked on OnePlus/Oppo/Xiaomi/Vivo/Samsung… (they freeze apps)
       case 'lockscreen':
         return !isXiaomi() || (await AsyncStorage.getItem(LOCKSCREEN_KEY)) === 'yes';
       case 'fullscreen':
@@ -142,6 +142,7 @@ export function batteryHint() {
     // Newer vivo (tested: I2018, Android 13) shows Unrestricted/Optimized/Restricted;
     // older Funtouch versions have the "high background power" switch.
     return 'Tap "Battery" and choose "Unrestricted" (on some phones: switch on "Allow high background power usage").';
+  if (brand.includes('samsung')) return 'Tap "Battery" and choose "Unrestricted".';
   if (brand.includes('huawei') || brand.includes('honor'))
     return 'Tap "Battery" (or "App launch") and choose "Manage manually", then switch everything on.';
   // OnePlus, Oppo, Realme and others
