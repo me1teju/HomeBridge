@@ -18,6 +18,7 @@ export async function callsMayNotRing() {
   return false;
 }
 export async function doStep(_id: StepId) {}
+export async function confirmStep(_id: StepId) {}
 export function batteryHint() {
   return '';
 }

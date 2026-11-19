@@ -48,15 +48,15 @@ async function allowed(perms: (typeof P)[keyof typeof P][]) {
 // OFF by default: "Show on Lock screen" and "Open new windows while running in the
 // background". Without them a locked phone shows only a small notification instead
 // of our ringing screen (tested on a Redmi Note 11 Pro+, HyperOS 1.0, 2026-11-19).
-// Android can't tell us if they're on, so (like the battery step) we remember that
-// the parent opened the page, and the test call at the end shows if it worked.
-const LOCKSCREEN_KEY = 'homebridge.xiaomi_lockscreen_done';
+// Android can't tell us if they're on, so the step counts as done only when the
+// parent taps "I've done it" (confirmStep); the test call at the end shows if it worked.
+// (The page opens one level up: the parent must tap "Other permissions" first.)
+const LOCKSCREEN_KEY = 'homebridge.xiaomi_lockscreen_confirmed';
 function isXiaomi() {
   const brand = `${Device.manufacturer ?? ''} ${Device.brand ?? ''}`.toLowerCase();
   return ['xiaomi', 'redmi', 'poco'].some((b) => brand.includes(b));
 }
 async function openXiaomiLockScreenSettings() {
-  await AsyncStorage.setItem(LOCKSCREEN_KEY, 'yes');
   try {
     // Xiaomi's own "Other permissions" page for HomeBridge.
     await IntentLauncher.startActivityAsync('miui.intent.action.APP_PERM_EDITOR', {
@@ -126,6 +126,11 @@ export async function doStep(id: StepId) {
     case 'fullscreen':
       return openFullScreenSettings();
   }
+}
+
+// "I've done it" on a step Android can't check by itself.
+export async function confirmStep(id: StepId) {
+  if (id === 'lockscreen') await AsyncStorage.setItem(LOCKSCREEN_KEY, 'yes');
 }
 
 // Where the battery switch is on this phone's brand (shown on the battery step).

@@ -12,6 +12,7 @@ import { Button, Message } from '@/components/ui';
 import {
   OPTIONAL_STEPS,
   batteryHint,
+  confirmStep,
   doStep,
   isStepDone,
   leaveLockScreen,
@@ -55,8 +56,8 @@ const TEXT: Record<StepId, { icon: Icon; title: string; body: string; button: st
     icon: 'screen-lock-portrait',
     title: 'Show calls on the lock screen',
     body:
-      'Your phone hides calls behind the lock screen. Tap the button, then switch on "Show on Lock screen" and ' +
-      '"Open new windows while running in the background" (choose "Always allow" for each).',
+      'Your phone hides calls behind the lock screen. Tap the button, then tap "Other permissions" and switch on ' +
+      '"Show on Lock screen" and "Open new windows while running in the background" (choose "Always allow" for each).',
     button: 'Open settings',
   },
   fullscreen: {
@@ -66,6 +67,9 @@ const TEXT: Record<StepId, { icon: Icon; title: string; body: string; button: st
     button: 'Open setting',
   },
 };
+
+// Steps Android can't check: after the settings page, the parent taps "I've done it".
+const CONFIRM_STEPS: StepId[] = ['battery', 'lockscreen'];
 
 const WAIT_FOR_RING_MS = 75 * 1000; // 8 s server wait + ringing time, with some room
 
@@ -155,15 +159,22 @@ export default function SetupScreen() {
             {page === 'battery' ? <Text style={styles.hint}>{batteryHint()}</Text> : null}
             {stillOff ? (
               <Text style={styles.hint}>
-                {page === 'battery'
+                {CONFIRM_STEPS.includes(page)
                   ? 'Done it? Tap "I\'ve done it". Otherwise tap the button again.'
                   : 'It is still switched off. Tap the button again and choose "Allow".'}
               </Text>
             ) : null}
             <View style={styles.buttons}>
               <Button title={TEXT[page].button} onPress={() => pressStep(page)} busy={busy} />
-              {page === 'battery' && stillOff ? (
-                <Button title="I've done it" variant="secondary" onPress={() => next(page)} />
+              {CONFIRM_STEPS.includes(page) && stillOff ? (
+                <Button
+                  title="I've done it"
+                  variant="secondary"
+                  onPress={async () => {
+                    await confirmStep(page);
+                    next(page);
+                  }}
+                />
               ) : null}
               <Button
                 title={OPTIONAL_STEPS.includes(page) ? 'Skip' : 'Skip for now'}
