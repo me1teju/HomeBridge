@@ -6,13 +6,19 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { LockdownOverlays, SecretTap } from '@/components/Lockdown';
 import { Button } from '@/components/ui';
 import { KioskProvider, useKiosk } from '@/lib/kiosk';
-import { LockdownProvider } from '@/lib/lockdown';
+import { LockdownProvider, useLockdown } from '@/lib/lockdown';
 import { IDLE_WARNING_SECONDS, SessionProvider, useSession } from '@/lib/session';
 import { colors } from '@/lib/theme';
+import { useAutoUpdate } from '@/lib/updates';
 
 function Screens() {
   const { status, refresh } = useKiosk();
   const { session, restoring, secondsLeft, touched } = useSession();
+  const { maintenance } = useLockdown();
+
+  // Over-the-air updates are switched to only while the kiosk is free:
+  // paired, nobody logged in, not unlocked by an operator.
+  useAutoUpdate(status.state === 'ready' && !restoring && session === null && !maintenance);
 
   // A student just logged in: always start at the contacts screen
   // (never at a screen the app remembered from before, like an old call).

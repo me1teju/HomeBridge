@@ -74,5 +74,13 @@ reset and start from step 1.
 
 ## Updating the kiosk app
 
-Unlock it, then install the new APK (open the EAS install link from the phone's browser via Settings or the
+**Real kiosks use the standalone app** (EAS build profile `preview`; it needs no laptop). Use the test app
+(`development`) only on a test kiosk.
+
+**Small fixes arrive by themselves** (EAS Update, since 2026-11-18): a standalone kiosk checks every 30 minutes,
+downloads a new update in the background, and restarts into it (a couple of seconds) once nobody has been logged in
+for a minute and it isn't unlocked. Nothing to do on the phone.
+
+**A new APK is needed only when the app's phone code changes** (a new package with native code, `app.json`
+permissions/plugins, our `modules/`). Unlock it, then install the new APK (open the EAS install link from the phone's browser via Settings or the
 maintenance Wi-Fi screen, or `adb install -r <file>.apk` from the PC while unlocked). Press **Lock again** after.

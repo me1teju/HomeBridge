@@ -55,7 +55,16 @@
           "microphonePermission": "HomeBridge uses the microphone for calls with your family."
         }
       ],
-      "expo-audio"
+      "expo-audio",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
@@ -71,6 +80,12 @@
         "projectId": "fd6853ed-4515-4a9f-b47b-da7ad164126a"
       }
     },
-    "owner": "teju_mamidi"
+    "owner": "teju_mamidi",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/fd6853ed-4515-4a9f-b47b-da7ad164126a"
+    }
   }
 }

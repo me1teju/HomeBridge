@@ -83,6 +83,12 @@
         "projectId": "31ac5977-6e12-479b-8d47-611bb6b623fb"
       }
     },
-    "owner": "teju_mamidi"
+    "owner": "teju_mamidi",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/31ac5977-6e12-479b-8d47-611bb6b623fb"
+    }
   }
 }
