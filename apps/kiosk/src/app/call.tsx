@@ -350,10 +350,10 @@ export default function CallScreen() {
               }}>
               <Text style={styles.addButtonText}>+ Add person</Text>
             </Pressable>
-          ) : callFull ? (
-            <Text style={styles.fullText}>Call is full ({MAX_FAMILY_IN_CALL} family members)</Text>
           ) : null}
         </View>
+        {/* On its own line, so it doesn't squeeze the call's name ("Conferenc…") */}
+        {callFull ? <Text style={styles.fullText}>Call is full ({MAX_FAMILY_IN_CALL} family members)</Text> : null}
         <Text style={styles.state}>
           {connected
             ? `${call.call_type === 'video' ? 'Video' : 'Audio'} call · ${clock(talkSecs)}`
@@ -442,7 +442,7 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   addButton: { backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20 },
   addButtonText: { color: colors.primary, fontWeight: '800', fontSize: 15 },
-  fullText: { color: '#dfe7ff', fontWeight: '700', fontSize: 14 },
+  fullText: { color: '#dfe7ff', fontWeight: '700', fontSize: 14, marginTop: 2 },
   people: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   person: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14 },
   personIn: { backgroundColor: colors.success },
