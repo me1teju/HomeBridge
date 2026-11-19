@@ -82,6 +82,10 @@ begin
   select p->>'state' into v_state from json_array_elements(v_status->'participants') p where (p->>'slot')::int = v_slot1;
   r := r || format(E'\n%s  re-invite answered: kiosk sees "%s"', case when v_state = 'in_call' then 'PASS' else 'FAIL' end, v_state);
   perform public.call_participant_left((select livekit_room from public.calls where id = v_call), v_slot1);
+  -- Since 2026-11-19 a leave counts only after a 15-second grace: pretend it has passed.
+  update public.call_participants set left_pending_at = now() - interval '16 seconds'
+   where call_id = v_call and contact_slot = v_slot1 and left_pending_at is not null;
+  perform public.bill_all_calls();
   perform set_config('role', 'authenticated', true);
   v_status := public.kiosk_call_status(v_call);
   reset role;

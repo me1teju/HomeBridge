@@ -101,6 +101,10 @@ export default function CallScreen() {
   const hangUp = useCallback(() => {
     if (ending.current || !id) return;
     ending.current = true;
+    // Tell the server we hung up on purpose, so we're out of the call at once.
+    // (Leaving LiveKit alone would only count after a 15-second grace, which is
+    // there for short internet drop-outs.) No internet: the grace does it.
+    supabase.rpc('parent_leave_call', { p_call_id: id }).then(() => {}, () => {});
     endCallScreen(id); // also stops the system call screen
     setEnded(true);
   }, [id]);

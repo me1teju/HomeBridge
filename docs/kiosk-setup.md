@@ -32,10 +32,15 @@ You do this **once per phone**. It takes about 15 minutes.
    cd C:\platform-tools
    .\adb devices
    .\adb shell dpm set-device-owner com.homebridge.kiosk/expo.modules.kiosklock.KioskAdminReceiver
+   .\adb shell pm grant com.homebridge.kiosk android.permission.CAMERA
+   .\adb shell pm grant com.homebridge.kiosk android.permission.RECORD_AUDIO
    ```
 
    It should say `Success: Device owner set to package com.homebridge.kiosk`.
    If it says there are accounts on the device, go back to step 1.
+   The two `pm grant` lines give the app the camera and microphone **before the first call**. Without them
+   Android asks in the middle of the first call, and that call can go wrong (phone test run, 2026-11-19).
+   Check: Settings → Apps → HomeBridge Kiosk → Permissions shows Camera and Microphone as allowed.
 8. Open the HomeBridge Kiosk app. It locks the phone straight away.
 9. Pair it: a super user makes a pairing code in the admin app (Kiosks → the kiosk → "Kiosk phone" → Make pairing code), and you type it on the phone.
 10. Wait about a minute (the kiosk fetches its unlock PIN), then test the unlock below.

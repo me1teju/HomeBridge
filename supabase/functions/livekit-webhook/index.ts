@@ -1,8 +1,10 @@
 // livekit-webhook: LiveKit Cloud tells us who joined or left a call room.
 // Every message is signed by LiveKit; unsigned or forged messages are refused.
 //   parent joins  → billing starts (minute 1 charged at once)
-//   parent leaves → call ends when no parent is left
-//   kiosk leaves  → call ends
+//   parent leaves → noted; after a 15-second grace (no rejoin) they're out,
+//                   and the call ends when no parent is left
+//   kiosk leaves  → noted; the call ends after the same 15-second grace
+//   (the grace and the endings are done by the database, bill_all_calls)
 //   room finished → call ends
 // Anyone joining a call that is already over is thrown out (room deleted).
 import { WebhookReceiver } from 'npm:livekit-server-sdk@2';
@@ -34,12 +36,18 @@ Deno.serve(async (req) => {
   const db = adminClient();
   const identity = event.participant?.identity;
   const slot = slotOf(identity);
+  // This connection's id: a late "left" of an old connection must not undo a newer join.
+  const sid = event.participant?.sid || null;
 
   try {
     switch (event.event) {
       case 'participant_joined': {
         if (slot !== null) {
-          const { error } = await db.rpc('call_parent_joined', { p_room: room, p_slot: slot });
+          const { error } = await db.rpc('call_parent_joined', { p_room: room, p_slot: slot, p_sid: sid });
+          if (error) throw error;
+        } else if (identity === 'kiosk') {
+          // The kiosk (re)joined: cancels a "kiosk left" still in its 15-second grace.
+          const { error } = await db.rpc('call_kiosk_joined', { p_room: room, p_sid: sid });
           if (error) throw error;
         }
         const { data: open } = await db.rpc('call_is_open', { p_room: room });
@@ -49,7 +57,7 @@ Deno.serve(async (req) => {
       case 'participant_left':
       case 'participant_connection_aborted': {
         if (slot === null && identity !== 'kiosk') break;
-        const { error } = await db.rpc('call_participant_left', { p_room: room, p_slot: slot });
+        const { error } = await db.rpc('call_participant_left', { p_room: room, p_slot: slot, p_sid: sid });
         if (error) throw error;
         break;
       }
