@@ -6,16 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Message } from '@/components/ui';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
-import {
-  CALLS_SUPPORTED,
-  answeredHere,
-  areNotificationsOn,
-  canRingFullScreen,
-  isBatteryDone,
-  openBatterySettings,
-  openFullScreenSettings,
-  openNotificationSettings,
-} from '@/lib/incoming';
+import { CALLS_SUPPORTED, answeredHere } from '@/lib/incoming';
+import { callsMayNotRing } from '@/lib/setup';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
@@ -139,79 +131,34 @@ export default function HomeScreen() {
   );
 }
 
-// One-time setup so calls ring and open the app (Android settings).
-// (Each step only shows when this phone needs it.)
+// "Get ready for calls" (app/setup.tsx): a warning card while something that
+// stops calls from ringing is still off, otherwise a small "test call" link.
+// Checked again whenever the home screen is shown (e.g. back from Settings).
 function CallSetupCard() {
-  const [account, setAccount] = useState(true); // ringing screen over the lock screen (Android 14+)
-  const [overlay, setOverlay] = useState(true); // battery: OnePlus/Oppo/Xiaomi/Vivo… only
-  const [notices, setNotices] = useState(true);
-
-  const check = useCallback(async () => {
-    setAccount(await canRingFullScreen());
-    setOverlay(await isBatteryDone());
-    setNotices(await areNotificationsOn());
-  }, []);
-  // Check when the screen is shown (e.g. coming back from Settings).
+  const [needsFix, setNeedsFix] = useState(false);
   useFocusEffect(
     useCallback(() => {
-      check();
-    }, [check]),
+      callsMayNotRing().then(setNeedsFix, () => {});
+    }, []),
   );
 
-  if (account && overlay && notices) return null;
-  const steps = [!account, !overlay, !notices];
-  const num = (i: number) => steps.slice(0, i + 1).filter(Boolean).length;
+  if (!needsFix) {
+    return (
+      <Pressable style={styles.testLink} onPress={() => router.push({ pathname: '/setup', params: { only: 'test' } })}>
+        <MaterialIcons name="ring-volume" size={20} color={colors.primary} />
+        <Text style={styles.testLinkText}>Make a test call</Text>
+      </Pressable>
+    );
+  }
   return (
     <View style={styles.setup}>
-      <Text style={styles.setupTitle}>Set up calls (one time)</Text>
-      <Text style={styles.sub}>So your phone rings and opens HomeBridge when your child calls.</Text>
-      {!account ? (
-        <SetupStep
-          n={num(0)}
-          text={'Let calls ring on the lock screen: switch on "Allow full screen notifications" for HomeBridge.'}
-          button="Open setting"
-          onPress={async () => {
-            await openFullScreenSettings();
-            check();
-          }}
-        />
-      ) : null}
-      {!overlay ? (
-        <SetupStep
-          n={num(1)}
-          text={
-            'So calls ring on time: open Battery and choose "Allow background activity" (or "No restrictions") for HomeBridge.'
-          }
-          button="Open app settings"
-          onPress={async () => {
-            await openBatterySettings();
-            check();
-          }}
-        />
-      ) : null}
-      {!notices ? (
-        <SetupStep
-          n={num(2)}
-          text="Allow notifications: so you see missed calls and low-balance alerts."
-          button="Allow notifications"
-          onPress={async () => {
-            await openNotificationSettings();
-            check();
-          }}
-        />
-      ) : null}
-    </View>
-  );
-}
-
-function SetupStep({ n, text, button, onPress }: { n: number; text: string; button: string; onPress: () => void }) {
-  return (
-    <View style={styles.step}>
-      <Text style={styles.stepText}>
-        {n}. {text}
-      </Text>
-      <Pressable style={styles.stepButton} onPress={onPress}>
-        <Text style={styles.stepButtonText}>{button}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <MaterialIcons name="warning" size={24} color={colors.danger} />
+        <Text style={[styles.setupTitle, { flex: 1 }]}>Calls may not ring on this phone</Text>
+      </View>
+      <Text style={styles.sub}>A setting HomeBridge needs is switched off. It takes a minute to fix.</Text>
+      <Pressable style={styles.stepButton} onPress={() => router.push('/setup')}>
+        <Text style={styles.stepButtonText}>Fix now</Text>
       </Pressable>
     </View>
   );
@@ -414,8 +361,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   setupTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
-  step: { marginTop: 12 },
-  stepText: { fontSize: 15, color: colors.text },
   stepButton: {
     marginTop: 8,
     alignSelf: 'flex-start',
@@ -425,6 +370,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   stepButtonText: { color: '#fff', fontWeight: '800' },
+  testLink: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginBottom: 12 },
+  testLinkText: { color: colors.primary, fontWeight: '700', fontSize: 15 },
   incoming: {
     flexDirection: 'row',
     alignItems: 'center',

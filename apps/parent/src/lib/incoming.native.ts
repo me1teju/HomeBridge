@@ -87,9 +87,15 @@ export async function setupCalls() {
   if (declined) await sendDecline(declined);
 }
 
+// A test call from the "Get ready for calls" setup (server push with call_id "test-<id>").
+export function isTestCall(callId: string) {
+  return callId.startsWith('test-');
+}
+
 // Tell the server "declined" (used by the Decline button, see index.ts).
 export async function sendDecline(callId: string) {
   Ring.cancelIncoming(callId);
+  if (isTestCall(callId)) return; // a declined test call: just stop ringing
   await supabase.rpc('parent_decline_call', { p_call_id: callId });
 }
 

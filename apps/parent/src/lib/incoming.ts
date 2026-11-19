@@ -27,6 +27,9 @@ export type Alert = { title: string; body: string };
 export function onAlertWhileOpen(_handler: (a: Alert) => void) {}
 export async function registerForPush() {}
 export async function sendDecline(_callId: string) {}
+export function isTestCall(callId: string) {
+  return callId.startsWith('test-');
+}
 export async function canRingFullScreen() {
   return true;
 }

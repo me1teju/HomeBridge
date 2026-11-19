@@ -7,6 +7,7 @@ import { AlertBanner } from '@/components/AlertBanner';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import {
   isCallScreenOpen,
+  isTestCall,
   registerForPush,
   setCallScreenOpen,
   setupCalls,
@@ -14,6 +15,7 @@ import {
   whenAlertTapped,
   whenAnswered,
 } from '@/lib/incoming';
+import { SETUP_SUPPORTED, setupSeen, testAnswered } from '@/lib/setup';
 import { colors } from '@/lib/theme';
 
 function Screens() {
@@ -24,6 +26,8 @@ function Screens() {
   const [answeredCall, setAnsweredCall] = useState<string | null>(null);
   // A missed-call / low-balance alert was tapped: open the Notifications screen.
   const [openNotices, setOpenNotices] = useState(false);
+  // First login on this phone: open "Get ready for calls" once.
+  const [openSetup, setOpenSetup] = useState(false);
 
   // Logged in: get ready to ring, save this phone's push address, and listen
   // for "Answer" (also one tapped while the app was still closed).
@@ -36,8 +40,18 @@ function Screens() {
       if (waiting) setAnsweredCall(waiting);
       await registerForPush();
       await whenAlertTapped(() => setOpenNotices(true));
+      if (SETUP_SUPPORTED && !waiting && !(await setupSeen())) setOpenSetup(true);
     })();
   }, [loggedIn]);
+
+  useEffect(() => {
+    if (!ready || !loggedIn || !openSetup) return;
+    const t = setTimeout(() => {
+      router.push('/setup');
+      setOpenSetup(false);
+    }, 50);
+    return () => clearTimeout(t);
+  }, [ready, loggedIn, openSetup]);
 
   useEffect(() => {
     if (!ready || !loggedIn || !openNotices) return;
@@ -56,6 +70,11 @@ function Screens() {
   useEffect(() => {
     if (!ready || !loggedIn || !answeredCall) return;
     const t = setTimeout(() => {
+      // The setup screen's test call: show "All set!" (open the setup screen if it was closed).
+      if (isTestCall(answeredCall)) {
+        if (!testAnswered(answeredCall)) router.push({ pathname: '/setup', params: { only: 'test', tested: '1' } });
+        return setAnsweredCall(null);
+      }
       if (isCallScreenOpen(answeredCall)) return setAnsweredCall(null);
       setCallScreenOpen(answeredCall); // at once, so a double Answer can't open two screens
       router.push({ pathname: '/call', params: { id: answeredCall } });
@@ -99,6 +118,7 @@ function Screens() {
           <Stack.Screen name="index" />
           <Stack.Screen name="notifications" options={{ headerShown: true, title: 'Notifications' }} />
           <Stack.Screen name="call" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="setup" />
         </Stack.Protected>
       </Stack>
       {/* Missed-call / low-balance alerts that arrive while the app is open */}

@@ -5,6 +5,7 @@
 //   incoming_call → high-priority data message: the phone rings
 //   call_update   → high-priority data message: stop ringing
 //   participant_update → same, for one person added to a conference
+//   test_call     → like incoming_call, for the parent app's setup test (8 s later)
 //   notice        → normal notification (missed call / low balance)
 import { adminClient, json } from '../_shared/livekit.ts';
 
@@ -119,6 +120,31 @@ Deno.serve(async (req) => {
         android: { priority: 'HIGH', ttl: '60s' },
       });
       return json({ ok, sent: ok ? 1 : 0 });
+    }
+
+    if (kind === 'test_call') {
+      // "Get ready for calls" test: rings exactly like a real call. Waits 8 s
+      // first, so the parent has time to lock the phone (the real situation).
+      // The database only waits 5 s for an answer, so we answer at once and
+      // send the ring in the background.
+      const send = (async () => {
+        await new Promise((r) => setTimeout(r, 8000));
+        const { data } = await db.rpc('claim_test_call_push', { p_test_id: id });
+        if (!data) return;
+        await sendFcm(sa, {
+          token: data.token,
+          data: {
+            type: 'incoming_call',
+            call_id: `test-${data.test_id}`, // "test-" = the phone knows it's a test call
+            call_type: 'audio',
+            student_name: 'HomeBridge test call',
+          },
+          android: { priority: 'HIGH', ttl: '60s' },
+        });
+      })().catch((e) => console.error('test call push failed', id, e));
+      // deno-lint-ignore no-explicit-any
+      (globalThis as any).EdgeRuntime?.waitUntil(send);
+      return json({ ok: true, queued: true });
     }
 
     if (kind === 'notice') {
