@@ -5,6 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getMessaging, getToken } from '@react-native-firebase/messaging';
 import * as Device from 'expo-device';
+import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import * as Ring from '../../modules/call-ring';
 import {
@@ -30,8 +31,8 @@ export async function markSetupSeen() {
 
 // ---- The steps ----
 // In this order. Bluetooth is optional (only for Bluetooth earphones).
-export type StepId = 'notifications' | 'camera' | 'bluetooth' | 'battery' | 'fullscreen';
-export const STEP_ORDER: StepId[] = ['notifications', 'camera', 'bluetooth', 'battery', 'fullscreen'];
+export type StepId = 'notifications' | 'camera' | 'bluetooth' | 'battery' | 'lockscreen' | 'fullscreen';
+export const STEP_ORDER: StepId[] = ['notifications', 'camera', 'bluetooth', 'battery', 'lockscreen', 'fullscreen'];
 export const OPTIONAL_STEPS: StepId[] = ['bluetooth'];
 
 const P = PermissionsAndroid.PERMISSIONS;
@@ -41,6 +42,29 @@ const bluetoothAsked = androidVersion >= 31; // Android 12+: "Nearby devices"
 async function allowed(perms: (typeof P)[keyof typeof P][]) {
   for (const p of perms) if (!(await PermissionsAndroid.check(p))) return false;
   return true;
+}
+
+// Xiaomi/Redmi/POCO hide two switches in App info → "Other permissions" that are
+// OFF by default: "Show on Lock screen" and "Open new windows while running in the
+// background". Without them a locked phone shows only a small notification instead
+// of our ringing screen (tested on a Redmi Note 11 Pro+, HyperOS 1.0, 2026-11-19).
+// Android can't tell us if they're on, so (like the battery step) we remember that
+// the parent opened the page, and the test call at the end shows if it worked.
+const LOCKSCREEN_KEY = 'homebridge.xiaomi_lockscreen_done';
+function isXiaomi() {
+  const brand = `${Device.manufacturer ?? ''} ${Device.brand ?? ''}`.toLowerCase();
+  return ['xiaomi', 'redmi', 'poco'].some((b) => brand.includes(b));
+}
+async function openXiaomiLockScreenSettings() {
+  await AsyncStorage.setItem(LOCKSCREEN_KEY, 'yes');
+  try {
+    // Xiaomi's own "Other permissions" page for HomeBridge.
+    await IntentLauncher.startActivityAsync('miui.intent.action.APP_PERM_EDITOR', {
+      extra: { extra_pkgname: 'com.homebridge.parent' },
+    });
+  } catch {
+    Ring.openAppSettings(); // older/newer Xiaomi without that page: App info instead
+  }
 }
 
 // Is this step already done on this phone?
@@ -55,6 +79,8 @@ export async function isStepDone(id: StepId): Promise<boolean> {
         return !bluetoothAsked || (await allowed([P.BLUETOOTH_CONNECT]));
       case 'battery':
         return await isBatteryDone(); // only asked on OnePlus/Oppo/Xiaomi/Vivo… (they freeze apps)
+      case 'lockscreen':
+        return !isXiaomi() || (await AsyncStorage.getItem(LOCKSCREEN_KEY)) === 'yes';
       case 'fullscreen':
         return await canRingFullScreen(); // Android 14+ only, and only if switched off
     }
@@ -95,6 +121,8 @@ export async function doStep(id: StepId) {
     }
     case 'battery':
       return openBatterySettings(); // the app's settings page (no pop-up on these brands)
+    case 'lockscreen':
+      return openXiaomiLockScreenSettings();
     case 'fullscreen':
       return openFullScreenSettings();
   }
@@ -106,7 +134,9 @@ export function batteryHint() {
   if (brand.includes('xiaomi') || brand.includes('redmi') || brand.includes('poco'))
     return 'Tap "Battery saver" and choose "No restrictions".';
   if (brand.includes('vivo') || brand.includes('iqoo'))
-    return 'Tap "Battery" and switch on "Allow high background power usage".';
+    // Newer vivo (tested: I2018, Android 13) shows Unrestricted/Optimized/Restricted;
+    // older Funtouch versions have the "high background power" switch.
+    return 'Tap "Battery" and choose "Unrestricted" (on some phones: switch on "Allow high background power usage").';
   if (brand.includes('huawei') || brand.includes('honor'))
     return 'Tap "Battery" (or "App launch") and choose "Manage manually", then switch everything on.';
   // OnePlus, Oppo, Realme and others

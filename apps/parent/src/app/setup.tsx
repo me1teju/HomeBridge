@@ -51,6 +51,14 @@ const TEXT: Record<StepId, { icon: Icon; title: string; body: string; button: st
     body: 'Your phone stops apps in the background to save battery, so calls can ring late or not at all.',
     button: 'Open settings',
   },
+  lockscreen: {
+    icon: 'screen-lock-portrait',
+    title: 'Show calls on the lock screen',
+    body:
+      'Your phone hides calls behind the lock screen. Tap the button, then switch on "Show on Lock screen" and ' +
+      '"Open new windows while running in the background" (choose "Always allow" for each).',
+    button: 'Open settings',
+  },
   fullscreen: {
     icon: 'phone-in-talk',
     title: 'Ring on the lock screen',
@@ -79,9 +87,14 @@ export default function SetupScreen() {
 
   const page = pages?.[index] ?? null;
 
-  const next = useCallback(() => {
+  // Move on from page `from`, but only if we're still on it. Coming back from a
+  // pop-up or settings page, both pressStep and the AppState listener below call
+  // this; without the check the screen jumped two steps and skipped one.
+  const pagesRef = useRef<Page[] | null>(null);
+  pagesRef.current = pages;
+  const next = useCallback((from: Page) => {
     setStillOff(false);
-    setIndex((i) => i + 1);
+    setIndex((i) => (pagesRef.current?.[i] === from ? i + 1 : i));
   }, []);
 
   // Coming back from Android's settings: if the step is done now, move on by itself.
@@ -91,7 +104,7 @@ export default function SetupScreen() {
     const sub = AppState.addEventListener('change', async (state) => {
       const p = pageRef.current;
       if (state !== 'active' || !p || p === 'test') return;
-      if (await isStepDone(p)) next();
+      if (await isStepDone(p)) next(p);
     });
     return () => sub.remove();
   }, [next]);
@@ -102,7 +115,7 @@ export default function SetupScreen() {
       await doStep(id);
     } catch {}
     setBusy(false);
-    if (await isStepDone(id)) next();
+    if (await isStepDone(id)) next(id);
     else setStillOff(true); // a settings page opened: AppState above moves on when they come back
   }
 
@@ -150,9 +163,13 @@ export default function SetupScreen() {
             <View style={styles.buttons}>
               <Button title={TEXT[page].button} onPress={() => pressStep(page)} busy={busy} />
               {page === 'battery' && stillOff ? (
-                <Button title="I've done it" variant="secondary" onPress={next} />
+                <Button title="I've done it" variant="secondary" onPress={() => next(page)} />
               ) : null}
-              <Button title={OPTIONAL_STEPS.includes(page) ? 'Skip' : 'Skip for now'} variant="link" onPress={next} />
+              <Button
+                title={OPTIONAL_STEPS.includes(page) ? 'Skip' : 'Skip for now'}
+                variant="link"
+                onPress={() => next(page)}
+              />
             </View>
           </View>
         )}

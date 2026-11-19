@@ -5,8 +5,8 @@ export async function setupSeen() {
   return true;
 }
 export async function markSetupSeen() {}
-export type StepId = 'notifications' | 'camera' | 'bluetooth' | 'battery' | 'fullscreen';
-export const STEP_ORDER: StepId[] = ['notifications', 'camera', 'bluetooth', 'battery', 'fullscreen'];
+export type StepId = 'notifications' | 'camera' | 'bluetooth' | 'battery' | 'lockscreen' | 'fullscreen';
+export const STEP_ORDER: StepId[] = ['notifications', 'camera', 'bluetooth', 'battery', 'lockscreen', 'fullscreen'];
 export const OPTIONAL_STEPS: StepId[] = ['bluetooth'];
 export async function isStepDone(_id: StepId) {
   return true;
