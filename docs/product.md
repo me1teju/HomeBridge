@@ -1,0 +1,107 @@
+# HomeBridge: what the apps do
+
+The product description: who uses each app, its features and screens. Moved out of CLAUDE.md on 2026-11-19 to keep that file short. Billing rules and the build checklist stay in CLAUDE.md.
+
+## Product overview
+
+| App | Who uses it | Platform | How it's installed |
+|---|---|---|---|
+| Admin app | Zone teams (operators) | Android | APK via QR code or link |
+| Super app | Super users | Android | APK via QR code or link |
+| Kiosk app | Students | Android only | APK, phone locked to the app |
+| Parent app | Parents (up to 3 per student) | Android and iOS | Play Store and App Store |
+
+- **Calls go out only.** Students call parents. Parents can't call the kiosk, but they can send a "Call me" notification.
+- **Video:** LiveKit Cloud handles audio, video and conference calls.
+- **Tokens:** 1 token = ₹1. An operator recharges them at the kiosk for cash.
+- **Student login:** ID only, no PIN, because each ID can only call its own linked contacts (up to 5).
+- **Roles:** many **operators** who run everything day to day (students, contacts, blocking, recharge, history, kiosks), and a few **super users** who can do all of that plus trends and analysis (built later).
+
+---
+
+## The four apps
+
+### App 1: Admin app (admins + operators, Android)
+
+**Features**
+- Add, edit and delete student IDs. Unused tokens are lost when a student is deleted.
+- Add, edit and delete up to 5 contacts (parent app IDs) per student (was 3; changed 2026-11-16). Only operators and super users can link parents to students. Adding a contact costs 50 tokens.
+- Recharge tokens with **three buttons only: 50, 100, 200**. No keypad.
+- Save every recharge as its own entry: operator or super user name, student ID, amount, new balance and time.
+- Block a student ID temporarily, for example after a lost ID card.
+- Call history for each student (operators and super users). Students see their own last 7 days on the kiosk, parents see calls that rang them (both added later).
+- Device list that shows each kiosk as active or inactive, based on its regular "still online" signal.
+- Two roles: **operators** see and manage everything above; **super users** also get trends and analysis (later).
+
+**Screens**
+1. Login with **Zone ID + 6-digit PIN** (one shared login per zone team; no email, no forgot password; changed 2026-11-17). Stays logged in until "Log out", or until a super user changes the PIN / blocks / removes the zone (the app re-checks every minute).
+2. Student IDs: create, edit, delete, block, and each student's contacts (up to 5).
+3. Token recharge: type a student ID to see the balance, then tap 50, 100 or 200.
+4. Recharge and call history.
+5. Kiosk devices: active and inactive.
+
+### App 1b: Super app (super users, Android; added 2026-11-17)
+
+**Features**
+- Everything the admin app does (students, contacts, recharge, history, kiosks), across **all** zones.
+- **Zones:** add a zone (Zone ID + name + 6-digit PIN), edit it, view or change its PIN, block or unblock it, and remove it (its kiosks are moved to another zone or left unassigned). Changing the PIN, blocking or removing logs that zone out everywhere.
+- **Kiosks:** add, rename, assign to a zone, set unlock PINs, make pairing codes, switch off/on (one at a time or all of one zone's).
+- **Super users:** make super users active or inactive.
+- Trends and analysis (later; the menu tile shows "Coming soon").
+
+**Screens**
+1. Login with **email + password**, with forgot password by emailed code. Zone logins are refused here (they use the admin app).
+2. Zones: list, add, details (PIN, block, remove).
+3. Students, Recharge, History, Kiosks: same as the admin app, plus the super-user extras (zone filter in history, add kiosk, kiosk details).
+4. Super users.
+
+### App 2: Kiosk app (students, Android only)
+
+**Features**
+- **Lockdown:** the phone runs only this app. Students can't reach settings, Wi-Fi, Bluetooth, brightness or notifications. An admin PIN unlocks it into a normal phone.
+- Restarts itself after a crash or a reboot.
+- Sends a regular "still online" signal for the admin device list.
+- Student login with ID only. Blocked IDs can't log in.
+- Shows the token balance and the student's contact cards (up to 5).
+- Audio and video calls through LiveKit Cloud, plus conference calls with any of the student's contacts. Only students can start a conference.
+- **Live billing:**
+  - charging starts when the parent joins, and the server deducts the tokens
+  - the screen shows call time and the live balance
+  - a warning at 20 tokens, and the call ends automatically at zero
+- **"Call me" notifications** from parents (e.g. "Contact 2 wants to speak with you"):
+  - shown only after login, with no limit on how many
+  - each one is removed after 7 days
+- **Call history** (added 2026-11-17): a History button at the top of the home screen opens the student's own calls of the last 7 days (who, video/audio, when, how long, tokens; missed/declined/cancelled), from any kiosk (`kiosk_recent_calls`).
+- Logout button, plus automatic logout after 2 minutes of no activity.
+- ~~Languages: Telugu, Hindi and English.~~ Postponed (owner, 2026-11-19): English only for now.
+
+**Screens**
+1. Student login (ID only).
+2. Contacts and token balance.
+3. Call screen (video, audio, conference).
+4. Notifications.
+5. Call history (last 7 days).
+
+### App 3: Parent app (parents, Android + iOS)
+
+**Features**
+- **Login:** sign up or sign in when the app first opens. The user ID is the phone number, with a password. Sign-up confirms the parent's email with a code; forgot password sends a code by email. No SMS OTP (changed 2026-11-15). The app stays logged in until logout.
+- **One device at a time:** logging in on a new phone logs out the old one.
+- Linked to up to 3 student IDs, by an operator or super user only.
+- ~~See each linked student's token balance~~ (removed from the home screen, owner's decision 2026-11-16; low-balance alerts still come).
+- Home screen shows **recent calls (last 7 days)**: student name, how long, date and time (`parent_recent_calls()`).
+- **Incoming calls ring like a phone call**, for audio and video.
+  - A call counts as missed after **45 seconds** of ringing (1 minute on 2026-11-16, back to 45 s on 2026-11-17). If the student cancels before that, the parent still gets a missed-call alert (not after Decline).
+  - ~~If the app doesn't answer within 30 seconds, an SMS with the join link is also sent.~~
+- ~~Parents without the app can join through the SMS link.~~ (SMS join links postponed, owner, 2026-11-19)
+- "Call me" button that sends a notification to a student ID.
+- Push notifications for missed calls and low balance (20 tokens).
+- No conference option. Only students can start one.
+- Logout. ~~Languages: Telugu, Hindi and English~~ (postponed, English only for now).
+
+**Screens**
+1. Login.
+2. Linked students (shown when there's more than one).
+3. Token balance for the selected student.
+4. Notifications.
+5. Incoming call and call screen.
