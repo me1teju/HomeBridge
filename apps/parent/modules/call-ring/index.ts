@@ -15,9 +15,13 @@ type CallRingModule = {
   isBatteryUnrestricted(): boolean;
   openAppSettings(): void;
   addListener(event: 'onAnswer', fn: (e: { callId: string }) => void): { remove(): void };
-  // iPhone only (ios/ part): camera + microphone permission.
+  // iPhone only (ios/ part):
   mediaPermission?(): 'granted' | 'denied' | 'undetermined';
   requestMedia?(): Promise<boolean>;
+  endCall?(callId: string): void;
+  voipToken?(): string | null;
+  addListener(event: 'onDecline' | 'onHangUp', fn: (e: { callId: string }) => void): { remove(): void };
+  addListener(event: 'onVoipToken', fn: (e: { token: string }) => void): { remove(): void };
 };
 
 const mod = requireOptionalNativeModule<CallRingModule>('CallRing');
@@ -36,6 +40,20 @@ export const openAppSettings = () => mod?.openAppSettings();
 // iPhone: camera + microphone allowed? Asks with iPhone's own pop-ups.
 export const mediaPermission = () => mod?.mediaPermission?.() ?? 'granted';
 export const requestMedia = async () => (mod?.requestMedia ? mod.requestMedia() : true);
+// iPhone: close Apple's call screen when the call ends in the app (Android: nothing).
+export const endCall = (callId: string) => mod?.endCall?.(callId);
+// iPhone: this phone's VoIP address for ringing (null on Android / not known yet).
+export const voipToken = () => mod?.voipToken?.() ?? null;
+export function onVoipToken(fn: (token: string) => void) {
+  return mod?.voipToken ? mod.addListener('onVoipToken', (e) => fn(e.token)) : undefined;
+}
+// iPhone: Decline / hang-up pressed on Apple's call screen.
+export function onDecline(fn: (callId: string) => void) {
+  return mod?.voipToken ? mod.addListener('onDecline', (e) => fn(e.callId)) : undefined;
+}
+export function onHangUp(fn: (callId: string) => void) {
+  return mod?.voipToken ? mod.addListener('onHangUp', (e) => fn(e.callId)) : undefined;
+}
 export function onAnswer(fn: (callId: string) => void) {
   return mod?.addListener('onAnswer', (e) => fn(e.callId));
 }

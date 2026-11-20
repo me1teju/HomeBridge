@@ -1,10 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import CallMedia from '@/components/CallMedia';
-import { endCallScreen, markCallActive, setCallScreenOpen } from '@/lib/incoming';
+import { endCallScreen, markCallActive, setCallScreenOpen, whenHungUpOutside } from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 
@@ -52,8 +52,9 @@ export default function CallScreen() {
 
   // Join only once the app is actually on screen. (Android doesn't let an app
   // in the background use the camera, so joining from behind Android's own
-  // call screen fails.)
-  const [onScreen, setOnScreen] = useState(AppState.currentState === 'active');
+  // call screen fails.) iPhone joins at once: answering on the lock screen keeps
+  // the app behind Apple's call screen, and CallKit lets it talk from there.
+  const [onScreen, setOnScreen] = useState(Platform.OS === 'ios' || AppState.currentState === 'active');
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') setOnScreen(true);
@@ -108,6 +109,14 @@ export default function CallScreen() {
     endCallScreen(id); // also stops the system call screen
     setEnded(true);
   }, [id]);
+
+  // iPhone: hung up on Apple's call screen (lock screen) = the End button.
+  useEffect(() => {
+    whenHungUpOutside((callId) => {
+      if (callId === id) hangUp();
+    });
+    return () => whenHungUpOutside(null);
+  }, [id, hangUp]);
 
   // Call over, or couldn't join: back home by itself after half a second.
   useEffect(() => {
