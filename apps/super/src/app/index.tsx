@@ -13,10 +13,12 @@ const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Zones', note: 'Zone IDs and PINs: add, edit, block, remove', href: '/zones' as Href },
   { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
   { title: 'Kiosks', note: 'Add, assign to zones, unlock PINs, on/off', href: '/kiosks' as Href },
-  { title: 'Trends', note: 'Calls and recharges over time' },
+  { title: 'Insights', note: 'Money and kiosks: where things slow down', href: '/insights' as Href },
 ];
 
 type TodayRow = { amount: number; recharge_reversals: { id: number } | { id: number }[] | null };
+// From super_balance_status(): the latest balance check + unexplained changes since (app/balance-check.tsx).
+type BalanceHealth = { last_check: { ran_at: string; mismatches: number } | null; unexplained_since_check: number };
 
 function isReverted(r: TodayRow) {
   const rev = r.recharge_reversals;
@@ -26,6 +28,7 @@ function isReverted(r: TodayRow) {
 export default function HomeScreen() {
   const { staff, signOut } = useAuth();
   const [today, setToday] = useState<{ count: number; total: number } | null>(null);
+  const [health, setHealth] = useState<BalanceHealth | null>(null);
 
   // All recharges since midnight by every zone and super user, not undone (super users can read them all).
   // Reloads every time Home is shown again, e.g. after a recharge.
@@ -44,6 +47,9 @@ export default function HomeScreen() {
           const counted = ((data ?? []) as TodayRow[]).filter((r) => !isReverted(r));
           setToday({ count: counted.length, total: counted.reduce((sum, r) => sum + r.amount, 0) });
         });
+      supabase.rpc('super_balance_status').then(({ data, error }) => {
+        if (!cancelled && !error) setHealth(data as BalanceHealth);
+      });
       return () => {
         cancelled = true;
       };
@@ -83,6 +89,8 @@ export default function HomeScreen() {
           </Text>
         </Pressable>
 
+        {health ? <BalanceLine health={health} /> : null}
+
         {items.map((item) => (
           <Pressable
             key={item.title}
@@ -99,7 +107,39 @@ export default function HomeScreen() {
   );
 }
 
+// One line: green "balances match" or a red warning. Tap → Balance check screen.
+function BalanceLine({ health }: { health: BalanceHealth }) {
+  const bad = (health.last_check?.mismatches ?? 0) + health.unexplained_since_check;
+  const checked = health.last_check
+    ? new Date(health.last_check.ran_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : null;
+  return (
+    <Pressable
+      onPress={() => router.push('/balance-check' as Href)}
+      style={({ pressed }) => [styles.balance, bad > 0 && styles.balanceBad, pressed && { opacity: 0.6 }]}
+      accessibilityRole="button">
+      <MaterialIcons name={bad > 0 ? 'warning' : 'verified'} size={18} color={bad > 0 ? colors.danger : colors.success} />
+      <Text style={[styles.balanceText, bad > 0 && { color: colors.danger, fontWeight: '700' }]}>
+        {bad > 0
+          ? health.last_check && health.last_check.mismatches > 0
+            ? `Balance check: ${health.last_check.mismatches} student${health.last_check.mismatches === 1 ? '' : 's'} don't match`
+            : `Balance check: ${health.unexplained_since_check} unexplained change${health.unexplained_since_check === 1 ? '' : 's'}`
+          : `All balances match${checked ? ` · checked ${checked}` : ''}`}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  balance: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -6, marginBottom: 16, paddingHorizontal: 4 },
+  balanceBad: {
+    marginTop: -4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: colors.dangerBg,
+  },
+  balanceText: { flex: 1, fontSize: 13, color: colors.muted },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: 20, width: '100%', maxWidth: 560, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
