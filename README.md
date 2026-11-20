@@ -1,5 +1,5 @@
 # HomeBridge
 
-Video call kiosks for college students: an Admin app, a Kiosk app and a Parent app sharing one Supabase server.
+Video call kiosks for college students: an Admin app (zone teams), a Super app (super users), a Kiosk app (students) and a Parent app, all sharing one Supabase server.
 
 See **CLAUDE.md** for the full spec, tech stack, rules and build checklist.
