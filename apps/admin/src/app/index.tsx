@@ -3,7 +3,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge } from '@/components/ui';
+import { Badge, Button } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
@@ -11,10 +11,10 @@ import { prettyTokens, type Student } from '@/lib/types';
 
 // Home screen after a zone logs in. Tiles without an href show "Coming soon".
 // History is the small icon at the top; today's cash total is the line under the name.
-// The search box finds a student and opens their page (recharge, contacts, block…).
+// The search box finds a student and opens their page (recharge, contacts, block…);
+// "+ Add student" is under it. The Students list screen is no longer linked from Home.
 // (Zone management, kiosk setup and trends are in the separate Super app.)
 const MENU: { title: string; note: string; href?: Href }[] = [
-  { title: 'Students', note: 'All students, add a new student', href: '/students' as Href },
   { title: 'Kiosks', note: 'Active and inactive devices', href: '/kiosks' as Href },
 ];
 
@@ -87,6 +87,10 @@ export default function HomeScreen() {
         </Pressable>
 
         <StudentSearch />
+
+        <View style={styles.addStudent}>
+          <Button title="+ Add student" onPress={() => router.push('/students/new' as Href)} />
+        </View>
 
         {items.map((item) => (
           <Pressable
@@ -220,7 +224,8 @@ function StudentSearch() {
 }
 
 const styles = StyleSheet.create({
-  search: { marginBottom: 16 },
+  search: { marginBottom: 4 },
+  addStudent: { marginBottom: 16 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
