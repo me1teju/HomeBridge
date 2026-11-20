@@ -31,8 +31,13 @@ export async function markSetupSeen() {
 
 // ---- The steps ----
 // In this order. Bluetooth is optional (only for Bluetooth earphones).
+// iPhone needs only the first two: it has no battery killers, lock-screen
+// switches or Bluetooth permission, and CallKit rings on the lock screen itself.
+const isIOS = Platform.OS === 'ios';
 export type StepId = 'notifications' | 'camera' | 'bluetooth' | 'battery' | 'lockscreen' | 'fullscreen';
-export const STEP_ORDER: StepId[] = ['notifications', 'camera', 'bluetooth', 'battery', 'lockscreen', 'fullscreen'];
+export const STEP_ORDER: StepId[] = isIOS
+  ? ['notifications', 'camera']
+  : ['notifications', 'camera', 'bluetooth', 'battery', 'lockscreen', 'fullscreen'];
 export const OPTIONAL_STEPS: StepId[] = ['bluetooth'];
 
 const P = PermissionsAndroid.PERMISSIONS;
@@ -70,6 +75,11 @@ async function openXiaomiLockScreenSettings() {
 // Is this step already done on this phone?
 export async function isStepDone(id: StepId): Promise<boolean> {
   try {
+    if (isIOS) {
+      if (id === 'notifications') return await areNotificationsOn();
+      if (id === 'camera') return Ring.mediaPermission() === 'granted';
+      return true; // Android-only steps
+    }
     switch (id) {
       case 'notifications':
         return await areNotificationsOn();
@@ -105,6 +115,12 @@ export async function callsMayNotRing() {
 // The button of each step: Android's own pop-up, or the right settings page
 // when Android won't show the pop-up any more ("Don't ask again" earlier).
 export async function doStep(id: StepId) {
+  if (isIOS) {
+    if (id === 'notifications') return openNotificationSettings();
+    // iPhone asks only once; after "Don't Allow" it must be switched on in Settings.
+    if (id === 'camera' && !(await Ring.requestMedia())) await Linking.openSettings();
+    return; // Android-only steps
+  }
   switch (id) {
     case 'notifications':
       return openNotificationSettings(); // pop-up, or the notification settings page

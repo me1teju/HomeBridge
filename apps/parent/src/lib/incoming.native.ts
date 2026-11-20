@@ -21,6 +21,7 @@ import {
 } from '@react-native-firebase/messaging';
 import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
+import { Linking, Platform } from 'react-native';
 import * as Ring from '../../modules/call-ring';
 import { supabase } from './supabase';
 
@@ -220,6 +221,11 @@ export async function areNotificationsOn() {
 }
 export async function openNotificationSettings() {
   await requestPermission(getMessaging()); // shows Android's "Allow notifications?" if it still can
+  if (Platform.OS === 'ios') {
+    // iPhone asks only once; after that, HomeBridge's page in the Settings app.
+    if (!(await areNotificationsOn())) await Linking.openSettings();
+    return;
+  }
   if (!(await areNotificationsOn())) {
     await IntentLauncher.startActivityAsync('android.settings.APP_NOTIFICATION_SETTINGS', {
       extra: { 'android.provider.extra.APP_PACKAGE': 'com.homebridge.parent' },
