@@ -7,6 +7,9 @@
 //   participant_update → same, for one person added to a conference
 //   test_call     → like incoming_call, for the parent app's setup test (8 s later)
 //   notice        → normal notification (missed call / low balance)
+// iPhones (2026-11-20): a parent whose iPhone saved a VoIP address (parent_set_voip_token)
+// rings through Apple's VoIP push instead (APNs → CallKit), once the APNS_* secrets are
+// set. Until then, and always for Android, everything goes through Firebase as before.
 import { adminClient, json } from '../_shared/livekit.ts';
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
@@ -66,6 +69,69 @@ async function sendFcm(sa: ServiceAccount, message: Record<string, unknown>) {
   return res.ok;
 }
 
+// ---- Apple (APNs) VoIP push, for iPhones ----
+// Secrets: APNS_KEY_P8_B64 (base64 of the .p8 key file), APNS_KEY_ID, APNS_TEAM_ID.
+// Optional: APNS_HOST (default production; api.sandbox.push.apple.com for Xcode test builds).
+type ApnsKey = { p8: string; keyId: string; teamId: string; host: string };
+function apnsKey(): ApnsKey | null {
+  const p8 = Deno.env.get('APNS_KEY_P8_B64');
+  const keyId = Deno.env.get('APNS_KEY_ID');
+  const teamId = Deno.env.get('APNS_TEAM_ID');
+  if (!p8 || !keyId || !teamId) return null; // not set up yet: iPhones fall back to Firebase
+  return { p8, keyId, teamId, host: Deno.env.get('APNS_HOST') ?? 'api.push.apple.com' };
+}
+const APNS_TOPIC = 'com.homebridge.parent.voip';
+
+let cachedApnsJwt: { value: string; made: number } | null = null;
+async function apnsJwt(k: ApnsKey) {
+  // Apple wants a new one at most every 20-60 minutes.
+  if (cachedApnsJwt && Date.now() - cachedApnsJwt.made < 40 * 60_000) return cachedApnsJwt.value;
+  const b64url = (b: string) => btoa(b).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  const unsigned =
+    b64url(JSON.stringify({ alg: 'ES256', kid: k.keyId })) +
+    '.' +
+    b64url(JSON.stringify({ iss: k.teamId, iat: Math.floor(Date.now() / 1000) }));
+  const pem = atob(k.p8).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = new Uint8Array(
+    await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned)),
+  );
+  const value = unsigned + '.' + b64url(String.fromCharCode(...sig));
+  cachedApnsJwt = { value, made: Date.now() };
+  return value;
+}
+
+// Ring an iPhone. The app shows Apple's call screen (CallKit) the moment this arrives.
+async function sendVoip(k: ApnsKey, voipToken: string, data: Record<string, string>) {
+  const res = await fetch(`https://${k.host}/3/device/${voipToken}`, {
+    method: 'POST',
+    headers: {
+      authorization: `bearer ${await apnsJwt(k)}`,
+      'apns-topic': APNS_TOPIC,
+      'apns-push-type': 'voip',
+      'apns-priority': '10',
+      'apns-expiration': '0', // now or never: a late ring is useless
+    },
+    body: JSON.stringify({ aps: {}, ...data }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    console.warn('APNs send failed', res.status, body);
+    // The app was removed or the address expired: forget it.
+    if (res.status === 410 || /BadDeviceToken|Unregistered/.test(body)) {
+      await adminClient().from('parents').update({ voip_token: null, voip_push_token: null }).eq('voip_token', voipToken);
+    }
+  }
+  return res.ok;
+}
+
+// "Stop ringing" for an iPhone: a silent background push through Firebase, so the
+// app (awake while CallKit rings) ends the call screen. Android gets no apns part.
+const IOS_WAKE = {
+  apns: { headers: { 'apns-priority': '5', 'apns-push-type': 'background' }, payload: { aps: { 'content-available': 1 } } },
+};
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   // The Firebase key, stored as a Supabase secret (base64 of the key's JSON).
@@ -80,6 +146,16 @@ Deno.serve(async (req) => {
     if (kind === 'incoming_call') {
       const { data } = await db.rpc('claim_incoming_call_push', { p_participant_id: id });
       if (!data) return json({ ok: true, sent: 0 });
+      const apns = apnsKey();
+      if (apns && data.voip) {
+        const ok = await sendVoip(apns, data.voip, {
+          type: 'incoming_call',
+          call_id: data.call_id,
+          call_type: data.call_type,
+          student_name: data.student_name,
+        });
+        return json({ ok, sent: ok ? 1 : 0, via: 'apns' });
+      }
       const ok = await sendFcm(sa, {
         token: data.token,
         data: {
@@ -97,12 +173,14 @@ Deno.serve(async (req) => {
       const { data } = await db.rpc('claim_call_end_push', { p_call_id: id });
       if (!data) return json({ ok: true, sent: 0 });
       let sent = 0;
+      const ios = new Set((data.ios_tokens ?? []) as string[]);
       for (const token of data.tokens as string[]) {
         if (
           await sendFcm(sa, {
             token,
             data: { type: 'call_update', call_id: data.call_id, status: data.status },
             android: { priority: 'HIGH', ttl: '60s' },
+            ...(ios.has(token) ? IOS_WAKE : {}),
           })
         )
           sent++;
@@ -118,6 +196,7 @@ Deno.serve(async (req) => {
         token: data.token,
         data: { type: 'call_update', call_id: data.call_id, status: data.status },
         android: { priority: 'HIGH', ttl: '60s' },
+        ...(data.voip ? IOS_WAKE : {}),
       });
       return json({ ok, sent: ok ? 1 : 0 });
     }
@@ -131,6 +210,16 @@ Deno.serve(async (req) => {
         await new Promise((r) => setTimeout(r, 8000));
         const { data } = await db.rpc('claim_test_call_push', { p_test_id: id });
         if (!data) return;
+        const apns = apnsKey();
+        if (apns && data.voip) {
+          await sendVoip(apns, data.voip, {
+            type: 'incoming_call',
+            call_id: `test-${data.test_id}`,
+            call_type: 'audio',
+            student_name: 'HomeBridge test call',
+          });
+          return;
+        }
         await sendFcm(sa, {
           token: data.token,
           data: {
