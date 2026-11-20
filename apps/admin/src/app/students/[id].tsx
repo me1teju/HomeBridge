@@ -190,7 +190,13 @@ function ContactSlot({
     setEditing(true);
   }
 
+  // The number must be exactly 10 digits (the server checks the same). The box only
+  // accepts digits, so counting its length is enough.
+  const phoneOk = phone.length === 10;
+  const canSave = !!name.trim() && phoneOk;
+
   async function onSave() {
+    if (!canSave || busy) return; // Enter on the keyboard can't skip the check either
     setError(null);
     // A new contact (empty slot or a different number) costs the fee. The server
     // decides and charges; this only warns first.
@@ -257,6 +263,11 @@ function ContactSlot({
             editable={!busy}
             onSubmitEditing={onSave}
           />
+          {phone.length > 0 && !phoneOk ? (
+            <Text style={styles.phoneHint}>
+              {phone.length} of 10 digits. Enter all 10 digits to save.
+            </Text>
+          ) : null}
           {contact && openFee ? (
             <Text style={styles.freeFix}>
               Fixing the number is free until{' '}
@@ -270,7 +281,7 @@ function ContactSlot({
           <Message text={error} />
           <View style={styles.rowButtons}>
             <View style={{ flex: 1 }}>
-              <Button title="Save" onPress={onSave} busy={busy} disabled={!name.trim() || !phone.trim()} />
+              <Button title="Save" onPress={onSave} busy={busy} disabled={!canSave} />
             </View>
             <View style={{ flex: 1 }}>
               <Button title="Cancel" variant="secondary" onPress={() => setEditing(false)} disabled={busy} />
@@ -475,4 +486,5 @@ const styles = StyleSheet.create({
   feeText: { fontSize: 15, fontWeight: '600', color: colors.text },
   feeSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
   freeFix: { fontSize: 14, color: colors.success, marginBottom: 6 },
+  phoneHint: { fontSize: 13, color: colors.danger, marginTop: -6, marginBottom: 6 },
 });
