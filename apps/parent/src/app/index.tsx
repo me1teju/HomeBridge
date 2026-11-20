@@ -126,6 +126,9 @@ export default function HomeScreen() {
           }}>
           <Text style={styles.logoutText}>Log out</Text>
         </Pressable>
+        <Pressable style={styles.deleteAccount} onPress={() => router.push('/delete-account')}>
+          <Text style={styles.deleteAccountText}>Delete my account</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -392,4 +395,6 @@ const styles = StyleSheet.create({
   callTime: { fontSize: 14, fontWeight: '700', color: colors.text },
   logout: { marginTop: 32, alignSelf: 'center', padding: 10 },
   logoutText: { color: colors.danger, fontWeight: '700', fontSize: 15 },
+  deleteAccount: { alignSelf: 'center', padding: 8 },
+  deleteAccountText: { color: colors.muted, fontSize: 13, textDecorationLine: 'underline' },
 });

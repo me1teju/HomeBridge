@@ -119,6 +119,7 @@ function Screens() {
           <Stack.Screen name="notifications" options={{ headerShown: true, title: 'Notifications' }} />
           <Stack.Screen name="call" options={{ gestureEnabled: false }} />
           <Stack.Screen name="setup" />
+          <Stack.Screen name="delete-account" />
         </Stack.Protected>
       </Stack>
       {/* Missed-call / low-balance alerts that arrive while the app is open */}
