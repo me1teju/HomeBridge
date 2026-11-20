@@ -48,7 +48,12 @@ type CallRow = {
   end_reason: string | null;
   minutes_charged: number;
   tokens_charged: number;
-  students: { student_code: string; full_name: string } | null;
+  // the student's contacts now, to show a name instead of "Contact 2" (calls don't store names)
+  students: {
+    student_code: string;
+    full_name: string;
+    student_contacts: { contact_name: string; phone: string }[] | null;
+  } | null;
   kiosks: { name: string } | null;
   call_participants: Participant[];
 };
@@ -138,7 +143,7 @@ export default function HistoryScreen() {
         .from('calls')
         .select(
           'id, call_type, is_conference, status, created_at, connected_at, ended_at, end_reason, ' +
-            'minutes_charged, tokens_charged, students(student_code, full_name), kiosks(name), ' +
+            'minutes_charged, tokens_charged, students(student_code, full_name, student_contacts(contact_name, phone)), kiosks(name), ' +
             'call_participants(contact_slot, phone, outcome)',
         )
         .order('created_at', { ascending: false })
@@ -473,8 +478,11 @@ const STATUS: Record<string, { text: string; tone: 'neutral' | 'danger' | 'succe
 
 function CallItem({ c }: { c: CallRow }) {
   const status = STATUS[c.status] ?? { text: c.status, tone: 'neutral' as const };
+  // Match each person called to the student's contacts by phone number. If that number
+  // is no longer a contact, show the number itself.
+  const contacts = c.students?.student_contacts ?? [];
   const who = c.call_participants
-    .map((p) => (p.contact_slot ? `Contact ${p.contact_slot}` : prettyPhone(p.phone)))
+    .map((p) => contacts.find((k) => k.phone === p.phone)?.contact_name ?? prettyPhone(p.phone))
     .join(', ');
   return (
     <View style={styles.item}>
