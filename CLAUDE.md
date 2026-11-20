@@ -95,7 +95,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
 
   | Rule | App constant (file) | Server (migration function) |
   |---|---|---|
-  | Recharge undo window: 15 min | `UNDO_MINUTES` (admin + super `app/recharge.tsx`) | `revert_recharge()` |
+  | Recharge undo window: 15 min | `UNDO_MINUTES` (admin + super `components/RechargeCard.tsx`) | `revert_recharge()` |
   | Contact fee: 50 tokens | `CONTACT_FEE` (admin + super `lib/types.ts`) | `c_fee` in `set_student_contact()` |
   | Contact fee undo / free number fix: 5 min | `FEE_UNDO_MINUTES` (admin + super `app/students/[id].tsx`) | `revert_contact_fee()`, `set_student_contact()` |
   | Ringing before "missed": 45 s | `RING_SECONDS` (kiosk `app/call.tsx`) | `bill_all_calls()` |

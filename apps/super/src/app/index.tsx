@@ -12,7 +12,6 @@ import { colors, radius } from '@/lib/theme';
 const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Zones', note: 'Zone IDs and PINs: add, edit, block, remove', href: '/zones' as Href },
   { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
-  { title: 'Recharge', note: '50 / 100 / 200 tokens', href: '/recharge' as Href },
   { title: 'Kiosks', note: 'Add, assign to zones, unlock PINs, on/off', href: '/kiosks' as Href },
   { title: 'Super users', note: 'Make super users active or inactive', href: '/staff' as Href },
   { title: 'Trends', note: 'Calls and recharges over time' },

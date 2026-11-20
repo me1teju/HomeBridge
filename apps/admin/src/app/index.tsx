@@ -1,18 +1,20 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect, type Href } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Badge } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
+import { prettyTokens, type Student } from '@/lib/types';
 
 // Home screen after a zone logs in. Tiles without an href show "Coming soon".
 // History is the small icon at the top; today's cash total is the line under the name.
+// The search box finds a student and opens their page (recharge, contacts, block…).
 // (Zone management, kiosk setup and trends are in the separate Super app.)
 const MENU: { title: string; note: string; href?: Href }[] = [
-  { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
-  { title: 'Recharge', note: '50 / 100 / 200 tokens', href: '/recharge' as Href },
+  { title: 'Students', note: 'All students, add a new student', href: '/students' as Href },
   { title: 'Kiosks', note: 'Active and inactive devices', href: '/kiosks' as Href },
 ];
 
@@ -84,6 +86,8 @@ export default function HomeScreen() {
           </Text>
         </Pressable>
 
+        <StudentSearch />
+
         {items.map((item) => (
           <Pressable
             key={item.title}
@@ -100,7 +104,152 @@ export default function HomeScreen() {
   );
 }
 
+// ---- Search box: type an ID or a name, tap a match to open the student ----
+function StudentSearch() {
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState<Student[]>([]);
+  const [lookup, setLookup] = useState<'idle' | 'searching' | 'notfound'>('idle');
+  const [error, setError] = useState<string | null>(null);
+
+  // Start empty each time Home is shown again, ready for the next student.
+  useFocusEffect(
+    useCallback(() => {
+      setQuery('');
+    }, []),
+  );
+
+  // As you type, show matching students in a drop-down list.
+  useEffect(() => {
+    // Only letters, numbers, spaces and dashes, so the search can't break the query.
+    const q = query.trim().replace(/[^A-Za-z0-9 -]/g, '');
+    setError(null);
+    if (q.length < 2) {
+      setMatches([]);
+      return setLookup('idle');
+    }
+    setLookup('searching');
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const { data, error } = await supabase
+        .from('students')
+        .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
+        .is('deleted_at', null)
+        .or(`student_code.ilike.%${q}%,full_name.ilike.%${q}%`)
+        .order('student_code')
+        .limit(8);
+      if (cancelled) return;
+      if (error) {
+        setLookup('idle');
+        return setError(error.message);
+      }
+      // An exact ID match goes to the top of the list.
+      const exact = q.toUpperCase();
+      const list = ((data ?? []) as Student[]).sort(
+        (a, b) => Number(b.student_code === exact) - Number(a.student_code === exact),
+      );
+      setMatches(list);
+      setLookup(list.length ? 'idle' : 'notfound');
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  function open(s: Student) {
+    router.push(`/students/${s.id}` as Href);
+  }
+
+  return (
+    <View style={styles.search}>
+      <View style={styles.searchBox}>
+        <MaterialIcons name="search" size={24} color={colors.muted} />
+        <TextInput
+          style={styles.searchInput}
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Student ID or name"
+          placeholderTextColor={colors.muted}
+          autoCorrect={false}
+          // Enter opens the top match
+          onSubmitEditing={() => matches[0] && open(matches[0])}
+          returnKeyType="go"
+        />
+        {query ? (
+          <Pressable onPress={() => setQuery('')} accessibilityLabel="Clear search" hitSlop={8}>
+            <MaterialIcons name="close" size={20} color={colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {lookup === 'searching' && matches.length === 0 ? (
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 12 }} />
+      ) : lookup === 'notfound' ? (
+        <View style={styles.notFound}>
+          <Text style={styles.notFoundText}>No student matches "{query.trim()}".</Text>
+          <Pressable onPress={() => router.push('/students/new' as Href)}>
+            <Text style={styles.addLink}>+ Add a new student</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+      {matches.length > 0 ? (
+        <View style={styles.dropdown}>
+          {matches.map((m, i) => (
+            <Pressable
+              key={m.id}
+              onPress={() => open(m)}
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                styles.option,
+                i > 0 && styles.optionBorder,
+                (pressed || hovered) && styles.optionActive,
+              ]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionCode}>{m.student_code}</Text>
+                <Text style={styles.optionName}>{m.full_name}</Text>
+              </View>
+              {m.is_blocked ? <Badge text="Blocked" tone="danger" /> : null}
+              <Text style={styles.optionBalance}>{prettyTokens(m.balance)}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  search: { marginBottom: 16 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: radius,
+    paddingHorizontal: 12,
+    backgroundColor: colors.card,
+  },
+  searchInput: { flex: 1, paddingVertical: 14, fontSize: 18, fontWeight: '600', color: colors.text },
+  notFound: { marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+  notFoundText: { color: colors.muted },
+  addLink: { color: colors.primary, fontWeight: '700' },
+  errorText: { color: colors.danger, marginTop: 10 },
+  dropdown: {
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.card,
+    overflow: 'hidden',
+  },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  optionBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  optionActive: { backgroundColor: '#f0f4ff' },
+  optionCode: { fontSize: 16, fontWeight: '700', color: colors.text },
+  optionName: { fontSize: 14, color: colors.muted, marginTop: 1 },
+  optionBalance: { fontSize: 15, fontWeight: '600', color: colors.primary, minWidth: 44, textAlign: 'right' },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: 20, width: '100%', maxWidth: 560, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
