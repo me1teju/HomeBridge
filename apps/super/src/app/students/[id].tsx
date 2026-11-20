@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { RechargeCard } from '@/components/RechargeCard';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
@@ -91,6 +92,8 @@ export default function StudentScreen() {
           }
         />
       </Card>
+
+      <RechargeCard student={student} onChanged={load} />
 
       <DetailsCard student={student} onSaved={load} />
 
