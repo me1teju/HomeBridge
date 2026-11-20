@@ -13,7 +13,6 @@ const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Zones', note: 'Zone IDs and PINs: add, edit, block, remove', href: '/zones' as Href },
   { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
   { title: 'Kiosks', note: 'Add, assign to zones, unlock PINs, on/off', href: '/kiosks' as Href },
-  { title: 'Super users', note: 'Make super users active or inactive', href: '/staff' as Href },
   { title: 'Trends', note: 'Calls and recharges over time' },
 ];
 
@@ -28,7 +27,7 @@ export default function HomeScreen() {
   const { staff, signOut } = useAuth();
   const [today, setToday] = useState<{ count: number; total: number } | null>(null);
 
-  // Recharges this super user made since midnight, not undone (for counting the cash).
+  // All recharges since midnight by every zone and super user, not undone (super users can read them all).
   // Reloads every time Home is shown again, e.g. after a recharge.
   useFocusEffect(
     useCallback(() => {
@@ -39,7 +38,6 @@ export default function HomeScreen() {
       supabase
         .from('recharges')
         .select('amount, recharge_reversals(id)')
-        .eq('staff_id', staff.id)
         .gte('created_at', midnight.toISOString())
         .then(({ data, error }) => {
           if (cancelled || error) return;
@@ -78,7 +76,7 @@ export default function HomeScreen() {
 
         <Pressable onPress={() => router.push('/history' as Href)} style={styles.today}>
           <Text style={styles.todayText}>
-            Today:{' '}
+            Today, all zones:{' '}
             {today === null
               ? '…'
               : `₹${today.total.toLocaleString('en-IN')} · ${today.count} recharge${today.count === 1 ? '' : 's'}`}
