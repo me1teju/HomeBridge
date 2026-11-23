@@ -92,6 +92,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
   - PowerShell's `Set-Content -Encoding utf8` writes a BOM, which breaks Edge Function `deno.json` files (write them from Bash).
   - `adb` (Platform-Tools) is unzipped at `C:\platform-tools`. In Git Bash set `MSYS_NO_PATHCONV=1` for adb commands with phone paths (`/sdcard/...` gets rewritten otherwise).
 - **Git**
+  - This repo must keep `core.autocrlf false` + `core.eol lf` (set in `.git/config`, 2026-11-23). Git for Windows defaults to `autocrlf=true`, which checks files out with Windows line endings: that changes the EAS fingerprint (e.g. `modules/kiosk-lock`), so updates silently stop reaching installed phones. After a fresh clone, set both and re-checkout before any `eas update`.
   - No global git identity is set: **every** git command that creates a commit needs `git -c user.name=… -c user.email=…` (also `merge` and `stash`, not only `commit`).
   - The root `.gitignore` ignores only `/apps/*/android/` and `/apps/*/ios/` (the generated folders). A plain `android/` rule once hid `modules/kiosk-lock/android` from git and EAS, so the build had no lockdown code ("Unknown admin").
 - **Supabase**
