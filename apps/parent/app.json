@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "HomeBridge",
+    "name": "Hello Bheta",
     "slug": "parent",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -70,8 +70,8 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "HomeBridge uses the camera for video calls with your child.",
-          "microphonePermission": "HomeBridge uses the microphone for calls with your child."
+          "cameraPermission": "Hello Bheta uses the camera for video calls with your child.",
+          "microphonePermission": "Hello Bheta uses the microphone for calls with your child."
         }
       ],
       [
