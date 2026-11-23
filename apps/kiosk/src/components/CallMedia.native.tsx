@@ -42,11 +42,13 @@ export default function CallMedia({
   showControls = true,
   onTap,
 }: CallMediaProps) {
-  // Use the phone's loudspeaker by default, like a kiosk should.
+  // Sound goes to the plugged-in handset (3.5 mm or USB-C) if there is one,
+  // otherwise to the loudspeaker. Never to the phone's small ear speaker
+  // ("earpiece"): it isn't in the list, and the loudspeaker is always there first.
   useEffect(() => {
     (async () => {
       await AudioSession.configureAudio({
-        android: { preferredOutputList: ['speaker'], audioTypeOptions: AndroidAudioTypePresets.communication },
+        android: { preferredOutputList: ['headset', 'speaker'], audioTypeOptions: AndroidAudioTypePresets.communication },
         ios: { defaultOutput: 'speaker' },
       });
       await AudioSession.startAudioSession();
@@ -243,11 +245,53 @@ function Avatar({ letter, small }: { letter: string; small?: boolean }) {
   );
 }
 
-// The buttons at the bottom: mute, camera, end, speaker.
-// Kiosks always use the loudspeaker (no earpiece option).
+// Handset or loudspeaker. Android doesn't tell us when a handset is plugged in or
+// out, so we ask every 1.5 s. When a handset appears, sound moves to it (a kiosk
+// with a handset starts every call on the handset). When it's unplugged, sound
+// falls back to the loudspeaker by itself. The earpiece is never offered.
+function useHandset() {
+  const [plugged, setPlugged] = useState(false);
+  const [onSpeaker, setOnSpeaker] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let was = false;
+    const check = async () => {
+      let outputs: string[] = [];
+      try {
+        outputs = await AudioSession.getAudioOutputs();
+      } catch {
+        return;
+      }
+      if (!alive) return;
+      const now = outputs.includes('headset');
+      if (now && !was) {
+        setOnSpeaker(false);
+        AudioSession.selectAudioOutput('headset').catch(() => {});
+      }
+      was = now;
+      setPlugged(now);
+    };
+    check();
+    const timer = setInterval(check, 1500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+  const toggle = () => {
+    const next = !onSpeaker;
+    setOnSpeaker(next);
+    AudioSession.selectAudioOutput(next ? 'speaker' : 'headset').catch(() => {});
+  };
+  return { plugged, onSpeaker, toggle };
+}
+
+// The buttons at the bottom: mute, end, camera, and Handset/Speaker (only while
+// a handset is plugged in; without one the loudspeaker is the only choice).
 // Hidden = slid down below the screen edge (they stay in place, so they keep their state).
 function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () => void; visible: boolean }) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const handset = useHandset();
   const slide = useRef(new Animated.Value(0)).current; // 0 = shown, 1 = hidden
 
   useEffect(() => {
@@ -278,6 +322,14 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
             label={isCameraEnabled ? 'Camera' : 'Camera off'}
             off={!isCameraEnabled}
             onPress={() => localParticipant.setCameraEnabled(!isCameraEnabled)}
+          />
+        ) : null}
+
+        {handset.plugged ? (
+          <Round
+            icon={handset.onSpeaker ? 'volume-up' : 'phone-in-talk'}
+            label={handset.onSpeaker ? 'Speaker' : 'Handset'}
+            onPress={handset.toggle}
           />
         ) : null}
       </View>
