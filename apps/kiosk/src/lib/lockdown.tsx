@@ -1,7 +1,7 @@
 // Kiosk lockdown (Phase 8), from the app's side.
 //  • On a kiosk phone (Device Owner), the app locks the phone at start-up and
 //    whenever it comes back to the front, unless an operator unlocked it.
-//  • Unlock: tap the HomeBridge title 5 times → PIN pad. The PIN is checked on
+//  • Unlock: tap the Hello Bheta title 5 times → PIN pad. The PIN is checked on
 //    the phone against its scrambled copy (kept from kiosk_status), so it works
 //    without internet. 5 wrong PINs → wait 1 minute.
 //  • Unlocked ("maintenance") lasts until "Lock again" or a restart/reboot:

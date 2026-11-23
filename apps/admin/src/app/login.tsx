@@ -30,7 +30,7 @@ export default function LoginScreen() {
 
   return (
     <CardScreen>
-      <Title subtitle="Log in with your zone's ID and PIN">HomeBridge Admin</Title>
+      <Title subtitle="Log in with your zone's ID and PIN">Hello Bheta Admin</Title>
 
       {loggedOutMessage && !error ? <Message text={loggedOutMessage} /> : null}
 

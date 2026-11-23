@@ -37,7 +37,7 @@ const TEXT: Record<StepId, { icon: Icon; title: string; body: string; button: st
   camera: {
     icon: 'videocam',
     title: 'Allow camera and microphone',
-    body: 'So your child can see and hear you in calls. HomeBridge only uses them during a call.',
+    body: 'So your child can see and hear you in calls. Hello Bheta only uses them during a call.',
     button: 'Allow camera and microphone',
   },
   bluetooth: {
@@ -63,7 +63,7 @@ const TEXT: Record<StepId, { icon: Icon; title: string; body: string; button: st
   fullscreen: {
     icon: 'phone-in-talk',
     title: 'Ring on the lock screen',
-    body: 'So the call screen opens even when your phone is locked. Switch on "Allow full screen notifications" for HomeBridge.',
+    body: 'So the call screen opens even when your phone is locked. Switch on "Allow full screen notifications" for Hello Bheta.',
     button: 'Open setting',
   },
 };
@@ -252,7 +252,7 @@ function TestCallPage({ onFinish, answered }: { onFinish: () => void; answered: 
       {state === 'waiting' ? (
         <>
           <Text style={styles.bigStep}>1. Lock your phone now (press the power button).</Text>
-          <Text style={styles.bigStep}>2. In about 10 seconds it will ring: "HomeBridge test call".</Text>
+          <Text style={styles.bigStep}>2. In about 10 seconds it will ring: "Hello Bheta test call".</Text>
           <Text style={styles.bigStep}>3. Tap Answer.</Text>
         </>
       ) : null}

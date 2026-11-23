@@ -216,7 +216,7 @@ Deno.serve(async (req) => {
             type: 'incoming_call',
             call_id: `test-${data.test_id}`,
             call_type: 'audio',
-            student_name: 'HomeBridge test call',
+            student_name: 'Hello Bheta test call',
           });
           return;
         }
@@ -226,7 +226,7 @@ Deno.serve(async (req) => {
             type: 'incoming_call',
             call_id: `test-${data.test_id}`, // "test-" = the phone knows it's a test call
             call_type: 'audio',
-            student_name: 'HomeBridge test call',
+            student_name: 'Hello Bheta test call',
           },
           android: { priority: 'HIGH', ttl: '60s' },
         });

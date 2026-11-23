@@ -25,7 +25,7 @@ export default function LoginScreen() {
 
   return (
     <CardScreen>
-      <Title subtitle="Super users only">HomeBridge Super</Title>
+      <Title subtitle="Super users only">Hello Bheta Super</Title>
 
       <Field
         label="Email"

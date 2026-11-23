@@ -83,7 +83,7 @@ function MaintenanceBar() {
   async function onRemove() {
     const ok = await confirm(
       'Remove kiosk setup?',
-      'This phone stops being a kiosk: no more lockdown, and it will not start HomeBridge by itself. ' +
+      'This phone stops being a kiosk: no more lockdown, and it will not start Hello Bheta by itself. ' +
         'To make it a kiosk again, it must be factory reset and set up again (see docs/kiosk-setup.md).',
       'Remove',
     );

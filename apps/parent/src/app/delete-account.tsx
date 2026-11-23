@@ -44,7 +44,7 @@ export default function DeleteAccountScreen() {
 
   return (
     <CardScreen>
-      <Title subtitle="This deletes your HomeBridge account from this app.">Delete my account</Title>
+      <Title subtitle="This deletes your Hello Bheta account from this app.">Delete my account</Title>
       <Text style={{ color: colors.text, fontSize: 15, lineHeight: 22 }}>
         {'We will delete your name, phone number, email, password and notifications. Your phone will stop ' +
           'getting calls from the kiosk.\n\n' +

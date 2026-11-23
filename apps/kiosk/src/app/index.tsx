@@ -29,7 +29,7 @@ export default function LoginScreen() {
       <View style={styles.card}>
         {/* 5 quick taps on the title: operator unlock PIN pad */}
         <SecretTap>
-          <Text style={styles.brand}>HomeBridge</Text>
+          <Text style={styles.brand}>Hello Bheta</Text>
         </SecretTap>
         <Text style={styles.title}>Call your family</Text>
         <Text style={styles.label}>Type your student ID</Text>
