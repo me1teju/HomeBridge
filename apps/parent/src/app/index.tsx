@@ -159,7 +159,7 @@ function CallSetupCard() {
         <MaterialIcons name="warning" size={24} color={colors.danger} />
         <Text style={[styles.setupTitle, { flex: 1 }]}>Calls may not ring on this phone</Text>
       </View>
-      <Text style={styles.sub}>A setting HomeBridge needs is switched off. It takes a minute to fix.</Text>
+      <Text style={styles.sub}>A setting Hello Bheta needs is switched off. It takes a minute to fix.</Text>
       <Pressable style={styles.stepButton} onPress={() => router.push('/setup')}>
         <Text style={styles.stepButtonText}>Fix now</Text>
       </Pressable>

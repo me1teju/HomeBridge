@@ -25,7 +25,7 @@ export default function LoginScreen() {
 
   return (
     <CardScreen>
-      <Title subtitle="Stay in touch with your child">HomeBridge</Title>
+      <Title subtitle="Stay in touch with your child">Hello Bheta</Title>
       {loggedOutMessage ? <Message text={loggedOutMessage} /> : null}
 
       <Field
