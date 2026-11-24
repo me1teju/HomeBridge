@@ -119,7 +119,7 @@ class IncomingCallActivity : Activity() {
       setBackgroundColor(Color.parseColor("#1B2A41"))
       setPadding(dp(24), dp(96), dp(24), dp(72))
     }
-    root.addView(text("HomeBridge", 18f, false, Color.parseColor("#DFE7FF")))
+    root.addView(text("Hello Bheta", 18f, false, Color.parseColor("#DFE7FF")))
     root.addView(text(name, 36f, true, Color.WHITE).apply { setPadding(0, dp(24), 0, dp(8)) })
     root.addView(text(if (video) "Video call" else "Audio call", 20f, false, Color.parseColor("#DFE7FF")))
     root.addView(LinearLayout(this).apply {

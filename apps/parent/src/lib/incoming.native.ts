@@ -161,7 +161,20 @@ export async function handlePush(msg: RemoteMessage) {
   if (d.type === 'incoming_call' && d.call_id) {
     // The same "ringing" message delivered again for a call we're already in: don't ring.
     if (await isInCall(d.call_id)) return;
+    // Already on a phone or WhatsApp call: the ringing is quiet (call-waiting
+    // beeps, see Ringer.kt), and the kiosk is told "on another call".
+    const onOtherCall = Ring.isOnOtherCall();
     Ring.showIncoming(d.call_id, d.student_name ?? 'Your child', d.call_type === 'video');
+    if (onOtherCall && !isTestCall(d.call_id)) {
+      // Awaited (after the ringing is already showing), so a closed app doesn't
+      // stop before the message is sent.
+      try {
+        const { error } = await supabase.rpc('parent_on_other_call', { p_call_id: d.call_id });
+        if (error) console.warn('on-other-call report failed', error.message);
+      } catch (e) {
+        console.warn('on-other-call report failed', e);
+      }
+    }
   }
   if (d.type === 'call_update' && d.call_id && d.status !== 'connected') {
     // Missed / declined / hung up before answering: stop the ringing.

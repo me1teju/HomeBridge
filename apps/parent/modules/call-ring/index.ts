@@ -6,6 +6,8 @@ import { requireOptionalNativeModule } from 'expo';
 type CallRingModule = {
   showIncoming(callId: string, name: string, video: boolean): void;
   cancelIncoming(callId: string): void;
+  // Android (builds from 2026-11-24): phone already on a phone/WhatsApp call?
+  isOnOtherCall?(): boolean;
   takePendingAnswer(): string | null;
   takePendingDecline(): string | null;
   leaveLockScreen(): void;
@@ -29,6 +31,8 @@ const mod = requireOptionalNativeModule<CallRingModule>('CallRing');
 export const available = !!mod;
 export const showIncoming = (callId: string, name: string, video: boolean) => mod?.showIncoming(callId, name, video);
 export const cancelIncoming = (callId: string) => mod?.cancelIncoming(callId);
+// Already on a phone or WhatsApp call? (iPhone and older builds: false.)
+export const isOnOtherCall = () => mod?.isOnOtherCall?.() ?? false;
 export const takePendingAnswer = () => mod?.takePendingAnswer() ?? null;
 export const takePendingDecline = () => mod?.takePendingDecline() ?? null;
 export const leaveLockScreen = () => mod?.leaveLockScreen();

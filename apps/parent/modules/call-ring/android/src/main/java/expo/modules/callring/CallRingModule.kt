@@ -35,6 +35,8 @@ class CallRingModule : Module() {
       Ringer.show(context, callId, name, video)
     }
     Function("cancelIncoming") { callId: String -> Ringer.cancel(context, callId) }
+    // Is the phone already on a phone call or an internet call (WhatsApp…)?
+    Function("isOnOtherCall") { Ringer.isOnOtherCall(context) }
     Function("takePendingAnswer") { Ringer.takePendingAnswer(context) }
     Function("takePendingDecline") { Ringer.takePendingDecline(context) }
     Function("leaveLockScreen") { CallRingActivityListener.leaveLockScreen() }

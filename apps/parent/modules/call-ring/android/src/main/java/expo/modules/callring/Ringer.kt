@@ -9,7 +9,10 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 
@@ -75,7 +78,71 @@ object Ringer {
   fun declineIntent(ctx: Context, callId: String): Intent =
     Intent(ctx, CallActionReceiver::class.java).setAction(ACTION_DECLINE).putExtra(EXTRA_CALL_ID, callId)
 
+  // ---- Parent already on another call (2026-11-24, owner chose "option B") ----
+  // A normal phone call (MODE_IN_CALL) or an internet call such as WhatsApp or
+  // Meet (MODE_IN_COMMUNICATION) is going on. Then our call still rings, but
+  // quietly like call waiting: a few soft beeps in the call they're on, a
+  // notification with Answer/Decline, no ringtone and no full-screen takeover.
+  // The app tells the server, so the kiosk shows "<name> is on another call".
+  const val CHANNEL_QUIET_ID = "homebridge_calls_while_busy"
+  private const val BEEP_EVERY_MS = 4_000L
+  private val handler = Handler(Looper.getMainLooper())
+  private val beepers = HashMap<String, Runnable>()
+
+  fun isOnOtherCall(ctx: Context): Boolean {
+    val mode = (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode
+    return mode == AudioManager.MODE_IN_CALL ||
+      mode == AudioManager.MODE_IN_COMMUNICATION ||
+      mode == 3 // MODE_CALL_SCREENING (Android 11+)
+  }
+
+  private fun ensureQuietChannel(ctx: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val nm = manager(ctx)
+    if (nm.getNotificationChannel(CHANNEL_QUIET_ID) != null) return
+    val ch = NotificationChannel(CHANNEL_QUIET_ID, "Calls while you're on another call", NotificationManager.IMPORTANCE_HIGH)
+    ch.description = "Your child calls while you're already on a phone or WhatsApp call: a soft beep instead of the ringtone"
+    ch.setSound(null, null)
+    ch.enableVibration(true)
+    ch.vibrationPattern = longArrayOf(0, 300)
+    ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+    nm.createNotificationChannel(ch)
+  }
+
+  // Soft call-waiting beeps in the call the parent is on, every few seconds,
+  // until our call is answered, declined or stops ringing.
+  private fun startBeeps(ctx: Context, callId: String) {
+    stopBeeps(callId)
+    val until = System.currentTimeMillis() + RING_MS
+    val r = object : Runnable {
+      override fun run() {
+        if (System.currentTimeMillis() > until || !isRinging(ctx, callId)) {
+          beepers.remove(callId)
+          return
+        }
+        try {
+          val tone = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 60)
+          tone.startTone(ToneGenerator.TONE_SUP_CALL_WAITING, 800)
+          handler.postDelayed({ tone.release() }, 1_000)
+        } catch (e: RuntimeException) {
+          // No beep on this phone: the notification still shows.
+        }
+        handler.postDelayed(this, BEEP_EVERY_MS)
+      }
+    }
+    beepers[callId] = r
+    handler.postDelayed(r, 500)
+  }
+
+  private fun stopBeeps(callId: String) {
+    beepers.remove(callId)?.let { handler.removeCallbacks(it) }
+  }
+
   fun show(ctx: Context, callId: String, name: String, video: Boolean) {
+    if (isOnOtherCall(ctx)) {
+      showQuiet(ctx, callId, name, video)
+      return
+    }
     ensureChannel(ctx)
     val id = notificationId(callId)
     val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -95,7 +162,7 @@ object Ringer {
     val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
       .setSmallIcon(ctx.applicationInfo.icon)
       .setContentTitle(name)
-      .setContentText(if (video) "Video call · HomeBridge" else "Audio call · HomeBridge")
+      .setContentText(if (video) "Video call · Hello Bheta" else "Audio call · Hello Bheta")
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -116,6 +183,36 @@ object Ringer {
     }
   }
 
+  // Our call while the parent is on another call: no ringtone, no full-screen
+  // screen; a notification with Answer/Decline plus soft beeps.
+  private fun showQuiet(ctx: Context, callId: String, name: String, video: Boolean) {
+    ensureQuietChannel(ctx)
+    val id = notificationId(callId)
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    val answer = PendingIntent.getActivity(ctx, id, answerIntent(ctx, callId) ?: return, flags)
+    val decline = PendingIntent.getBroadcast(ctx, id, declineIntent(ctx, callId), flags)
+    val person = Person.Builder().setName(name).setImportant(true).build()
+    val n = NotificationCompat.Builder(ctx, CHANNEL_QUIET_ID)
+      .setSmallIcon(ctx.applicationInfo.icon)
+      .setContentTitle(name)
+      .setContentText(if (video) "Video call · Hello Bheta (you're on another call)" else "Audio call · Hello Bheta (you're on another call)")
+      .setCategory(NotificationCompat.CATEGORY_CALL)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setOngoing(true)
+      .setAutoCancel(false)
+      .setSilent(true)
+      .setTimeoutAfter(RING_MS)
+      .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(video))
+      .build()
+    try {
+      manager(ctx).notify(TAG, id, n)
+    } catch (e: SecurityException) {
+      return
+    }
+    startBeeps(ctx, callId)
+  }
+
   fun isRinging(ctx: Context, callId: String): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
     val id = notificationId(callId)
@@ -124,6 +221,7 @@ object Ringer {
 
   // Stop ringing (answered, declined, missed, or the student hung up).
   fun cancel(ctx: Context, callId: String) {
+    stopBeeps(callId)
     manager(ctx).cancel(TAG, notificationId(callId))
     IncomingCallActivity.finishFor(callId)
   }

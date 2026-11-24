@@ -49,6 +49,9 @@ type Participant = {
   slot: number;
   name: string;
   state: 'ringing' | 'in_call' | 'left' | 'missed' | 'declined';
+  // Ringing, but their phone is already on another call (phone or WhatsApp):
+  // it rings quietly there. Sent by the server since 2026-11-24.
+  on_other_call?: boolean;
   invited_at: string;
 };
 const STATE_TEXT: Record<Participant['state'], string> = {
@@ -359,6 +362,10 @@ export default function CallScreen() {
             ? `${call.call_type === 'video' ? 'Video' : 'Audio'} call · ${clock(talkSecs)}`
             : `Ringing… ${clock(Math.ceil(ringLeft))} left`}
         </Text>
+        {/* 1-to-1, still ringing: the family member is on another call right now */}
+        {!connected && !conference && people[0]?.state === 'ringing' && people[0]?.on_other_call ? (
+          <Text style={styles.warning}>{people[0].name} is on another call right now. Still ringing…</Text>
+        ) : null}
         {status ? (
           <Text style={[styles.balance, low && styles.balanceLow]}>
             {tokens(status.balance)} tokens left · {tokens(status.rate)}/min
@@ -380,7 +387,7 @@ export default function CallScreen() {
             {people.map((p) => (
               <View key={p.slot} style={[styles.person, p.state === 'in_call' && styles.personIn]}>
                 <Text style={styles.personText}>
-                  {p.name} · {STATE_TEXT[p.state]}
+                  {p.name} · {p.state === 'ringing' && p.on_other_call ? 'on another call, ringing…' : STATE_TEXT[p.state]}
                 </Text>
               </View>
             ))}
