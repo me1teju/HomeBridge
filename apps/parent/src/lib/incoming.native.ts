@@ -164,7 +164,13 @@ export async function handlePush(msg: RemoteMessage) {
     // Already on a phone or WhatsApp call: the ringing is quiet (call-waiting
     // beeps, see Ringer.kt), and the kiosk is told "on another call".
     const onOtherCall = Ring.isOnOtherCall();
-    Ring.showIncoming(d.call_id, d.student_name ?? 'Your child', d.call_type === 'video');
+    try {
+      Ring.showIncoming(d.call_id, d.student_name ?? 'Your child', d.call_type === 'video');
+    } catch (e) {
+      // Build 3b5badf4: Android refuses the quiet "on another call" notification
+      // (fixed in the next build). Still tell the kiosk below.
+      console.warn('ringing failed', e);
+    }
     if (onOtherCall && !isTestCall(d.call_id)) {
       // Awaited (after the ringing is already showing), so a closed app doesn't
       // stop before the message is sent.
