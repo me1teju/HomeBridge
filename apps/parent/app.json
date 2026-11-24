@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "HomeBridge",
+    "name": "Hello Bheta",
     "slug": "parent",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,7 +10,22 @@
     "ios": {
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.homebridge.parent",
-      "bitcode": false
+      "bitcode": false,
+      "supportsTablet": false,
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "voip",
+          "audio",
+          "remote-notification"
+        ]
+      },
+      "entitlements": {
+        "aps-environment": "production"
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -55,8 +70,8 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "HomeBridge uses the camera for video calls with your child.",
-          "microphonePermission": "HomeBridge uses the microphone for calls with your child."
+          "cameraPermission": "Hello Bheta uses the camera for video calls with your child.",
+          "microphonePermission": "Hello Bheta uses the microphone for calls with your child."
         }
       ],
       [
@@ -65,6 +80,9 @@
           "android": {
             "enableMinifyInReleaseBuilds": false,
             "enableShrinkResourcesInReleaseBuilds": false
+          },
+          "ios": {
+            "useFrameworks": "dynamic"
           }
         }
       ]

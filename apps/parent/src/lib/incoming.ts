@@ -14,6 +14,7 @@ export function answeredHere(callId: string) {
   return answered.has(callId);
 }
 export function endCallScreen(_callId: string) {}
+export function whenHungUpOutside(_handler: ((callId: string) => void) | null) {}
 let openCallScreen: string | null = null;
 export function setCallScreenOpen(callId: string | null) {
   openCallScreen = callId;

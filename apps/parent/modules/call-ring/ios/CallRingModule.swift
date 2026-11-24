@@ -1,0 +1,86 @@
+// What the JS side (modules/call-ring/index.ts) can call on iPhone. Same names as
+// the Android module (android/.../CallRingModule.kt); Android-only ones are no-ops.
+import AVFoundation
+import ExpoModulesCore
+import UIKit
+
+public class CallRingModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("CallRing")
+    Events("onAnswer", "onDecline", "onHangUp", "onVoipToken")
+
+    OnCreate {
+      DispatchQueue.main.async { CallRingManager.shared.start() } // normally already started by CallRingAppDelegate
+      CallRingManager.shared.emit = { [weak self] name, body in self?.sendEvent(name, body) }
+    }
+    OnDestroy {
+      CallRingManager.shared.emit = nil
+    }
+
+    // ---- Ringing (same as Android) ----
+    Function("showIncoming") { (callId: String, name: String, video: Bool) in
+      DispatchQueue.main.async { CallRingManager.shared.showIncoming(callId: callId, name: name, video: video) }
+    }
+    Function("cancelIncoming") { (callId: String) in
+      DispatchQueue.main.async { CallRingManager.shared.cancelIncoming(callId: callId) }
+    }
+    Function("takePendingAnswer") { () -> String? in CallRingManager.shared.takePendingAnswer() }
+    Function("takePendingDecline") { () -> String? in CallRingManager.shared.takePendingDecline() }
+
+    // ---- iPhone only ----
+    // The call ended in the app: close Apple's call too.
+    Function("endCall") { (callId: String) in
+      DispatchQueue.main.async { CallRingManager.shared.endCall(callId: callId) }
+    }
+    // This iPhone's VoIP address (null until iOS gives one).
+    Function("voipToken") { () -> String? in CallRingManager.shared.voipToken }
+
+    Function("mediaPermission") { () -> String in
+      let cam = AVCaptureDevice.authorizationStatus(for: .video)
+      let mic: String
+      if #available(iOS 17.0, *) {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: mic = "granted"
+        case .denied: mic = "denied"
+        default: mic = "undetermined"
+        }
+      } else {
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .granted: mic = "granted"
+        case .denied: mic = "denied"
+        default: mic = "undetermined"
+        }
+      }
+      if cam == .authorized && mic == "granted" { return "granted" }
+      if cam == .denied || cam == .restricted || mic == "denied" { return "denied" }
+      return "undetermined"
+    }
+
+    // iPhone's own "Allow camera?" and "Allow microphone?" pop-ups. True if both allowed.
+    AsyncFunction("requestMedia") { (promise: Promise) in
+      AVCaptureDevice.requestAccess(for: .video) { cam in
+        let finish: (Bool) -> Void = { mic in promise.resolve(cam && mic) }
+        if #available(iOS 17.0, *) {
+          AVAudioApplication.requestRecordPermission { finish($0) }
+        } else {
+          AVAudioSession.sharedInstance().requestRecordPermission { finish($0) }
+        }
+      }
+    }
+
+    Function("openAppSettings") {
+      DispatchQueue.main.async {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+          UIApplication.shared.open(url)
+        }
+      }
+    }
+
+    // ---- Android-only: nothing to do on iPhone ----
+    Function("leaveLockScreen") {}
+    Function("canUseFullScreen") { true }
+    Function("openFullScreenSettings") {}
+    Function("isStrictBatteryBrand") { false }
+    Function("isBatteryUnrestricted") { true }
+  }
+}

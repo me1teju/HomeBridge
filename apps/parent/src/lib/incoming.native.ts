@@ -85,8 +85,21 @@ export async function setupCalls() {
     if (onAnswered) onAnswered(callId);
     else await AsyncStorage.setItem(ANSWERED_KEY, callId);
   });
+  // iPhone: Decline / hang-up on Apple's call screen (Android declines through index.ts).
+  Ring.onDecline((callId) => {
+    Ring.takePendingDecline(); // handled here
+    sendDecline(callId).catch(() => {});
+  });
+  Ring.onHangUp((callId) => onHungUp?.(callId));
   const declined = Ring.takePendingDecline();
   if (declined) await sendDecline(declined);
+}
+
+// iPhone: the call screen registers here, so hanging up on Apple's call screen
+// (e.g. on the lock screen) ends the call in the app too.
+let onHungUp: ((callId: string) => void) | null = null;
+export function whenHungUpOutside(handler: ((callId: string) => void) | null) {
+  onHungUp = handler;
 }
 
 // A test call from the "Get ready for calls" setup (server push with call_id "test-<id>").
@@ -123,6 +136,7 @@ export function markCallActive(callId: string) {
 // Call over on this phone.
 export function endCallScreen(callId: string) {
   Ring.cancelIncoming(callId);
+  Ring.endCall(callId); // iPhone: close Apple's call too (Android: nothing)
   Ring.leaveLockScreen(); // the app goes back behind the lock screen
   setInCall(callId, false); // hung up: a new invite to this call may ring again
   AsyncStorage.getItem(ANSWERED_KEY)
@@ -239,8 +253,24 @@ export async function registerForPush() {
     const m = getMessaging();
     await requestPermission(m);
     const token = await getToken(m);
-    await supabase.rpc('parent_set_push_token', { p_token: token });
-    onTokenRefresh(m, (t: string) => supabase.rpc('parent_set_push_token', { p_token: t }));
+    if (Platform.OS === 'ios') {
+      // iPhone rings through Apple's VoIP push: save its VoIP address together
+      // with the Firebase one (the server uses it only while both still match).
+      let fcm = token;
+      const save = (voip: string | null) =>
+        voip
+          ? supabase.rpc('parent_set_voip_token', { p_voip_token: voip, p_push_token: fcm })
+          : supabase.rpc('parent_set_push_token', { p_token: fcm });
+      await save(Ring.voipToken());
+      Ring.onVoipToken((voip) => save(voip || null));
+      onTokenRefresh(m, (t: string) => {
+        fcm = t;
+        return save(Ring.voipToken());
+      });
+    } else {
+      await supabase.rpc('parent_set_push_token', { p_token: token });
+      onTokenRefresh(m, (t: string) => supabase.rpc('parent_set_push_token', { p_token: t }));
+    }
     // Pushes while the app is open. Android doesn't show alerts itself then,
     // so missed-call / low-balance alerts go to the in-app banner.
     onMessage(m, async (msg) => {

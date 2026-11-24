@@ -19,6 +19,12 @@
         "buildType": "apk"
       },
       "channel": "preview"
+    },
+    "ios-simulator": {
+      "extends": "development",
+      "ios": {
+        "simulator": true
+      }
     }
   }
 }
