@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LANGUAGES, useLanguage, useT } from '@/lib/language';
 import { colors, radius } from '@/lib/theme';
@@ -8,9 +9,21 @@ import { colors, radius } from '@/lib/theme';
 // "Select language": opens by itself the first time the app is opened, and
 // from the Language button on the login and home screens.
 // A grid of tiles, two per row; the language in use is filled in blue.
+// The first time (`first=1`, opened by app/_layout.tsx) there is no way back:
+// no back arrow, and the phone's Back button and swipe-back do nothing, so a
+// language must be picked.
 export default function LanguageScreen() {
   const { lang, setLang } = useLanguage();
   const t = useT();
+  const first = useLocalSearchParams<{ first?: string }>().first === '1';
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!first) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+      return () => sub.remove();
+    }, [first]),
+  );
 
   function goBack() {
     if (router.canGoBack()) router.back();
@@ -19,10 +32,15 @@ export default function LanguageScreen() {
 
   return (
     <SafeAreaView style={styles.screen}>
+      <Stack.Screen options={{ gestureEnabled: !first }} />
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable onPress={goBack} style={styles.back} hitSlop={10} accessibilityRole="button">
-          <MaterialIcons name="arrow-back" size={26} color={colors.text} />
-        </Pressable>
+        {first ? (
+          <View style={{ height: 34 }} />
+        ) : (
+          <Pressable onPress={goBack} style={styles.back} hitSlop={10} accessibilityRole="button">
+            <MaterialIcons name="arrow-back" size={26} color={colors.text} />
+          </Pressable>
+        )}
 
         <View style={styles.head}>
           <View style={styles.headIcon}>
@@ -33,7 +51,7 @@ export default function LanguageScreen() {
 
         <View style={styles.grid}>
           {LANGUAGES.map((l) => {
-            const on = l.code === lang;
+            const on = !first && l.code === lang; // first time: nothing picked yet
             return (
               <Pressable
                 key={l.code}

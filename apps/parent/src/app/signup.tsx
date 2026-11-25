@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Button, CardScreen, Field, Message, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { useT } from '@/lib/language';
 import { tenDigits } from '@/lib/phone';
 import { checkEmail } from '@/lib/email';
 
@@ -11,8 +12,10 @@ const MIN_PASSWORD = 8;
 // "Get sign-up code" (the server first checks the number is a student's contact) →
 // code from the email → "Create account" (logs in and saves the number).
 // Later, with WhatsApp: two tabs, "Sign up with WhatsApp" and "Sign up with email".
+// (Messages from the server and the email check are still in English.)
 export default function SignUpScreen() {
   const { checkSignUpNumber, signUp, confirmSignUp, resendSignUpCode } = useAuth();
+  const t = useT();
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,9 +31,9 @@ export default function SignUpScreen() {
     if (busy) return;
     setError(null);
     setExists(false);
-    if (phone.replace(/\D/g, '').length < 10) return setError('Please enter your 10-digit mobile number.');
-    if (password.length < MIN_PASSWORD) return setError(`Password must be at least ${MIN_PASSWORD} characters.`);
-    if (password !== confirm) return setError('The two passwords do not match.');
+    if (phone.replace(/\D/g, '').length < 10) return setError(t('signup.errPhone'));
+    if (password.length < MIN_PASSWORD) return setError(t('signup.errPassword', { n: MIN_PASSWORD }));
+    if (password !== confirm) return setError(t('common.mismatch'));
     setBusy(true);
     try {
       const numberProblem = await checkSignUpNumber(phone); // a student's contact, no account yet?
@@ -40,10 +43,10 @@ export default function SignUpScreen() {
       const message = await signUp(email, password);
       if (message === 'exists') {
         setExists(true);
-        return setError('This email already has an account. Please sign in.');
+        return setError(t('signup.exists'));
       }
       if (message) return setError(message);
-      setInfo(`We sent a sign-up code to ${email.trim()}. It may take a minute; check spam too.`);
+      setInfo(t('signup.sent', { email: email.trim() }));
       setCodeSent(true);
     } finally {
       setBusy(false);
@@ -53,7 +56,7 @@ export default function SignUpScreen() {
   async function onCreate() {
     if (busy) return;
     setError(null);
-    if (!/^\d{6,10}$/.test(code.trim())) return setError('Enter the sign-up code from the email.');
+    if (!/^\d{6,10}$/.test(code.trim())) return setError(t('signup.errCode'));
     setBusy(true);
     const message = await confirmSignUp(email, code, phone);
     setBusy(false);
@@ -67,7 +70,7 @@ export default function SignUpScreen() {
     const message = await resendSignUpCode(email);
     setBusy(false);
     if (message) setError(message);
-    else setInfo(`New code sent to ${email.trim()}. Use the newest email.`);
+    else setInfo(t('signup.resent', { email: email.trim() }));
   }
 
   function onChangeDetails() {
@@ -81,11 +84,11 @@ export default function SignUpScreen() {
 
   return (
     <CardScreen>
-      <Title subtitle="Use the mobile number your child's college office has added">Create account</Title>
+      <Title subtitle={t('signup.subtitle')}>{t('signup.title')}</Title>
       <Field
-        label="Mobile number (this is your login ID)"
+        label={t('signup.phone')}
         value={phone}
-        onChangeText={(t) => setPhone(tenDigits(t))}
+        onChangeText={(v) => setPhone(tenDigits(v))}
         placeholder="9876543210"
         keyboardType="number-pad"
         inputMode="numeric"
@@ -93,10 +96,10 @@ export default function SignUpScreen() {
         editable={canEdit}
       />
       <Field
-        label="Email"
+        label={t('common.email')}
         value={email}
-        onChangeText={(t) => {
-          setEmail(t);
+        onChangeText={(v) => {
+          setEmail(v);
           setExists(false); // a different email: let them try again
         }}
         placeholder="you@gmail.com"
@@ -107,19 +110,19 @@ export default function SignUpScreen() {
         editable={canEdit}
       />
       <Field
-        label="Password"
+        label={t('login.password')}
         value={password}
         onChangeText={setPassword}
-        placeholder={`At least ${MIN_PASSWORD} characters`}
+        placeholder={t('common.minChars', { n: MIN_PASSWORD })}
         secureTextEntry
         autoComplete="new-password"
         editable={canEdit}
       />
       <Field
-        label="Re-enter password"
+        label={t('signup.confirm')}
         value={confirm}
         onChangeText={setConfirm}
-        placeholder="Type it again"
+        placeholder={t('common.typeAgain')}
         secureTextEntry
         autoComplete="new-password"
         editable={canEdit}
@@ -130,18 +133,18 @@ export default function SignUpScreen() {
         <>
           <Message text={error} />
           {exists ? (
-            <Button title="Go to sign in" onPress={() => router.replace('/login')} />
+            <Button title={t('signup.goSignIn')} onPress={() => router.replace('/login')} />
           ) : (
-            <Button title="Get sign-up code" onPress={onGetCode} busy={busy} />
+            <Button title={t('signup.getCode')} onPress={onGetCode} busy={busy} />
           )}
         </>
       ) : (
         <>
           <Message text={info} kind="success" />
           <Field
-            label="Sign-up code from the email"
+            label={t('signup.codeLabel')}
             value={code}
-            onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 10))}
+            onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 10))}
             placeholder="123456"
             keyboardType="number-pad"
             inputMode="numeric"
@@ -150,14 +153,14 @@ export default function SignUpScreen() {
             onSubmitEditing={onCreate}
           />
           <Message text={error} />
-          <Button title="Create account" onPress={onCreate} busy={busy} />
-          <Button variant="link" title="Send a new code" onPress={onResend} disabled={busy} />
-          <Button variant="link" title="Change number or email" onPress={onChangeDetails} disabled={busy} />
+          <Button title={t('signup.title')} onPress={onCreate} busy={busy} />
+          <Button variant="link" title={t('common.sendNewCode')} onPress={onResend} disabled={busy} />
+          <Button variant="link" title={t('signup.change')} onPress={onChangeDetails} disabled={busy} />
         </>
       )}
       <Button
         variant="link"
-        title="Back to sign in"
+        title={t('common.backToSignIn')}
         onPress={() => (router.canGoBack() ? router.back() : router.replace('/login'))}
       />
     </CardScreen>

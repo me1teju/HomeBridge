@@ -58,7 +58,7 @@ function Screens() {
   // First time the app is opened on this phone: let the parent pick a language.
   useEffect(() => {
     if (!ready || loggedIn || languageChosen !== false) return;
-    const t = setTimeout(() => router.push('/language'), 50);
+    const t = setTimeout(() => router.push({ pathname: '/language', params: { first: '1' } }), 50);
     return () => clearTimeout(t);
   }, [ready, loggedIn, languageChosen]);
 
