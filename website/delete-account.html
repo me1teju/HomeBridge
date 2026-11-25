@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete your account – Hello Bheta</title>
+<meta name="description" content="How to delete your Hello Bheta parent account, and what is deleted.">
+<link rel="icon" href="assets/hello-bheta-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Hind:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <img src="assets/hello-bheta-icon.png" alt="" width="40" height="40">
+      <span>Hello Bheta</span>
+    </a>
+    <a class="btn btn-small btn-ink" href="index.html">Back to home</a>
+  </div>
+</header>
+
+<main class="doc">
+  <div class="wrap">
+    <h1>Delete your account</h1>
+    <p class="intro">For parents and family members who use the Hello Bheta app to take calls from a student's hostel kiosk.</p>
+
+    <h2>Option 1: in the app</h2>
+    <ol>
+      <li>Open the Hello Bheta app and log in.</li>
+      <li>On the home screen, scroll to the bottom and tap <b>Delete my account</b> (under "Log out").</li>
+      <li>Type your password and tap <b>Delete my account</b>.</li>
+    </ol>
+
+    <h2>Option 2: on this page, no app needed</h2>
+    <div class="del-card">
+      <form id="form" class="form" novalidate>
+        <label class="field" for="phone"><span>Mobile number</span>
+          <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile number" required></label>
+        <label class="field" for="password"><span>Password</span>
+          <input id="password" type="password" autocomplete="current-password" required></label>
+        <label class="check"><input id="sure" type="checkbox"><span>I understand that this deletes my account and can't be undone.</span></label>
+        <button id="btn" class="btn btn-red" type="submit" disabled>Delete my account</button>
+        <p id="msg" class="del-msg" role="status" aria-live="polite" hidden></p>
+      </form>
+      <p class="small" style="margin-top:14px">Forgot your password? Reset it in the app ("Forgot password" on the login screen), or email us from the email address you signed up with.</p>
+    </div>
+
+    <h2>What is deleted</h2>
+    <ul>
+      <li>Your account and password.</li>
+      <li>Your name, mobile number and email address.</li>
+      <li>Your alerts (missed calls, low balance) and your phone's notification addresses.</li>
+    </ul>
+    <p>Your phone stops getting calls from the kiosk straight away.</p>
+
+    <h2>What is kept</h2>
+    <ul>
+      <li><b>The student's call history</b> (date, length and the number called). It is part of the student's records with the college, used for balances, billing questions and safety.</li>
+      <li><b>The student's contact list</b>, which the college office manages. To be removed as a contact, ask the college office.</li>
+    </ul>
+    <p>Deletion happens immediately. Copies in our hosting provider's backups are removed within 30 days. You can sign up again later with the same mobile number.</p>
+    <p>Read more in our <a href="privacy.html">privacy policy</a>.</p>
+
+    <h2>Need help?</h2>
+    <p>Email <a href="mailto:support@hellobheta.com">support@hellobheta.com</a> from the email address you signed up with, and we will delete your account within 7 days.</p>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="brand">
+      <img src="assets/hello-bheta-icon.png" alt="" width="32" height="32">
+      <span>Hello Bheta</span>
+    </div>
+    <nav aria-label="Footer">
+      <a href="mailto:support@hellobheta.com">support@hellobheta.com</a>
+      <a href="privacy.html">Privacy policy</a>
+      <a href="delete-account.html">Delete your account</a>
+    </nav>
+    <p>© 2026 Hello Bheta</p>
+  </div>
+</footer>
+
+<script>
+  // Same steps as the app: log in with phone + password (parent-login), then
+  // delete-account (asks for the password again). The key below is the app's
+  // public app key (it is inside every app too); the server checks everything.
+  var URL_BASE = 'https://vcxzqnjvvjvdoxdjjrtk.supabase.co';
+  var KEY = 'sb_publishable_Nsz-xYKC6ABvjfNOsVKl7Q_NmJV1yrj';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var form = $('form'), btn = $('btn'), msg = $('msg');
+  function refresh() { btn.disabled = !($('phone').value.trim() && $('password').value && $('sure').checked); }
+  ['phone', 'password', 'sure'].forEach(function (id) { $(id).addEventListener('input', refresh); });
+  $('sure').addEventListener('change', refresh);
+
+  function show(text, ok) { msg.textContent = text; msg.className = 'del-msg ' + (ok ? 'ok' : 'err'); msg.hidden = false; }
+
+  async function post(path, body, token) {
+    var headers = { 'Content-Type': 'application/json', apikey: KEY };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    var res = await fetch(URL_BASE + '/functions/v1/' + path, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+    var data = {};
+    try { data = await res.json(); } catch (_) {}
+    return { ok: res.ok, data: data };
+  }
+
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    if (btn.disabled) return;
+    var phone = $('phone').value.trim(), password = $('password').value;
+    btn.disabled = true; btn.textContent = 'Deleting…'; msg.hidden = true;
+    try {
+      var login = await post('parent-login', { phone: phone, password: password });
+      if (!login.ok || !login.data.access_token) {
+        show(login.data.error || 'Could not log in. Check your mobile number and password.', false);
+      } else {
+        var del = await post('delete-account', { password: password }, login.data.access_token);
+        if (del.ok && del.data.ok) {
+          form.reset();
+          show('Your Hello Bheta account has been deleted.', true);
+          btn.textContent = 'Deleted';
+          return;
+        }
+        show(del.data.error || 'Could not delete your account. Please try again.', false);
+      }
+    } catch (_) {
+      show('No internet connection. Please try again.', false);
+    }
+    btn.textContent = 'Delete my account';
+    refresh();
+  });
+</script>
+</body>
+</html>
