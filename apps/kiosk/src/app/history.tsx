@@ -7,9 +7,10 @@ import { useSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
-// The logged-in student's own calls of the last 7 days (like the parent app's
-// "Recent calls"). Read from the server with kiosk_recent_calls, which only
-// answers for this kiosk's open session.
+// Two tabs: the logged-in student's own calls of the last 7 days (like the
+// parent app's "Recent calls") and recharges of the last 30 days. Read from the
+// server with kiosk_recent_calls / kiosk_recent_recharges, which only answer
+// for this kiosk's open session.
 
 type KioskCall = {
   call_id: string;
@@ -38,6 +39,15 @@ function when(iso: string) {
   return `${d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
 }
 
+type KioskRecharge = {
+  recharge_id: number;
+  amount: number;
+  created_at: string;
+  undone: boolean;
+};
+
+type Tab = 'calls' | 'recharges';
+
 function prettyTokens(n: number | string) {
   const v = Number(n);
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
@@ -53,7 +63,9 @@ const NOT_ANSWERED: Record<string, string> = {
 export default function HistoryScreen() {
   const { session } = useSession();
   const sessionId = session?.id;
+  const [tab, setTab] = useState<Tab>('calls');
   const [calls, setCalls] = useState<KioskCall[] | null>(null);
+  const [recharges, setRecharges] = useState<KioskRecharge[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -65,7 +77,19 @@ export default function HistoryScreen() {
     })();
   }, [sessionId]);
 
+  // Recharges load only when that tab is opened the first time.
+  useEffect(() => {
+    if (!sessionId || tab !== 'recharges' || recharges) return;
+    (async () => {
+      const { data, error: e } = await supabase.rpc('kiosk_recent_recharges', { p_session_id: sessionId });
+      if (e) setError(e.message);
+      else setRecharges((data ?? []) as KioskRecharge[]);
+    })();
+  }, [sessionId, tab, recharges]);
+
   if (!session) return null;
+
+  const list = tab === 'calls' ? calls : recharges;
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -74,47 +98,109 @@ export default function HistoryScreen() {
           <Pressable onPress={() => router.back()} style={styles.back}>
             <Text style={styles.backText}>‹ Back</Text>
           </Pressable>
-          <Text style={styles.title}>Call history</Text>
+          <Text style={styles.title}>History</Text>
+        </View>
+
+        <View style={styles.tabs}>
+          <TabButton label="Calls" icon="call" active={tab === 'calls'} onPress={() => setTab('calls')} />
+          <TabButton
+            label="Recharges"
+            icon="account-balance-wallet"
+            active={tab === 'recharges'}
+            onPress={() => setTab('recharges')}
+          />
         </View>
 
         {error ? (
           <Text style={styles.empty}>{error}</Text>
-        ) : !calls ? (
+        ) : !list ? (
           <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
-        ) : calls.length === 0 ? (
-          <Text style={styles.empty}>No calls in the last 7 days.</Text>
+        ) : list.length === 0 ? (
+          <Text style={styles.empty}>
+            {tab === 'calls' ? 'No calls in the last 7 days.' : 'No recharges in the last 30 days.'}
+          </Text>
+        ) : tab === 'calls' ? (
+          (list as KioskCall[]).map((c) => <CallRow key={c.call_id} c={c} />)
         ) : (
-          calls.map((c) => {
-            const answered = c.outcome === 'answered';
-            const red = c.outcome === 'missed' || c.outcome === 'declined';
-            const tokens = Number(c.tokens);
-            return (
-              <View key={c.call_id} style={styles.item}>
-                <MaterialIcons
-                  name={red ? 'phone-missed' : c.call_type === 'video' ? 'videocam' : 'call'}
-                  size={28}
-                  color={red ? colors.danger : answered ? colors.primary : colors.muted}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.name}>{c.names ?? 'Call'}</Text>
-                  <Text style={styles.time}>
-                    {c.call_type === 'video' ? 'Video' : 'Audio'} · {when(c.created_at)}
-                  </Text>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.result, red && { color: colors.danger }, !answered && !red && { color: colors.muted }]}>
-                    {answered ? duration(c.seconds) : NOT_ANSWERED[c.outcome]}
-                  </Text>
-                  {tokens > 0 ? <Text style={styles.tokens}>{prettyTokens(tokens)} tokens</Text> : null}
-                </View>
-              </View>
-            );
-          })
+          (list as KioskRecharge[]).map((r) => <RechargeRow key={r.recharge_id} r={r} />)
         )}
 
-        <Text style={styles.note}>Calls from the last 7 days.</Text>
+        <Text style={styles.note}>
+          {tab === 'calls' ? 'Calls from the last 7 days.' : 'Recharges from the last 30 days.'}
+        </Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function TabButton({
+  label,
+  icon,
+  active,
+  onPress,
+}: {
+  label: string;
+  icon: 'call' | 'account-balance-wallet';
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.tab, active && styles.tabActive, pressed && { opacity: 0.7 }]}>
+      <MaterialIcons name={icon} size={22} color={active ? colors.primaryText : colors.primary} />
+      <Text style={[styles.tabText, active && { color: colors.primaryText }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function CallRow({ c }: { c: KioskCall }) {
+  const answered = c.outcome === 'answered';
+  const red = c.outcome === 'missed' || c.outcome === 'declined';
+  const tokens = Number(c.tokens);
+  return (
+    <View style={styles.item}>
+      <MaterialIcons
+        name={red ? 'phone-missed' : c.call_type === 'video' ? 'videocam' : 'call'}
+        size={28}
+        color={red ? colors.danger : answered ? colors.primary : colors.muted}
+      />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.name}>{c.names ?? 'Call'}</Text>
+        <Text style={styles.time}>
+          {c.call_type === 'video' ? 'Video' : 'Audio'} · {when(c.created_at)}
+        </Text>
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={[styles.result, red && { color: colors.danger }, !answered && !red && { color: colors.muted }]}>
+          {answered ? duration(c.seconds) : NOT_ANSWERED[c.outcome]}
+        </Text>
+        {tokens > 0 ? <Text style={styles.tokens}>{prettyTokens(tokens)} tokens</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+function RechargeRow({ r }: { r: KioskRecharge }) {
+  return (
+    <View style={styles.item}>
+      <MaterialIcons name="account-balance-wallet" size={28} color={r.undone ? colors.muted : colors.success} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.name}>Recharge</Text>
+        <Text style={styles.time}>{when(r.created_at)}</Text>
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text
+          style={[
+            styles.result,
+            { color: colors.success },
+            r.undone && { color: colors.muted, textDecorationLine: 'line-through' },
+          ]}>
+          +{r.amount} tokens
+        </Text>
+        {r.undone ? <Text style={styles.tokens}>Cancelled by operator</Text> : null}
+      </View>
+    </View>
   );
 }
 
@@ -132,6 +218,21 @@ const styles = StyleSheet.create({
   },
   backText: { fontSize: 17, fontWeight: '700', color: colors.primary },
   title: { fontSize: 26, fontWeight: '800', color: colors.text },
+  tabs: { flexDirection: 'row', gap: 10, marginBottom: 16 },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    paddingVertical: 12,
+    backgroundColor: colors.card,
+  },
+  tabActive: { backgroundColor: colors.primary },
+  tabText: { fontSize: 17, fontWeight: '700', color: colors.primary },
   empty: { fontSize: 17, color: colors.muted, textAlign: 'center', marginTop: 40 },
   item: {
     flexDirection: 'row',

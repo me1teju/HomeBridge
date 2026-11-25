@@ -37,8 +37,6 @@ export default function LoginScreen() {
           style={styles.input}
           value={code}
           onChangeText={(t) => setCode(t.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
-          placeholder="e.g. 22CS101"
-          placeholderTextColor={colors.border}
           autoCapitalize="characters"
           autoCorrect={false}
           autoFocus
