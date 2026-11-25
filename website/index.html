@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello Bheta – video calls home from the hostel</title>
+<meta name="description" content="Hello Bheta puts a locked calling kiosk in your college hostel. Students call home by video or audio, bring the whole family into one call, and parents' phones ring like a normal call.">
+<link rel="icon" href="assets/hello-bheta-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Hind:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Cartoon faces, drawn once and reused (same flat style as the app icon) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- Ravi, the student -->
+    <symbol id="face-ravi" viewBox="0 0 200 200">
+      <path d="M26 200 Q30 152 100 146 Q170 152 174 200Z" fill="#2F6FD6"/>
+      <path d="M84 118 h32 v34 q-16 10 -32 0Z" fill="#C4835A"/>
+      <circle cx="57" cy="102" r="9" fill="#D99A6C"/><circle cx="143" cy="102" r="9" fill="#D99A6C"/>
+      <ellipse cx="100" cy="98" rx="43" ry="47" fill="#D99A6C"/>
+      <g fill="#1C1A22">
+        <circle cx="62" cy="76" r="17"/><circle cx="74" cy="56" r="18"/><circle cx="94" cy="47" r="19"/>
+        <circle cx="116" cy="48" r="19"/><circle cx="134" cy="58" r="18"/><circle cx="142" cy="78" r="16"/>
+        <circle cx="56" cy="92" r="11"/><circle cx="146" cy="93" r="11"/>
+        <ellipse cx="100" cy="66" rx="42" ry="18"/>
+      </g>
+      <path d="M78 87 q8 -7 16 -2" stroke="#1C1A22" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      <path d="M106 85 q8 -5 16 2" stroke="#1C1A22" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      <ellipse cx="86" cy="102" rx="6" ry="8" fill="#1C1A22"/><ellipse cx="114" cy="102" rx="6" ry="8" fill="#1C1A22"/>
+      <circle cx="88" cy="99" r="2" fill="#fff"/><circle cx="116" cy="99" r="2" fill="#fff"/>
+      <ellipse cx="73" cy="118" rx="9" ry="5" fill="#E07F68" opacity=".6"/><ellipse cx="127" cy="118" rx="9" ry="5" fill="#E07F68" opacity=".6"/>
+      <path d="M86 120 Q100 136 114 120Z" fill="#5A1A22"/><path d="M90 121 h20" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+
+    <!-- Amma -->
+    <symbol id="face-amma" viewBox="0 0 200 200">
+      <ellipse cx="100" cy="98" rx="54" ry="60" fill="#1C1A22"/>
+      <path d="M22 200 Q28 150 100 144 Q172 150 178 200Z" fill="#D0342F"/>
+      <path d="M40 186 Q70 158 100 156" stroke="#FFAE31" stroke-width="7" fill="none"/>
+      <path d="M85 118 h30 v32 q-15 9 -30 0Z" fill="#B97A50"/>
+      <circle cx="57" cy="104" r="8" fill="#C98B5E"/><circle cx="143" cy="104" r="8" fill="#C98B5E"/>
+      <circle cx="57" cy="117" r="5" fill="#FFAE31"/><circle cx="143" cy="117" r="5" fill="#FFAE31"/>
+      <ellipse cx="100" cy="100" rx="41" ry="46" fill="#C98B5E"/>
+      <path d="M57 98 Q56 52 100 50 Q144 52 143 98 Q136 66 101 64 L100 72 L99 64 Q64 66 57 98Z" fill="#1C1A22"/>
+      <circle cx="100" cy="84" r="4.5" fill="#D0342F"/>
+      <path d="M78 92 q8 -5 16 0" stroke="#1C1A22" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M106 92 q8 -5 16 0" stroke="#1C1A22" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <ellipse cx="86" cy="104" rx="5.5" ry="7" fill="#1C1A22"/><ellipse cx="114" cy="104" rx="5.5" ry="7" fill="#1C1A22"/>
+      <circle cx="88" cy="101" r="2" fill="#fff"/><circle cx="116" cy="101" r="2" fill="#fff"/>
+      <ellipse cx="74" cy="120" rx="8" ry="5" fill="#E07F68" opacity=".6"/><ellipse cx="126" cy="120" rx="8" ry="5" fill="#E07F68" opacity=".6"/>
+      <path d="M88 124 Q100 134 112 124" stroke="#5A1A22" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+    </symbol>
+
+    <!-- Papa -->
+    <symbol id="face-papa" viewBox="0 0 200 200">
+      <path d="M24 200 Q28 150 100 144 Q172 150 176 200Z" fill="#1E8A57"/>
+      <path d="M84 148 L100 168 L116 148Z" fill="#fff"/>
+      <path d="M84 118 h32 v32 q-16 9 -32 0Z" fill="#A36A42"/>
+      <circle cx="57" cy="102" r="9" fill="#B87A50"/><circle cx="143" cy="102" r="9" fill="#B87A50"/>
+      <ellipse cx="100" cy="98" rx="43" ry="48" fill="#B87A50"/>
+      <path d="M56 92 Q52 46 100 44 Q148 46 144 92 Q140 66 100 62 Q60 66 56 92Z" fill="#1C1A22"/>
+      <path d="M58 84 q-2 -8 2 -14" stroke="#8C8794" stroke-width="5" fill="none"/><path d="M142 84 q2 -8 -2 -14" stroke="#8C8794" stroke-width="5" fill="none"/>
+      <path d="M76 88 h18" stroke="#1C1A22" stroke-width="5" stroke-linecap="round"/><path d="M106 88 h18" stroke="#1C1A22" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="86" cy="102" r="5" fill="#1C1A22"/><circle cx="114" cy="102" r="5" fill="#1C1A22"/>
+      <g fill="none" stroke="#1C1A22" stroke-width="3.5"><circle cx="86" cy="102" r="13"/><circle cx="114" cy="102" r="13"/><path d="M99 101 h2"/></g>
+      <path d="M80 120 Q90 110 100 115 Q110 110 120 120 Q100 124 80 120Z" fill="#1C1A22"/>
+      <path d="M90 128 Q100 134 110 128" stroke="#5A1A22" stroke-width="4" fill="none" stroke-linecap="round"/>
+    </symbol>
+
+    <!-- Nani -->
+    <symbol id="face-nani" viewBox="0 0 200 200">
+      <circle cx="100" cy="42" r="20" fill="#CFCAD3"/>
+      <ellipse cx="100" cy="98" rx="52" ry="56" fill="#CFCAD3"/>
+      <path d="M22 200 Q28 150 100 144 Q172 150 178 200Z" fill="#7A2E5A"/>
+      <path d="M160 190 Q130 160 100 156" stroke="#FFAE31" stroke-width="7" fill="none"/>
+      <path d="M85 118 h30 v32 q-15 9 -30 0Z" fill="#B9845E"/>
+      <circle cx="57" cy="104" r="8" fill="#CF9A72"/><circle cx="143" cy="104" r="8" fill="#CF9A72"/>
+      <ellipse cx="100" cy="100" rx="41" ry="46" fill="#CF9A72"/>
+      <path d="M58 96 Q57 54 100 52 Q143 54 142 96 Q134 68 101 66 L100 72 L99 66 Q66 68 58 96Z" fill="#CFCAD3"/>
+      <circle cx="100" cy="84" r="4" fill="#D0342F"/>
+      <ellipse cx="86" cy="105" rx="5" ry="6" fill="#1C1A22"/><ellipse cx="114" cy="105" rx="5" ry="6" fill="#1C1A22"/>
+      <g fill="none" stroke="#7A2E5A" stroke-width="3.5"><rect x="73" y="94" width="26" height="20" rx="8"/><rect x="101" y="94" width="26" height="20" rx="8"/></g>
+      <ellipse cx="74" cy="124" rx="8" ry="5" fill="#E07F68" opacity=".6"/><ellipse cx="126" cy="124" rx="8" ry="5" fill="#E07F68" opacity=".6"/>
+      <path d="M86 126 Q100 140 114 126" stroke="#5A1A22" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <!-- Small icons, like the ones in the apps -->
+    <symbol id="i-bell" viewBox="0 0 24 24"><path fill="currentColor" d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5a6 6 0 0 0-5-5.9V4a1 1 0 0 0-2 0v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></symbol>
+    <symbol id="i-call" viewBox="0 0 24 24"><path fill="currentColor" d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.6 3.6a1 1 0 0 1-.25 1z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z"/></symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">
+      <img src="assets/hello-bheta-icon.png" alt="" width="40" height="40">
+      <span>Hello Bheta</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#family">Family calls</a>
+      <a href="#callme">"Call me"</a>
+      <a href="#support">Support</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="btn btn-small btn-ink" href="#contact">Talk to us</a>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="wrap hero-inner">
+      <div class="hero-text">
+        <h1>Hostel to home,<br> in one tap.</h1>
+        <p class="lead">A calling kiosk for your hostel. Students pick who to call, and their family's phone rings like a normal call, in clear video or audio.</p>
+        <div class="hero-actions">
+          <a class="btn btn-red" href="#contact">Bring it to your hostel</a>
+          <a class="btn btn-line" href="#who">I'm a parent</a>
+        </div>
+      </div>
+
+      <div class="sim" aria-hidden="true">
+        <svg class="cord" viewBox="0 0 600 640" preserveAspectRatio="none"><path id="cordPath" d=""/></svg>
+        <p class="sim-label sim-label-k">Hostel kiosk</p>
+        <p class="sim-label sim-label-p">Amma's phone</p>
+
+        <!-- Kiosk: home screen -->
+        <div class="phone kiosk">
+          <div class="screen k-screen">
+            <div class="k-head">
+              <div class="k-me"><p class="k-hello">Hello, Ravi</p><p class="k-id">ID: 2041</p></div>
+              <span class="k-hist"><svg class="i"><use href="#i-history"/></svg>History</span>
+              <span class="k-out">Log out</span>
+            </div>
+            <div class="k-balance"><p>Your balance</p><p class="k-tok">184 <span>tokens</span></p></div>
+            <div class="k-msg"><svg class="i"><use href="#i-bell"/></svg><span>Amma wants to speak with you</span></div>
+            <p class="k-label">Your contacts</p>
+            <ul class="k-contacts">
+              <li><span class="av"><svg><use href="#face-amma"/></svg></span><span class="k-who"><small>Contact 1</small>Amma</span>
+                <span class="k-btns"><span class="k-video"><svg class="i"><use href="#i-video"/></svg>Video</span><span class="k-audio"><svg class="i"><use href="#i-call"/></svg>Audio</span></span></li>
+              <li><span class="av"><svg><use href="#face-papa"/></svg></span><span class="k-who"><small>Contact 2</small>Papa</span>
+                <span class="k-btns"><span class="k-video"><svg class="i"><use href="#i-video"/></svg>Video</span><span class="k-audio"><svg class="i"><use href="#i-call"/></svg>Audio</span></span></li>
+              <li><span class="av"><svg><use href="#face-nani"/></svg></span><span class="k-who"><small>Contact 3</small>Nani</span>
+                <span class="k-btns"><span class="k-video"><svg class="i"><use href="#i-video"/></svg>Video</span><span class="k-audio"><svg class="i"><use href="#i-call"/></svg>Audio</span></span></li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Parent: in a video call with Ravi -->
+        <div class="phone parent">
+          <div class="screen p-screen">
+            <svg class="p-main" viewBox="0 0 200 200" preserveAspectRatio="xMidYMax slice"><use href="#face-ravi" width="200" height="200"/></svg>
+            <div class="p-top"><p class="p-name">Ravi</p><p class="p-state">Video call · 4:12</p></div>
+            <svg class="p-self"><use href="#face-amma"/></svg>
+            <div class="p-controls"><span class="ctl"></span><span class="ctl end"></span><span class="ctl"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Family (conference) calls -->
+  <section class="section family" id="family">
+    <div class="wrap two-col">
+      <div>
+        <h2>The whole family, one call</h2>
+        <p class="section-lead">Amma at home, Papa at work, Nani in the village, all on one screen. Birthdays, festivals, results day: everyone gets to say hello.</p>
+        <ul class="ticks">
+          <li>Add family members mid-call with a single tap.</li>
+          <li>Their phones ring like a normal call. They answer, and they're in.</li>
+          <li>Anyone can drop off while the rest keep talking.</li>
+        </ul>
+      </div>
+      <div class="conf" aria-label="A family call on the kiosk: Amma, Papa and Nani on screen, Ravi in the corner" role="img">
+        <div class="conf-top">
+          <div class="conf-row"><span class="conf-title">Conference call</span><span class="conf-add">+ Add person</span></div>
+          <p class="conf-state">Video call · 6:30</p>
+        </div>
+        <div class="conf-grid">
+          <div class="conf-tile"><svg><use href="#face-amma"/></svg><span>Amma</span></div>
+          <div class="conf-tile"><svg><use href="#face-papa"/></svg><span>Papa</span></div>
+          <div class="conf-tile"><svg><use href="#face-nani"/></svg><span>Nani</span></div>
+          <div class="conf-tile me"><svg><use href="#face-ravi"/></svg><span>You</span></div>
+        </div>
+        <div class="conf-people"><span>Amma · in call</span><span>Papa · in call</span><span>Nani · in call</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- "Call me": how a parent asks for a call -->
+  <section class="section callme-sec" id="callme">
+    <div class="wrap callme-grid">
+      <div class="duo" aria-label="Amma's app after asking Ravi to call, and the kiosk showing her message to Ravi" role="img">
+        <figure class="duo-item">
+          <div class="phone flat">
+            <div class="screen app-screen">
+              <div class="a-head"><p class="a-hello">Hello, Amma</p><span class="a-bell"><svg class="i"><use href="#i-bell"/></svg></span></div>
+              <div class="a-card"><p class="a-name">Ravi</p><p class="a-sub">ID 2041 · you are "Amma"</p></div>
+              <div class="a-callme"><svg class="i"><use href="#i-bell"/></svg>Ask Ravi to call me</div>
+              <p class="a-ok">Sent. Ravi will see it the next time he logs in at a kiosk.</p>
+              <p class="a-label">Recent calls</p>
+              <div class="a-calls">
+                <div class="a-row"><svg class="i"><use href="#i-video"/></svg><div><b>Ravi</b><small>Yesterday, 9:12 pm</small></div><span>12 min</span></div>
+                <div class="a-row"><svg class="i"><use href="#i-call"/></svg><div><b>Ravi</b><small>Sun, 8:40 pm</small></div><span>6 min</span></div>
+              </div>
+            </div>
+          </div>
+          <figcaption><span class="cap-n">1</span>Amma asks for a call</figcaption>
+        </figure>
+
+        <svg class="duo-arrow" viewBox="0 0 80 40" aria-hidden="true"><path d="M4 20 C24 4 44 36 64 20" /><path d="M56 12 L66 20 L56 28" /></svg>
+
+        <figure class="duo-item">
+          <div class="phone flat">
+            <div class="screen k-screen">
+              <p class="k-back">‹ Back</p>
+              <p class="k-title2">Messages</p>
+              <div class="k-item new"><div><p>Amma wants to speak with you</p><small>Just now</small></div><span class="k-new">New</span></div>
+              <div class="k-item"><div><p>Papa wants to speak with you</p><small>3 days ago</small></div></div>
+            </div>
+          </div>
+          <figcaption><span class="cap-n">2</span>Ravi sees it at the kiosk</figcaption>
+        </figure>
+      </div>
+
+      <div class="callme-text">
+        <h2>Missing them? Ask for a call.</h2>
+        <p class="section-lead">One tap in the app, and your child sees your message the moment they're at the kiosk.</p>
+        <ol class="callme-steps">
+          <li><b>Tap "Ask Ravi to call me"</b> in the Hello Bheta app.</li>
+          <li><b>No disturbance.</b> Your message waits quietly, so class and sleep stay undisturbed.</li>
+          <li><b>Ravi sees it right away</b> at the kiosk, and calls you back.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- Who it's for: switcher -->
+  <section class="section" id="who">
+    <div class="wrap">
+      <div class="who-head">
+        <h2>Who are you?</h2>
+        <div class="tabs" role="tablist" aria-label="Choose who you are">
+          <button role="tab" id="tab-college" aria-controls="panel-college" aria-selected="true">I run a hostel</button>
+          <button role="tab" id="tab-parent" aria-controls="panel-parent" aria-selected="false" tabindex="-1">I'm a parent</button>
+          <button role="tab" id="tab-student" aria-controls="panel-student" aria-selected="false" tabindex="-1">I'm a student</button>
+        </div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="panel-college" aria-labelledby="tab-college">
+        <div class="panel-text">
+          <p class="panel-lead">Safe, simple calling that practically runs itself.</p>
+          <ul class="ticks">
+            <li><b>Locked down.</b> The kiosk runs only Hello Bheta: no browsing, no apps, no settings.</li>
+            <li><b>Family only.</b> Your team decides exactly who every student can call.</li>
+            <li><b>Top-ups in seconds.</b> Cash in, tokens added, and every top-up recorded under the staff member's name.</li>
+            <li><b>Every kiosk at a glance.</b> See what's online and switch any kiosk off or on from your phone.</li>
+            <li><b>Back on its own.</b> After a power cut, the kiosk opens straight into Hello Bheta.</li>
+          </ul>
+          <a class="btn btn-red" href="#contact">Get Hello Bheta for your hostel</a>
+        </div>
+        <div class="panel-visual mock">
+          <p class="mock-title">Kiosks</p>
+          <ul class="mock-list" id="kioskList">
+            <li><span>Boys hostel, block A</span><button type="button" class="state on" aria-pressed="true">Online</button></li>
+            <li><span>Boys hostel, block B</span><button type="button" class="state on" aria-pressed="true">Online</button></li>
+            <li><span>Girls hostel, ground floor</span><button type="button" class="state on" aria-pressed="true">Online</button></li>
+          </ul>
+          <p class="mock-hint">Tap a kiosk to switch it off or on.</p>
+        </div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="panel-parent" aria-labelledby="tab-parent" hidden>
+        <div class="panel-text">
+          <p class="panel-lead">Your child's call rings like a real phone call, wherever you are.</p>
+          <ul class="ticks">
+            <li><b>Rings every time,</b> even with the app closed and the screen locked.</li>
+            <li><b>Never miss a moment.</b> Missed-call and low-balance alerts come straight to your phone.</li>
+            <li><b>Miss their voice?</b> <a href="#callme">Ask them to call</a> with one tap.</li>
+            <li><b>Family calls.</b> Talk together with everyone at once.</li>
+            <li><b>Free to download</b> on Android and iPhone.</li>
+          </ul>
+          <p class="store-note">Coming soon to Google Play and the App Store.</p>
+        </div>
+        <div class="panel-visual mock">
+          <p class="mock-title">Alerts on Amma's phone</p>
+          <ul class="notes">
+            <li><b>Missed call from Ravi</b><span>Yesterday, 9:12 pm</span></li>
+            <li><b>Ravi's balance is running low</b><span>Monday</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="panel-student" aria-labelledby="tab-student" hidden>
+        <div class="panel-text">
+          <p class="panel-lead">Walk up, pick a name, talk to home. No phone needed.</p>
+          <ul class="ticks">
+            <li><b>Your choice of call:</b> clear video or audio.</li>
+            <li><b>Bring the whole family</b> into one call.</li>
+            <li><b>Your balance, always in view,</b> so there are no surprises.</li>
+            <li><b>Your recent calls, top-ups and messages from home,</b> all in one place.</li>
+            <li><b>Private by default.</b> The kiosk logs you out by itself when you walk away.</li>
+          </ul>
+        </div>
+        <div class="panel-visual mock">
+          <p class="mock-title">Messages from home</p>
+          <ul class="notes">
+            <li><b>Amma wants to speak with you</b><span>Today, 6:40 pm</span></li>
+            <li><b>Papa wants to speak with you</b><span>Sunday</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Fair by design -->
+  <section class="section dark">
+    <div class="wrap fair">
+      <h2>Fair by design</h2>
+      <dl class="fair-list">
+        <div><dt>Pay only when you talk</dt><dd>Ringing, missed and declined calls cost nothing. The meter starts only when family answers.</dd></div>
+        <div><dt>Easy cash top-ups</dt><dd>Students top up at the college office and call whenever they like.</dd></div>
+        <div><dt>No surprise bills</dt><dd>The balance is always on screen and never goes below zero. There's nothing to pay later.</dd></div>
+        <div><dt>Every top-up accounted for</dt><dd>Each one is recorded with the staff member's name, and a slip can be undone in a tap.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- Support -->
+  <section class="section support" id="support">
+    <div class="wrap support-grid">
+      <div class="support-head">
+        <h2>Real people, ready to help</h2>
+        <p class="section-lead">From the first kiosk to the thousandth call, our team is with you all the way.</p>
+        <a class="support-mail" href="mailto:support@hellobheta.com">support@hellobheta.com</a>
+        <p class="support-hours">Monday to Saturday, 9 am to 7 pm</p>
+      </div>
+      <dl class="support-list">
+        <div>
+          <dt>We set up in person</dt>
+          <dd>We come to your college, install every kiosk and have students calling home the same day.</dd>
+        </div>
+        <div>
+          <dt>We train your team</dt>
+          <dd>Hands-on: your office staff learn to add students, link families and top up balances.</dd>
+        </div>
+        <div>
+          <dt>We watch every kiosk</dt>
+          <dd>Kiosks check in with us around the clock, so we spot problems early and help you fix them fast.</dd>
+        </div>
+        <div>
+          <dt>Parents start right</dt>
+          <dd>The app checks each parent's phone and finishes with a test call, so the very first call gets through.</dd>
+        </div>
+        <div>
+          <dt>Always up to date</dt>
+          <dd>New improvements arrive automatically. Nothing to reinstall, ever.</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- Questions -->
+  <section class="section" id="questions">
+    <div class="wrap narrow">
+      <h2>Questions people ask us</h2>
+      <div class="faq">
+        <details>
+          <summary>Is it safe for students?</summary>
+          <p>Yes. The kiosk calls only the family your staff approve, and it can't open anything else: no internet, no apps, no settings.</p>
+        </details>
+        <details>
+          <summary>Our hostel has weak signal. Will video calls work?</summary>
+          <p>The kiosk works on Wi-Fi or mobile data. When the signal dips, students can switch to an audio call, which stays clear on very little data.</p>
+        </details>
+        <details>
+          <summary>Both of us parents want the calls. Can our child call each of us?</summary>
+          <p>Absolutely. Each family member gets the app on their own phone, their own ringing calls, and a place in family calls.</p>
+        </details>
+        <details>
+          <summary>We changed our phone number. Will calls still reach us?</summary>
+          <p>Just let the hostel office know and log in with your new number. You'll be getting calls again in minutes.</p>
+        </details>
+        <details>
+          <summary>What happens if the balance runs low during a call?</summary>
+          <p>The kiosk warns the student in good time, and parents get an alert too. The balance never goes below zero, so there's never a bill to pay later.</p>
+        </details>
+        <details>
+          <summary>A staff member topped up the wrong student. Can that be fixed?</summary>
+          <p>Yes, in a tap. Both the top-up and the fix stay on record, so the books always balance.</p>
+        </details>
+        <details>
+          <summary>Can the warden see who a student calls?</summary>
+          <p>Yes. Staff see every student's calls and top-ups, and students and parents can see their own recent calls too.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- Contact -->
+  <section id="contact" class="section contact">
+    <div class="wrap two-col">
+      <div>
+        <h2>Bring Hello Bheta to your hostel</h2>
+        <p class="section-lead">Tell us about your hostel and we'll get in touch to plan your setup. Or write to <a href="mailto:support@hellobheta.com">support@hellobheta.com</a>.</p>
+      </div>
+      <form id="contactForm" class="form" novalidate>
+        <label class="field"><span>College or hostel name</span><input name="college" required></label>
+        <label class="field"><span>City</span><input name="city" autocomplete="address-level2"></label>
+        <label class="field"><span>Students living in the hostel <small>(roughly)</small></span><input name="size" inputmode="numeric"></label>
+        <label class="field"><span>Your name</span><input name="name" autocomplete="name" required></label>
+        <label class="field"><span>Phone or email</span><input name="reach" autocomplete="email" required></label>
+        <p class="form-error" id="formError" role="alert" hidden></p>
+        <button class="btn btn-red" type="submit">Send message</button>
+        <p class="form-note">This opens your email app with the message ready to send.</p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="brand">
+      <img src="assets/hello-bheta-icon.png" alt="" width="32" height="32">
+      <span>Hello Bheta</span>
+    </div>
+    <nav aria-label="Footer">
+      <a href="mailto:support@hellobheta.com">support@hellobheta.com</a>
+      <a href="delete-account.html">Delete your account</a>
+    </nav>
+    <p>© 2026 Hello Bheta</p>
+  </div>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>
