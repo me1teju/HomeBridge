@@ -1,4 +1,4 @@
-// Hello Bheta website: the "Who are you?" tabs, the little mock-ups and the contact form.
+// Hello Bheta website: the curly cord, the tabs, the working phones and the contact form.
 
 // ---------- Curly phone cord between the two phones ----------
 (function drawCord() {
@@ -21,7 +21,7 @@
   path.setAttribute('d', d);
 })();
 
-// ---------- "Who are you?" tabs ----------
+// ---------- "Made for everyone on the call" tabs ----------
 (function tabs() {
   var list = document.querySelector('[role="tablist"]'); if (!list) return;
   var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
@@ -42,17 +42,51 @@
   });
 })();
 
-// ---------- Mock-ups in the tabs ----------
-(function mocks() {
-  var kiosks = document.getElementById('kioskList');
-  if (kiosks) kiosks.addEventListener('click', function (e) {
-    var b = e.target.closest('.state'); if (!b) return;
-    var on = b.getAttribute('aria-pressed') !== 'true';
-    b.setAttribute('aria-pressed', on);
-    b.classList.toggle('on', on); b.classList.toggle('off', !on);
-    b.textContent = on ? 'Online' : 'Off';
+// ---------- Working phones in the tabs ----------
+(function demoPhones() {
+  // Any button with data-show switches the screen it sits in to that view.
+  function show(screen, name) {
+    screen.dataset.screen = name;
+    screen.querySelectorAll('.d-view').forEach(function (v) { v.hidden = v.dataset.view !== name; });
+    screen.querySelectorAll('.d-tabs [data-show]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.show === name); });
+    screen.scrollTop = 0;
+  }
+  document.querySelectorAll('.demo .screen').forEach(function (screen) {
+    show(screen, screen.dataset.screen);
+    screen.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-show]'); if (b) show(screen, b.dataset.show);
+    });
   });
 
+  // Admin app: tap a kiosk to switch it off or on; the counts follow.
+  var kiosks = document.getElementById('kioskList');
+  var stats = document.getElementById('kioskStats');
+  if (kiosks && stats) kiosks.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', on);
+    b.querySelector('.badge').textContent = on ? 'Active' : 'Switched off';
+    var active = kiosks.querySelectorAll('[aria-pressed="true"]').length;
+    stats.querySelector('[data-count="active"]').textContent = active;
+    stats.querySelector('[data-count="off"]').textContent = kiosks.querySelectorAll('button').length - active;
+  });
+
+  // Admin app: search students by ID or name.
+  var search = document.getElementById('studentSearch');
+  if (search) search.addEventListener('input', function () {
+    var q = search.value.trim().toLowerCase(), shown = 0;
+    document.querySelectorAll('#studentList li').forEach(function (li) {
+      var match = li.textContent.toLowerCase().indexOf(q) !== -1;
+      li.hidden = !match; if (match) shown++;
+    });
+    document.getElementById('studentEmpty').hidden = shown > 0;
+  });
+
+  // Parent app: "Ask Ravi to call me".
+  var callMe = document.getElementById('demoCallMe');
+  if (callMe) callMe.addEventListener('click', function () {
+    document.getElementById('demoCallMeOk').hidden = false;
+  });
 })();
 
 // ---------- Contact form: opens the visitor's email app ----------

@@ -245,11 +245,11 @@
   <section class="section" id="who">
     <div class="wrap">
       <div class="who-head">
-        <h2>Who are you?</h2>
-        <div class="tabs" role="tablist" aria-label="Choose who you are">
-          <button role="tab" id="tab-college" aria-controls="panel-college" aria-selected="true">I run a hostel</button>
-          <button role="tab" id="tab-parent" aria-controls="panel-parent" aria-selected="false" tabindex="-1">I'm a parent</button>
-          <button role="tab" id="tab-student" aria-controls="panel-student" aria-selected="false" tabindex="-1">I'm a student</button>
+        <h2>Made for everyone on the call</h2>
+        <div class="tabs" role="tablist" aria-label="Choose what to see">
+          <button role="tab" id="tab-college" aria-controls="panel-college" aria-selected="true">For hostels</button>
+          <button role="tab" id="tab-parent" aria-controls="panel-parent" aria-selected="false" tabindex="-1">For parents</button>
+          <button role="tab" id="tab-student" aria-controls="panel-student" aria-selected="false" tabindex="-1">For students</button>
         </div>
       </div>
 
@@ -265,15 +265,42 @@
           </ul>
           <a class="btn btn-red" href="#contact">Get Hello Bheta for your hostel</a>
         </div>
-        <div class="panel-visual mock">
-          <p class="mock-title">Kiosks</p>
-          <ul class="mock-list" id="kioskList">
-            <li><span>Boys hostel, block A</span><button type="button" class="state on" aria-pressed="true">Online</button></li>
-            <li><span>Boys hostel, block B</span><button type="button" class="state on" aria-pressed="true">Online</button></li>
-            <li><span>Girls hostel, ground floor</span><button type="button" class="state on" aria-pressed="true">Online</button></li>
-          </ul>
-          <p class="mock-hint">Tap a kiosk to switch it off or on.</p>
-        </div>
+        <figure class="panel-visual">
+          <div class="phone flat demo">
+            <div class="screen app-screen" data-screen="kiosks">
+              <div class="d-head"><p class="a-hello">Hello Bheta Admin</p><span class="d-zone">Zone A</span></div>
+              <div class="d-tabs">
+                <button type="button" data-show="kiosks" aria-pressed="true">Kiosks</button>
+                <button type="button" data-show="students" aria-pressed="false">Students</button>
+              </div>
+
+              <div class="d-view" data-view="kiosks">
+                <div class="d-stats" id="kioskStats">
+                  <div><b class="ok" data-count="active">3</b><span>Active</span></div>
+                  <div><b class="bad" data-count="inactive">0</b><span>Inactive</span></div>
+                  <div><b class="off" data-count="off">0</b><span>Switched off</span></div>
+                </div>
+                <ul class="d-list" id="kioskList">
+                  <li><button type="button" aria-pressed="true"><span class="dot"></span><span class="d-txt"><b>Boys hostel A</b><small>Ground floor · seen just now</small></span><span class="badge">Active</span></button></li>
+                  <li><button type="button" aria-pressed="true"><span class="dot"></span><span class="d-txt"><b>Boys hostel B</b><small>First floor · seen just now</small></span><span class="badge">Active</span></button></li>
+                  <li><button type="button" aria-pressed="true"><span class="dot"></span><span class="d-txt"><b>Girls hostel</b><small>Common room · seen just now</small></span><span class="badge">Active</span></button></li>
+                </ul>
+              </div>
+
+              <div class="d-view" data-view="students">
+                <input class="d-search" id="studentSearch" type="search" placeholder="Search by student ID or name" aria-label="Search students">
+                <ul class="d-list" id="studentList">
+                  <li><span class="d-txt"><small>2041</small><b>Ravi Kumar</b></span><span class="d-tok">184 tokens</span></li>
+                  <li><span class="d-txt"><small>2042</small><b>Priya Sharma</b></span><span class="d-tok">96 tokens</span></li>
+                  <li><span class="d-txt"><small>2043</small><b>Arjun Reddy</b></span><span class="d-tok">142 tokens</span></li>
+                  <li><span class="d-txt"><small>2044</small><b>Meena Iyer</b></span><span class="d-tok">63 tokens</span></li>
+                </ul>
+                <p class="d-empty" id="studentEmpty" hidden>No students match your search.</p>
+              </div>
+            </div>
+          </div>
+          <figcaption>Try it: switch a kiosk off, or search for a student.</figcaption>
+        </figure>
       </div>
 
       <div class="panel" role="tabpanel" id="panel-parent" aria-labelledby="tab-parent" hidden>
@@ -288,13 +315,32 @@
           </ul>
           <p class="store-note">Coming soon to Google Play and the App Store.</p>
         </div>
-        <div class="panel-visual mock">
-          <p class="mock-title">Alerts on Amma's phone</p>
-          <ul class="notes">
-            <li><b>Missed call from Ravi</b><span>Yesterday, 9:12 pm</span></li>
-            <li><b>Ravi's balance is running low</b><span>Monday</span></li>
-          </ul>
-        </div>
+        <figure class="panel-visual">
+          <div class="phone flat demo">
+            <div class="screen app-screen" data-screen="home">
+              <div class="d-view" data-view="home">
+                <div class="a-head"><p class="a-hello">Hello, Amma</p>
+                  <button type="button" class="d-bell" data-show="alerts" aria-label="Open alerts"><svg class="i"><use href="#i-bell"/></svg><span class="d-badge">2</span></button></div>
+                <div class="a-card"><p class="a-name">Ravi</p><p class="a-sub">ID 2041 · you are "Amma"</p></div>
+                <button type="button" class="a-callme" id="demoCallMe"><svg class="i"><use href="#i-bell"/></svg>Ask Ravi to call me</button>
+                <p class="a-ok" id="demoCallMeOk" hidden>Sent. Ravi will see it the next time he logs in at a kiosk.</p>
+                <p class="a-label">Recent calls</p>
+                <div class="a-calls">
+                  <div class="a-row"><svg class="i"><use href="#i-video"/></svg><div><b>Ravi</b><small>Yesterday, 9:12 pm</small></div><span>12 min</span></div>
+                  <div class="a-row"><svg class="i"><use href="#i-call"/></svg><div><b>Ravi</b><small>Sun, 8:40 pm</small></div><span>6 min</span></div>
+                </div>
+              </div>
+
+              <div class="d-view" data-view="alerts">
+                <button type="button" class="k-back d-back" data-show="home">‹ Back</button>
+                <p class="k-title2">Notifications</p>
+                <div class="k-item new"><div><p>Missed call from Ravi</p><small>Yesterday, 9:12 pm</small></div></div>
+                <div class="k-item"><div><p>Ravi's balance is running low</p><small>Monday</small></div></div>
+              </div>
+            </div>
+          </div>
+          <figcaption>Try it: tap "Ask Ravi to call me", or the bell.</figcaption>
+        </figure>
       </div>
 
       <div class="panel" role="tabpanel" id="panel-student" aria-labelledby="tab-student" hidden>
@@ -308,13 +354,32 @@
             <li><b>Private by default.</b> The kiosk logs you out by itself when you walk away.</li>
           </ul>
         </div>
-        <div class="panel-visual mock">
-          <p class="mock-title">Messages from home</p>
-          <ul class="notes">
-            <li><b>Amma wants to speak with you</b><span>Today, 6:40 pm</span></li>
-            <li><b>Papa wants to speak with you</b><span>Sunday</span></li>
-          </ul>
-        </div>
+        <figure class="panel-visual">
+          <div class="phone flat demo">
+            <div class="screen k-screen" data-screen="calls">
+              <p class="k-back">‹ Back</p>
+              <p class="k-title2">History</p>
+              <div class="d-tabs">
+                <button type="button" data-show="calls" aria-pressed="true"><svg class="i"><use href="#i-call"/></svg>Calls</button>
+                <button type="button" data-show="messages" aria-pressed="false"><svg class="i"><use href="#i-bell"/></svg>Messages</button>
+              </div>
+
+              <div class="d-view" data-view="calls">
+                <ul class="d-list">
+                  <li><span class="av"><svg><use href="#face-amma"/></svg></span><span class="d-txt"><b>Amma</b><small>Today, 7:05 pm · Video</small></span><span class="d-res">14 min</span></li>
+                  <li><span class="av"><svg><use href="#face-amma"/></svg></span><span class="d-txt"><b>Amma, Papa, Nani</b><small>Sunday · Family call</small></span><span class="d-res">22 min</span></li>
+                  <li><span class="av"><svg><use href="#face-papa"/></svg></span><span class="d-txt"><b>Papa</b><small>Saturday · Audio</small></span><span class="d-res">9 min</span></li>
+                </ul>
+              </div>
+
+              <div class="d-view" data-view="messages">
+                <div class="k-item new"><div><p>Amma wants to speak with you</p><small>Today, 6:40 pm</small></div><span class="k-new">New</span></div>
+                <div class="k-item"><div><p>Papa wants to speak with you</p><small>Sunday</small></div></div>
+              </div>
+            </div>
+          </div>
+          <figcaption>Try it: switch between Calls and Messages.</figcaption>
+        </figure>
       </div>
     </div>
   </section>
