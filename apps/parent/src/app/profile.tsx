@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, CardScreen, Field, Message, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { tenDigits } from '@/lib/phone';
 
 // Sign up, step 3: phone number (your login ID) and name.
 // Use the same mobile number the college has for you: that is how your
@@ -31,10 +32,10 @@ export default function ProfileScreen() {
       <Field
         label="Mobile number (this is your login ID)"
         value={phone}
-        onChangeText={setPhone}
-        placeholder="98765 43210"
-        keyboardType="phone-pad"
-        inputMode="tel"
+        onChangeText={(t) => setPhone(tenDigits(t))}
+        placeholder="9876543210"
+        keyboardType="number-pad"
+        inputMode="numeric"
         autoComplete="tel"
         editable={!busy}
         onSubmitEditing={onSave}

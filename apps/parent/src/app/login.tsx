@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Button, CardScreen, Field, Message, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { tenDigits } from '@/lib/phone';
 
 // Login with phone number + password.
 export default function LoginScreen() {
@@ -31,10 +32,10 @@ export default function LoginScreen() {
       <Field
         label="Mobile number"
         value={phone}
-        onChangeText={setPhone}
-        placeholder="98765 43210"
-        keyboardType="phone-pad"
-        inputMode="tel"
+        onChangeText={(t) => setPhone(tenDigits(t))}
+        placeholder="9876543210"
+        keyboardType="number-pad"
+        inputMode="numeric"
         autoComplete="tel"
         editable={!busy}
         onSubmitEditing={onSubmit}
