@@ -265,4 +265,4 @@ Every decision, with dates and reasons, is in [docs/decisions.md](docs/decisions
 - **Don't re-add without asking:** keeping a call alive after the parent app is swiped away (dropped 2026-11-17), and CallKeep ringing (replaced by our own `call-ring` module).
 - **Self-managed ringing is still being tested** (paused): what is and isn't tested is in docs/decisions.md.
 - **Kiosk:** `bcryptjs` must stay at 2.4.3 (v3 breaks Metro). Lockdown is tested only on a **spare phone**; the owner's own phone is never made Device Owner.
-- **Before launch:** a real email sender (custom SMTP) for parent sign-up codes. (Test join links were removed on 2026-11-19.)
+- **Email sender done (2026-11-25):** parent codes go out from Hello Bheta <support@hellobheta.com> through Google Workspace (details in docs/decisions.md). (Test join links were removed on 2026-11-19.)
