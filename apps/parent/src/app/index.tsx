@@ -7,6 +7,8 @@ import { Message } from '@/components/ui';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { CALLS_SUPPORTED, answeredHere } from '@/lib/incoming';
+import { useT } from '@/lib/language';
+import type { StringKey } from '@/lib/strings';
 import { callsMayNotRing } from '@/lib/setup';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
@@ -16,6 +18,7 @@ export default function HomeScreen() {
   const { home, refresh, signOut } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
+  const t = useT();
 
   // Recent calls (last 7 days), fetched by the server for this parent only.
   const [calls, setCalls] = useState<RecentCall[] | null>(null);
@@ -67,9 +70,16 @@ export default function HomeScreen() {
         {/* Header */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.hello}>Hello, {home.parent.name}</Text>
+            <Text style={styles.hello}>{t('home.hello', { name: home.parent.name })}</Text>
             <Text style={styles.sub}>{home.parent.phone.replace(/^\+91/, '+91 ')}</Text>
           </View>
+          <Pressable
+            onPress={() => router.push('/language')}
+            style={[styles.bell, { marginRight: 10 }]}
+            accessibilityRole="button"
+            accessibilityLabel={t('lang.button')}>
+            <MaterialIcons name="translate" size={24} color={colors.primary} />
+          </Pressable>
           <Pressable onPress={() => router.push('/notifications')} style={styles.bell}>
             <MaterialIcons name="notifications-none" size={26} color={colors.primary} />
             {home.unread > 0 ? (
@@ -88,11 +98,8 @@ export default function HomeScreen() {
 
         {students.length === 0 ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>No student linked yet</Text>
-            <Text style={styles.sub}>
-              Ask the college operator to add your mobile number ({home.parent.phone.replace(/^\+91/, '')}) as a
-              contact for your child. It will show up here by itself.
-            </Text>
+            <Text style={styles.cardTitle}>{t('home.noStudentTitle')}</Text>
+            <Text style={styles.sub}>{t('home.noStudentText', { phone: home.parent.phone.replace(/^\+91/, '') })}</Text>
           </View>
         ) : (
           <>
@@ -121,13 +128,12 @@ export default function HomeScreen() {
         <Pressable
           style={styles.logout}
           onPress={async () => {
-            if (await confirm('Log out?', 'You will not get calls on this phone until you log in again.', 'Log out'))
-              signOut();
+            if (await confirm(t('home.logoutQ'), t('home.logoutText'), t('home.logout'))) signOut();
           }}>
-          <Text style={styles.logoutText}>Log out</Text>
+          <Text style={styles.logoutText}>{t('home.logout')}</Text>
         </Pressable>
         <Pressable style={styles.deleteAccount} onPress={() => router.push('/delete-account')}>
-          <Text style={styles.deleteAccountText}>Delete my account</Text>
+          <Text style={styles.deleteAccountText}>{t('home.delete')}</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -139,6 +145,7 @@ export default function HomeScreen() {
 // Checked again whenever the home screen is shown (e.g. back from Settings).
 function CallSetupCard() {
   const [needsFix, setNeedsFix] = useState(false);
+  const t = useT();
   useFocusEffect(
     useCallback(() => {
       callsMayNotRing().then(setNeedsFix, () => {});
@@ -149,7 +156,7 @@ function CallSetupCard() {
     return (
       <Pressable style={styles.testLink} onPress={() => router.push({ pathname: '/setup', params: { only: 'test' } })}>
         <MaterialIcons name="ring-volume" size={20} color={colors.primary} />
-        <Text style={styles.testLinkText}>Make a test call</Text>
+        <Text style={styles.testLinkText}>{t('home.testCall')}</Text>
       </Pressable>
     );
   }
@@ -157,11 +164,11 @@ function CallSetupCard() {
     <View style={styles.setup}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <MaterialIcons name="warning" size={24} color={colors.danger} />
-        <Text style={[styles.setupTitle, { flex: 1 }]}>Calls may not ring on this phone</Text>
+        <Text style={[styles.setupTitle, { flex: 1 }]}>{t('home.mayNotRing')}</Text>
       </View>
-      <Text style={styles.sub}>A setting Hello Bheta needs is switched off. It takes a minute to fix.</Text>
+      <Text style={styles.sub}>{t('home.settingOff')}</Text>
       <Pressable style={styles.stepButton} onPress={() => router.push('/setup')}>
-        <Text style={styles.stepButtonText}>Fix now</Text>
+        <Text style={styles.stepButtonText}>{t('home.fixNow')}</Text>
       </Pressable>
     </View>
   );
@@ -170,12 +177,13 @@ function CallSetupCard() {
 type Ringing = { call_id: string; call_type: 'audio' | 'video'; student_name: string };
 
 function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
+  const t = useT();
   return (
     <View style={styles.incoming}>
       <MaterialIcons name={call.call_type === 'video' ? 'videocam' : 'call'} size={30} color="#fff" />
       <View style={{ flex: 1 }}>
-        <Text style={styles.incomingTitle}>{call.student_name} is calling</Text>
-        <Text style={styles.incomingSub}>{call.call_type === 'video' ? 'Video call' : 'Audio call'}</Text>
+        <Text style={styles.incomingTitle}>{t('home.calling', { name: call.student_name })}</Text>
+        <Text style={styles.incomingSub}>{t(call.call_type === 'video' ? 'home.videoCall' : 'home.audioCall')}</Text>
       </View>
       <Pressable
         style={[styles.incomingButton, { backgroundColor: colors.danger }]}
@@ -200,6 +208,7 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
 function StudentCard({ student }: { student: Student }) {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useT();
 
   async function callMe() {
     setBusy(true);
@@ -208,7 +217,7 @@ function StudentCard({ student }: { student: Student }) {
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     if (!data.ok) return setMsg({ text: data.error, ok: false });
-    setMsg({ text: `Sent. ${student.name} will see it the next time they log in at a kiosk.`, ok: true });
+    setMsg({ text: t('home.sent', { name: student.name }), ok: true });
   }
 
   return (
@@ -216,9 +225,9 @@ function StudentCard({ student }: { student: Student }) {
       <View style={styles.card}>
         <Text style={styles.studentName}>{student.name}</Text>
         <Text style={styles.sub}>
-          ID {student.code} · you are "{student.my_name}" (contact {student.slot})
+          {t('home.idLine', { code: student.code, myName: student.my_name, slot: student.slot })}
         </Text>
-        {student.is_blocked ? <Text style={styles.lowText}>This ID is blocked by the college for now.</Text> : null}
+        {student.is_blocked ? <Text style={styles.lowText}>{t('home.blocked')}</Text> : null}
       </View>
 
       {/* "Call me": a message shown on the kiosk */}
@@ -227,7 +236,7 @@ function StudentCard({ student }: { student: Student }) {
         onPress={callMe}
         style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
         <MaterialIcons name="notifications-active" size={26} color="#fff" />
-        <Text style={styles.callMeText}>Ask {student.name} to call me</Text>
+        <Text style={styles.callMeText}>{t('home.askCall', { name: student.name })}</Text>
       </Pressable>
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
     </>
@@ -243,34 +252,38 @@ type RecentCall = {
   seconds: number;
 };
 
+type T = (key: StringKey, vars?: Record<string, string | number>) => string;
+
 // "3 min 05 sec" / "45 sec"
-function duration(secs: number) {
+function duration(secs: number, t: T) {
   const m = Math.floor(secs / 60);
   const s = secs % 60;
-  return m > 0 ? `${m} min ${String(s).padStart(2, '0')} sec` : `${s} sec`;
+  return m > 0 ? t('home.minSec', { m, s: String(s).padStart(2, '0') }) : t('home.sec', { s });
 }
 
 // "Today, 4:05 pm" / "Yesterday, 9:30 am" / "Sat 14 Nov, 6:10 pm"
-function when(iso: string) {
+// (the date and time themselves stay in English digits for now)
+function when(iso: string, t: T) {
   const d = new Date(iso);
   const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true });
   const day = (x: Date) => x.toDateString();
   const today = new Date();
   const yesterday = new Date(Date.now() - 86400000);
-  if (day(d) === day(today)) return `Today, ${time}`;
-  if (day(d) === day(yesterday)) return `Yesterday, ${time}`;
+  if (day(d) === day(today)) return t('home.today', { time });
+  if (day(d) === day(yesterday)) return t('home.yesterday', { time });
   return `${d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
 }
 
 // The calls of the last 7 days: name, how long, date and time.
 function RecentCalls({ calls }: { calls: RecentCall[] | null }) {
+  const t = useT();
   if (!calls) return null;
   return (
     <View style={{ marginTop: 28 }}>
-      <Text style={styles.section}>Recent calls (last 7 days)</Text>
+      <Text style={styles.section}>{t('home.recent')}</Text>
       {calls.length === 0 ? (
         <View style={styles.card}>
-          <Text style={styles.sub}>No calls in the last 7 days.</Text>
+          <Text style={styles.sub}>{t('home.noCalls')}</Text>
         </View>
       ) : (
         <View style={[styles.card, { paddingVertical: 4 }]}>
@@ -286,10 +299,12 @@ function RecentCalls({ calls }: { calls: RecentCall[] | null }) {
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.callName}>{c.student_name}</Text>
-                  <Text style={styles.callWhen}>{when(c.created_at)}</Text>
+                  <Text style={styles.callWhen}>{when(c.created_at, t)}</Text>
                 </View>
                 <Text style={[styles.callTime, missed && { color: colors.danger }]}>
-                  {talked ? duration(c.seconds) : c.outcome === 'declined' ? 'Declined' : c.outcome === 'ringing' ? 'Ringing' : 'Missed'}
+                  {talked
+                    ? duration(c.seconds, t)
+                    : t(c.outcome === 'declined' ? 'home.declined' : c.outcome === 'ringing' ? 'home.ringing' : 'home.missed')}
                 </Text>
               </View>
             );

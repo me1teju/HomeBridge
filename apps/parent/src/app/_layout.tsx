@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { AlertBanner } from '@/components/AlertBanner';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { LanguageProvider, useLanguage } from '@/lib/language';
 import {
   isCallScreenOpen,
   isTestCall,
@@ -21,6 +22,7 @@ import { colors } from '@/lib/theme';
 function Screens() {
   const { ready, home, needsProfile } = useAuth();
   const loggedIn = home !== null;
+  const { chosen: languageChosen } = useLanguage();
 
   // A call answered on the ring screen, waiting for the call screen to open.
   const [answeredCall, setAnsweredCall] = useState<string | null>(null);
@@ -52,6 +54,13 @@ function Screens() {
     }, 50);
     return () => clearTimeout(t);
   }, [ready, loggedIn, openSetup]);
+
+  // First time the app is opened on this phone: let the parent pick a language.
+  useEffect(() => {
+    if (!ready || loggedIn || languageChosen !== false) return;
+    const t = setTimeout(() => router.push('/language'), 50);
+    return () => clearTimeout(t);
+  }, [ready, loggedIn, languageChosen]);
 
   useEffect(() => {
     if (!ready || !loggedIn || !openNotices) return;
@@ -121,6 +130,9 @@ function Screens() {
           <Stack.Screen name="setup" />
           <Stack.Screen name="delete-account" />
         </Stack.Protected>
+
+        {/* Always open */}
+        <Stack.Screen name="language" />
       </Stack>
       {/* Missed-call / low-balance alerts that arrive while the app is open */}
       <AlertBanner enabled={loggedIn} />
@@ -130,9 +142,11 @@ function Screens() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <Screens />
-      <StatusBar style="dark" />
-    </AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
+        <Screens />
+        <StatusBar style="dark" />
+      </AuthProvider>
+    </LanguageProvider>
   );
 }
