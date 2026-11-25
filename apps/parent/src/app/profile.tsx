@@ -41,7 +41,7 @@ export default function ProfileScreen() {
       />
       <Message
         kind="success"
-        text="Use the same number you gave the college. That is how we link you to your child."
+        text="Use the mobile number your child's college office has added. That is how we link you to your child. Other numbers can't sign up."
       />
       <Message text={error} />
       <Button title="Finish" onPress={onSave} busy={busy} />

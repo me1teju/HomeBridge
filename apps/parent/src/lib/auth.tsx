@@ -32,9 +32,11 @@ type AuthState = {
   needsProfile: boolean; // email confirmed, but phone/name not saved yet
   loggedOutMessage: string | null;
   signIn: (phone: string, password: string) => Promise<string | null>;
+  // null = this number may sign up; otherwise the reason it can't
+  checkSignUpNumber: (phone: string) => Promise<string | null>;
   // null = code sent; 'exists' = this email already has an account (go to sign in)
   signUp: (email: string, password: string) => Promise<string | null | 'exists'>;
-  confirmSignUp: (email: string, code: string) => Promise<string | null>;
+  confirmSignUp: (email: string, code: string, phone: string) => Promise<string | null>;
   resendSignUpCode: (email: string) => Promise<string | null>;
   saveProfile: (name: string, phone: string) => Promise<string | null>;
   sendResetCode: (email: string) => Promise<string | null>;
@@ -172,20 +174,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return error ? friendly(error) : null;
   }
 
-  // Sign up, step 2: the code from the email → logged in (then save phone + name).
-  async function confirmSignUp(email: string, code: string) {
+  // Sign up, before any email is sent: may this mobile number sign up?
+  // (It must be a student's contact and not have an account yet; the server decides.)
+  async function checkSignUpNumber(phone: string) {
+    const { error } = await supabase.rpc('parent_signup_check', { p_phone: phone });
+    if (!error) return null;
+    if (/fetch|network/i.test(error.message)) return 'Could not check the number. Please check your internet and try again.';
+    return error.message;
+  }
+
+  // Sign up, last step: the code from the email → logged in → save the mobile number
+  // (the login ID). The server uses the name the college office gave this contact.
+  // If saving the number fails, the "your details" screen opens so they can try again.
+  async function confirmSignUp(email: string, code: string, phone: string) {
     busyAuth.current = true;
     try {
       const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'signup' });
       if (error) return 'That code is wrong or has expired. Use the code from the newest email.';
-      setNeedsProfile(true);
+      const { error: saveError } = await supabase.rpc('register_parent', { p_phone: phone, p_full_name: '' });
+      if (saveError) {
+        setNeedsProfile(true);
+        return null;
+      }
+      await claimThisPhone();
+      setLoggedOutMessage(null);
+      await refresh();
       return null;
     } finally {
       busyAuth.current = false;
     }
   }
 
-  // Sign up, step 3: phone number + name (the phone number is the login ID).
+  // Backup "your details" screen: phone number + name (the phone number is the login ID).
   async function saveProfile(name: string, phone: string) {
     const { error } = await supabase.rpc('register_parent', { p_phone: phone, p_full_name: name });
     if (error) return error.message;
@@ -233,6 +253,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         needsProfile,
         loggedOutMessage,
         signIn,
+        checkSignUpNumber,
         signUp,
         confirmSignUp,
         resendSignUpCode,
