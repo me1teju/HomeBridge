@@ -254,12 +254,20 @@ function RemoveCard({ zone }: { zone: Zone }) {
   const [msg, setMsg] = useState<string | null>(null);
 
   async function onRemove() {
+    // A zone with students needs a zone to take them over (the server checks this too).
+    if (zone.students > 0 && !moveTo) {
+      return setMsg(`This zone still has ${zone.students} student${zone.students === 1 ? '' : 's'}. Choose a zone to take them over.`);
+    }
+    const things = [
+      zone.kiosks > 0 ? `${zone.kiosks} kiosk${zone.kiosks === 1 ? '' : 's'}` : '',
+      zone.students > 0 ? `${zone.students} student${zone.students === 1 ? '' : 's'} (with their balances)` : '',
+    ].filter(Boolean).join(' and ');
     const ok = await confirm(
       `Remove ${zone.login_id}?`,
-      (zone.kiosks > 0
+      (things
         ? moveTo
-          ? `Its ${zone.kiosks} kiosk${zone.kiosks === 1 ? '' : 's'} will move to the zone you chose. `
-          : `Its ${zone.kiosks} kiosk${zone.kiosks === 1 ? '' : 's'} will have no zone. `
+          ? `Its ${things} will move to the zone you chose. `
+          : `Its ${things} will have no zone. `
         : '') + 'The zone can\'t log in any more. Its past recharges stay in History. This can\'t be undone.',
       'Remove',
     );
@@ -277,16 +285,17 @@ function RemoveCard({ zone }: { zone: Zone }) {
       <Text style={styles.help}>
         For good, e.g. when a zone is closed. The Zone ID becomes free to use again.
       </Text>
-      {zone.kiosks > 0 ? (
+      {zone.kiosks > 0 || zone.students > 0 ? (
         <>
           <Text style={styles.label}>
-            Move its {zone.kiosks} kiosk{zone.kiosks === 1 ? '' : 's'} to:
+            Move its {zone.kiosks} kiosk{zone.kiosks === 1 ? '' : 's'} and {zone.students} student
+            {zone.students === 1 ? '' : 's'} to:
           </Text>
           <OperatorSelect
             label="Zone"
             value={moveTo}
             onChange={setMoveTo}
-            noneLabel="No zone (assign later)"
+            noneLabel={zone.students > 0 ? 'Choose a zone' : 'No zone (assign later)'}
             operatorsOnly
             activeOnly
             excludeId={zone.id}

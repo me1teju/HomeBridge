@@ -22,7 +22,15 @@ begin
   update public.calls set status = 'ended', ended_at = now() where status in ('ringing', 'connected');
   update public.kiosk_sessions set ended_at = now() where ended_at is null;
 
-  insert into public.students (student_code, full_name) values ('ZZGRACE-01', 'Grace Test') returning id into s1;
+  -- Students can log in only at kiosks of their own zone: put both kiosks and the
+  -- student in one zone for this test (rolled back like everything else).
+  update public.kiosks
+     set operator_id = (select id from public.staff where role = 'operator' and deleted_at is null
+                         order by login_id limit 1)
+   where id in (k1.id, k2.id);
+  insert into public.students (student_code, full_name, zone_id)
+  values ('ZZGRACE-01', 'Grace Test', (select operator_id from public.kiosks where id = k1.id))
+  returning id into s1;
   update public.students set balance = 100 where id = s1;
   insert into public.student_contacts (student_id, slot, contact_name, phone) values
     (s1, 1, 'Parent A', '+919000000201'),

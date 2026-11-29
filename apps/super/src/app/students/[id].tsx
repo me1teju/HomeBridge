@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { OperatorSelect } from '@/components/OperatorSelect';
 import { RechargeCard } from '@/components/RechargeCard';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
@@ -30,7 +31,7 @@ export default function StudentScreen() {
     const [s, c, f] = await Promise.all([
       supabase
         .from('students')
-        .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
+        .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at, zone_id')
         .eq('id', id)
         .is('deleted_at', null)
         .maybeSingle(),
@@ -97,6 +98,8 @@ export default function StudentScreen() {
 
       <DetailsCard student={student} onSaved={load} />
 
+      <ZoneCard student={student} onSaved={load} />
+
       <Card title="Contacts (up to 5)">
         <Text style={styles.help}>
           These are the only numbers this student can call. Adding a contact costs {CONTACT_FEE} tokens (changing a
@@ -157,6 +160,44 @@ function DetailsCard({ student, onSaved }: { student: Student; onSaved: () => vo
       <Field label="Full name" value={name} onChangeText={setName} autoCapitalize="words" editable={!busy} />
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
       <Button title="Save details" onPress={onSave} disabled={!changed} busy={busy} />
+    </Card>
+  );
+}
+
+// ---- Zone: where the student can log in and who can recharge them ------
+// Only super users can move a student; the balance goes along.
+function ZoneCard({ student, onSaved }: { student: Student; onSaved: () => void }) {
+  const [zoneId, setZoneId] = useState<string | null>(student.zone_id ?? null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const changed = zoneId !== null && zoneId !== student.zone_id;
+
+  async function onMove() {
+    const ok = await confirm(
+      `Move ${student.student_code} to another zone?`,
+      `The balance (${prettyTokens(student.balance)} tokens) and contacts go along. From now on the student can log in ` +
+        "only at the new zone's kiosks, and only the new zone's team can see and recharge them. " +
+        'If they are logged in at a kiosk of the old zone, they are logged out.',
+      'Move',
+    );
+    if (!ok) return;
+    setBusy(true);
+    setMsg(null);
+    const { error } = await supabase.rpc('super_set_student_zone', { p_student_id: student.id, p_zone_id: zoneId });
+    setBusy(false);
+    if (error) return setMsg({ text: error.message, ok: false });
+    setMsg({ text: 'Moved.', ok: true });
+    onSaved();
+  }
+
+  return (
+    <Card title="Zone">
+      <Text style={styles.help}>
+        The student can log in only at this zone's kiosks, and only this zone's team can see and recharge them.
+      </Text>
+      <OperatorSelect label="Zone" value={zoneId} onChange={setZoneId} noneLabel="No zone" operatorsOnly activeOnly />
+      {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
+      <Button title="Move to this zone" onPress={onMove} disabled={!changed} busy={busy} />
     </Card>
   );
 }

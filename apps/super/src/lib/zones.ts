@@ -11,6 +11,7 @@ export type Zone = {
   pin_set_at: string | null;
   locked_until: string | null; // locked after 5 wrong PINs
   kiosks: number;
+  students: number; // students in this zone (not deleted)
   created_at: string;
 };
 

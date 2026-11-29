@@ -25,7 +25,8 @@ begin
   values (v_zone, 'Audit Test Zone', 'operator', 'ZZAUD-99', true);
   insert into auth.sessions (id, user_id, created_at, updated_at)
   values (gen_random_uuid(), v_zone, now(), now());
-  insert into public.students (student_code, full_name) values ('ZZAUD-01', 'Audit Test')
+  -- The student is in the test zone (zones can only recharge their own students).
+  insert into public.students (student_code, full_name, zone_id) values ('ZZAUD-01', 'Audit Test', v_zone)
   returning id into v_s;
 
   -- 0. The check starts clean: no student differs (the old differences were recorded at the start).

@@ -8,6 +8,7 @@ export type Student = {
   is_blocked: boolean;
   blocked_reason: string | null;
   created_at: string;
+  zone_id?: string | null; // the student's zone (read only on the student page)
 };
 
 export type Contact = {

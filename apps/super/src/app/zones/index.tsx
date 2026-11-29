@@ -44,7 +44,7 @@ export default function ZonesScreen() {
             <Text style={styles.zoneId}>{z.login_id}</Text>
             <Text style={styles.name}>{z.name}</Text>
             <Text style={styles.sub}>
-              {z.kiosks} kiosk{z.kiosks === 1 ? '' : 's'}
+              {z.kiosks} kiosk{z.kiosks === 1 ? '' : 's'} · {z.students} student{z.students === 1 ? '' : 's'}
             </Text>
           </View>
           <View style={styles.badges}>

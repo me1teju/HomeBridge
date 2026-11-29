@@ -1,15 +1,19 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
+import { OperatorSelect } from '@/components/OperatorSelect';
 import { Button, Card, Field, Message, Page } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 
 export default function NewStudentScreen() {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  // Every student belongs to one zone: they log in only at that zone's kiosks,
+  // and only that zone's team (and super users) can see and recharge them.
+  const [zoneId, setZoneId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const canSave = code.trim() !== '' && name.trim() !== '';
+  const canSave = code.trim() !== '' && name.trim() !== '' && zoneId !== null;
 
   async function onSave() {
     if (!canSave || busy) return;
@@ -19,6 +23,7 @@ export default function NewStudentScreen() {
     const { data, error } = await supabase.rpc('create_student', {
       p_student_code: code,
       p_full_name: name,
+      p_zone_id: zoneId,
     });
     setBusy(false);
     if (error) return setError(error.message);
@@ -46,6 +51,14 @@ export default function NewStudentScreen() {
           autoCapitalize="words"
           editable={!busy}
           onSubmitEditing={onSave}
+        />
+        <OperatorSelect
+          label="Zone"
+          value={zoneId}
+          onChange={setZoneId}
+          noneLabel="Choose a zone"
+          operatorsOnly
+          activeOnly
         />
         <Message text={error} />
         <Button title="Add student" onPress={onSave} disabled={!canSave} busy={busy} />
