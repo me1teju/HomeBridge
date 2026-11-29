@@ -260,7 +260,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 
 Every decision, with dates and reasons, is in [docs/decisions.md](docs/decisions.md), along with the open questions. **Read the matching note there before changing an area** (billing, conferences, zones, ringing, lockdown, contact fees…), and add new decisions there. The ones most likely to be broken by accident:
 
-- **Parent app languages brought back (owner, 2026-11-25):** 7 languages, text in `apps/parent/src/lib/strings.ts` (use `useT()`; new screen text goes there, English first). Other apps stay English.
+- **Parent app languages brought back (owner, 2026-11-25):** 8 languages (Gujarati added 2026-11-29), text in `apps/parent/src/lib/strings.ts` (use `useT()`; new screen text goes there, English first). Other apps stay English.
 - **Postponed (owner, 2026-11-19):** languages in the kiosk/admin/super apps, SMS join links, and SMS messages of any kind. Don't build them or treat them as blockers until the owner brings them back.
 - **WhatsApp brought back (owner, 2026-11-25):** sign-up and forgot-password codes, app download links and missed-call messages go to parents on WhatsApp; email codes stay as the fallback (details in docs/decisions.md).
 - **Don't re-add without asking:** keeping a call alive after the parent app is swiped away (dropped 2026-11-17), and CallKeep ringing (replaced by our own `call-ring` module).

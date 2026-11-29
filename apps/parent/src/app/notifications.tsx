@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/lib/auth';
+import { useT } from '@/lib/language';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
@@ -15,19 +16,20 @@ type Notice = {
   students: { full_name: string } | null;
 };
 
-function ago(iso: string) {
+function ago(iso: string, t: ReturnType<typeof useT>) {
   const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1) return t('notif.justNow');
+  if (mins < 60) return t('notif.minAgo', { n: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return t('notif.hAgo', { n: hours });
   const days = Math.floor(hours / 24);
-  return `${days} day${days === 1 ? '' : 's'} ago`;
+  return days === 1 ? t('notif.dayAgo') : t('notif.daysAgo', { n: days });
 }
 
 export default function NotificationsScreen() {
   const { refresh } = useAuth();
   const [list, setList] = useState<Notice[] | null>(null);
+  const t = useT();
 
   useFocusEffect(
     useCallback(() => {
@@ -50,9 +52,9 @@ export default function NotificationsScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {list.length === 0 ? <Text style={styles.empty}>Nothing new.</Text> : null}
+      {list.length === 0 ? <Text style={styles.empty}>{t('notif.empty')}</Text> : null}
       {list.map((n) => {
-        const name = n.students?.full_name ?? 'Your child';
+        const name = n.students?.full_name ?? t('notif.yourChild');
         const missed = n.kind === 'missed_call';
         return (
           <View key={n.id} style={[styles.item, !n.read_at && styles.unread]}>
@@ -63,14 +65,14 @@ export default function NotificationsScreen() {
             />
             <View style={{ flex: 1 }}>
               <Text style={styles.text}>
-                {missed ? `Missed call from ${name}` : `${name}'s balance is below 20 tokens`}
+                {missed ? t('notif.missed', { name }) : t('notif.low', { name })}
               </Text>
-              <Text style={styles.time}>{ago(n.created_at)}</Text>
+              <Text style={styles.time}>{ago(n.created_at, t)}</Text>
             </View>
           </View>
         );
       })}
-      <Text style={styles.note}>Notifications are removed after 7 days.</Text>
+      <Text style={styles.note}>{t('notif.note')}</Text>
     </ScrollView>
   );
 }

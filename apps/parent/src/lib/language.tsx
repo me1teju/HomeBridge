@@ -20,6 +20,7 @@ export const LANGUAGES: { code: Lang; letter: string; name: string; english: str
   { code: 'ml', letter: 'അ', name: 'മലയാളം', english: 'Malayalam' },
   { code: 'ta', letter: 'அ', name: 'தமிழ்', english: 'Tamil' },
   { code: 'pa', letter: 'ਅ', name: 'ਪੰਜਾਬੀ', english: 'Punjabi' },
+  { code: 'gu', letter: 'અ', name: 'ગુજરાતી', english: 'Gujarati' },
 ];
 
 type Value = {

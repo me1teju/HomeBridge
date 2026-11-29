@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { AlertBanner } from '@/components/AlertBanner';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { LanguageProvider, useLanguage } from '@/lib/language';
+import { LanguageProvider, useLanguage, useT } from '@/lib/language';
 import {
   isCallScreenOpen,
   isTestCall,
@@ -23,6 +23,7 @@ function Screens() {
   const { ready, home, needsProfile } = useAuth();
   const loggedIn = home !== null;
   const { chosen: languageChosen } = useLanguage();
+  const t = useT();
 
   // A call answered on the ring screen, waiting for the call screen to open.
   const [answeredCall, setAnsweredCall] = useState<string | null>(null);
@@ -125,7 +126,7 @@ function Screens() {
         {/* Logged in */}
         <Stack.Protected guard={loggedIn}>
           <Stack.Screen name="index" />
-          <Stack.Screen name="notifications" options={{ headerShown: true, title: 'Notifications' }} />
+          <Stack.Screen name="notifications" options={{ headerShown: true, title: t('notif.title') }} />
           <Stack.Screen name="call" options={{ gestureEnabled: false }} />
           <Stack.Screen name="setup" />
           <Stack.Screen name="delete-account" />
