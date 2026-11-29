@@ -1,8 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Tour, useTour, type ViewRef } from '@/components/Tour';
 import { Message } from '@/components/ui';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
@@ -19,6 +20,17 @@ export default function HomeScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
   const t = useT();
+  const tour = useTour();
+  // Things the tour points at, and the scroll position so it can scroll to them.
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollY = useRef(0);
+  const childRef = useRef<ViewRef>(null);
+  const callMeRef = useRef<ViewRef>(null);
+  const bellRef = useRef<ViewRef>(null);
+  const recentRef = useRef<ViewRef>(null);
+  const testRef = useRef<ViewRef>(null);
+  const langRef = useRef<ViewRef>(null);
+  const againRef = useRef<ViewRef>(null);
 
   // Recent calls (last 7 days), fetched by the server for this parent only.
   const [calls, setCalls] = useState<RecentCall[] | null>(null);
@@ -56,6 +68,9 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       <ScrollView
+        ref={scrollRef}
+        scrollEventThrottle={16}
+        onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -74,13 +89,14 @@ export default function HomeScreen() {
             <Text style={styles.sub}>{home.parent.phone.replace(/^\+91/, '+91 ')}</Text>
           </View>
           <Pressable
+            ref={langRef}
             onPress={() => router.push('/language')}
             style={[styles.bell, { marginRight: 10 }]}
             accessibilityRole="button"
             accessibilityLabel={t('lang.button')}>
             <MaterialIcons name="translate" size={24} color={colors.primary} />
           </Pressable>
-          <Pressable onPress={() => router.push('/notifications')} style={styles.bell}>
+          <Pressable ref={bellRef} onPress={() => router.push('/notifications')} style={styles.bell}>
             <MaterialIcons name="notifications-none" size={26} color={colors.primary} />
             {home.unread > 0 ? (
               <View style={styles.badge}>
@@ -90,7 +106,7 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {CALLS_SUPPORTED ? <CallSetupCard /> : null}
+        {CALLS_SUPPORTED ? <CallSetupCard targetRef={testRef} /> : null}
 
         {ringing.map((r) => (
           <IncomingCard key={r.call_id} call={r} onDone={() => setRinging((l) => l.filter((x) => x.call_id !== r.call_id))} />
@@ -119,11 +135,18 @@ export default function HomeScreen() {
               </View>
             ) : null}
 
-            <StudentCard student={selected} />
+            <StudentCard student={selected} cardRef={childRef} callMeRef={callMeRef} />
           </>
         )}
 
-        <RecentCalls calls={calls} />
+        <View ref={recentRef} collapsable={false}>
+          <RecentCalls calls={calls} />
+        </View>
+
+        <Pressable ref={againRef} style={styles.showTour} onPress={tour.show}>
+          <MaterialIcons name="help-outline" size={20} color={colors.primary} />
+          <Text style={styles.testLinkText}>{t('home.showTour')}</Text>
+        </Pressable>
 
         <Pressable
           style={styles.logout}
@@ -136,6 +159,26 @@ export default function HomeScreen() {
           <Text style={styles.deleteAccountText}>{t('home.delete')}</Text>
         </Pressable>
       </ScrollView>
+      {/* Hidden while a call is ringing, so the Answer button is never covered */}
+      {tour.open && ringing.length === 0 ? (
+        <Tour
+          targets={{
+            child: students.length > 0 ? childRef : undefined,
+            callMe: students.length > 0 ? callMeRef : undefined,
+            bell: bellRef,
+            recent: students.length > 0 ? recentRef : undefined,
+            test: CALLS_SUPPORTED ? testRef : undefined,
+            lang: langRef,
+            again: againRef,
+          }}
+          scrollRef={scrollRef}
+          scrollY={scrollY}
+          onClose={() => {
+            tour.close();
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -143,7 +186,7 @@ export default function HomeScreen() {
 // "Get ready for calls" (app/setup.tsx): a warning card while something that
 // stops calls from ringing is still off, otherwise a small "test call" link.
 // Checked again whenever the home screen is shown (e.g. back from Settings).
-function CallSetupCard() {
+function CallSetupCard({ targetRef }: { targetRef: RefObject<ViewRef | null> }) {
   const [needsFix, setNeedsFix] = useState(false);
   const t = useT();
   useFocusEffect(
@@ -154,14 +197,14 @@ function CallSetupCard() {
 
   if (!needsFix) {
     return (
-      <Pressable style={styles.testLink} onPress={() => router.push({ pathname: '/setup', params: { only: 'test' } })}>
+      <Pressable ref={targetRef} style={styles.testLink} onPress={() => router.push({ pathname: '/setup', params: { only: 'test' } })}>
         <MaterialIcons name="ring-volume" size={20} color={colors.primary} />
         <Text style={styles.testLinkText}>{t('home.testCall')}</Text>
       </Pressable>
     );
   }
   return (
-    <View style={styles.setup}>
+    <View ref={targetRef} style={styles.setup}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <MaterialIcons name="warning" size={24} color={colors.danger} />
         <Text style={[styles.setupTitle, { flex: 1 }]}>{t('home.mayNotRing')}</Text>
@@ -205,7 +248,15 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
   );
 }
 
-function StudentCard({ student }: { student: Student }) {
+function StudentCard({
+  student,
+  cardRef,
+  callMeRef,
+}: {
+  student: Student;
+  cardRef: RefObject<ViewRef | null>;
+  callMeRef: RefObject<ViewRef | null>;
+}) {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const t = useT();
@@ -222,7 +273,7 @@ function StudentCard({ student }: { student: Student }) {
 
   return (
     <>
-      <View style={styles.card}>
+      <View ref={cardRef} style={styles.card}>
         <Text style={styles.studentName}>{student.name}</Text>
         <Text style={styles.sub}>
           {t('home.idLine', { code: student.code, myName: student.my_name, slot: student.slot })}
@@ -232,6 +283,7 @@ function StudentCard({ student }: { student: Student }) {
 
       {/* "Call me": a message shown on the kiosk */}
       <Pressable
+        ref={callMeRef}
         disabled={busy}
         onPress={callMe}
         style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
@@ -408,7 +460,8 @@ const styles = StyleSheet.create({
   callName: { fontSize: 16, fontWeight: '700', color: colors.text },
   callWhen: { fontSize: 13, color: colors.muted, marginTop: 2 },
   callTime: { fontSize: 14, fontWeight: '700', color: colors.text },
-  logout: { marginTop: 32, alignSelf: 'center', padding: 10 },
+  showTour: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', marginTop: 28, padding: 10 },
+  logout: { marginTop: 8, alignSelf: 'center', padding: 10 },
   logoutText: { color: colors.danger, fontWeight: '700', fontSize: 15 },
   deleteAccount: { alignSelf: 'center', padding: 8 },
   deleteAccountText: { color: colors.muted, fontSize: 13, textDecorationLine: 'underline' },
