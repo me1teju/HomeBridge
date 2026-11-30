@@ -80,7 +80,7 @@ function apnsKey(): ApnsKey | null {
   if (!p8 || !keyId || !teamId) return null; // not set up yet: iPhones fall back to Firebase
   return { p8, keyId, teamId, host: Deno.env.get('APNS_HOST') ?? 'api.push.apple.com' };
 }
-const APNS_TOPIC = 'com.homebridge.parent.voip';
+const APNS_TOPIC = 'com.hellobheta.parent.voip'; // iPhone app ID + .voip (com.homebridge.parent was taken on Apple, 2026-11-30)
 
 let cachedApnsJwt: { value: string; made: number } | null = null;
 async function apnsJwt(k: ApnsKey) {
