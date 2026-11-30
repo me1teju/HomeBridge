@@ -7,7 +7,7 @@ import UIKit
 public class CallRingModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CallRing")
-    Events("onAnswer", "onDecline", "onHangUp", "onVoipToken")
+    Events("onAnswer", "onDecline", "onHangUp", "onVoipToken", "onMute")
 
     OnCreate {
       DispatchQueue.main.async { CallRingManager.shared.start() } // normally already started by CallRingAppDelegate
@@ -32,6 +32,14 @@ public class CallRingModule: Module {
     Function("endCall") { (callId: String) in
       DispatchQueue.main.async { CallRingManager.shared.endCall(callId: callId) }
     }
+    // Mute pressed in the app → same on Apple's call screen.
+    Function("setCallMuted") { (muted: Bool) in
+      DispatchQueue.main.async { CallRingManager.shared.setMuted(muted) }
+    }
+    // Call sound: Speaker / Phone (earpiece) / Earphones / Bluetooth (CallAudio.swift).
+    Function("audioRoutes") { () -> [String] in CallAudio.available() }
+    Function("audioRoute") { () -> String in CallAudio.current() }
+    Function("setAudioRoute") { (route: String) in CallAudio.select(route) }
     // This iPhone's VoIP address (null until iOS gives one).
     Function("voipToken") { () -> String? in CallRingManager.shared.voipToken }
 

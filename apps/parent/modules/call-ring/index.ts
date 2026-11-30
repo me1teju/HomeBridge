@@ -22,6 +22,11 @@ type CallRingModule = {
   requestMedia?(): Promise<boolean>;
   endCall?(callId: string): void;
   voipToken?(): string | null;
+  audioRoutes?(): string[];
+  audioRoute?(): string;
+  setAudioRoute?(route: string): void;
+  setCallMuted?(muted: boolean): void;
+  addListener(event: 'onMute', fn: (e: { callId: string; muted: boolean }) => void): { remove(): void };
   addListener(event: 'onDecline' | 'onHangUp', fn: (e: { callId: string }) => void): { remove(): void };
   addListener(event: 'onVoipToken', fn: (e: { token: string }) => void): { remove(): void };
 };
@@ -48,6 +53,16 @@ export const requestMedia = async () => (mod?.requestMedia ? mod.requestMedia() 
 export const endCall = (callId: string) => mod?.endCall?.(callId);
 // iPhone: this phone's VoIP address for ringing (null on Android / not known yet).
 export const voipToken = () => mod?.voipToken?.() ?? null;
+// iPhone (builds from 2026-11-30): call sound outputs. null = this build can't do it.
+export const audioRoutes = () => mod?.audioRoutes?.() ?? null;
+export const audioRoute = () => mod?.audioRoute?.() ?? null;
+export const canChooseAudioRoute = () => !!mod?.setAudioRoute;
+export const setAudioRoute = (route: string) => mod?.setAudioRoute?.(route);
+// iPhone (builds from 2026-11-30): keep the app's mute and Apple's call screen mute the same.
+export const setCallMuted = (muted: boolean) => mod?.setCallMuted?.(muted);
+export function onCallMuted(fn: (muted: boolean) => void) {
+  return mod?.setCallMuted ? mod.addListener('onMute', (e) => fn(e.muted)) : undefined;
+}
 export function onVoipToken(fn: (token: string) => void) {
   return mod?.voipToken ? mod.addListener('onVoipToken', (e) => fn(e.token)) : undefined;
 }

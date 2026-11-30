@@ -8,7 +8,7 @@
     "scheme": "homebridge",
     "userInterfaceStyle": "light",
     "ios": {
-      "bundleIdentifier": "com.homebridge.parent",
+      "bundleIdentifier": "com.hellobheta.parent",
       "bitcode": false,
       "supportsTablet": false,
       "googleServicesFile": "./GoogleService-Info.plist",

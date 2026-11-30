@@ -164,6 +164,9 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     if callId != nil { answered.insert(action.callUUID) }
     if let callId = callId { pendingAnswer = callId } // kept until JS takes it (takePendingAnswer)
     lock.unlock()
+    // Get the sound ready BEFORE telling CallKit we answered (Apple's advice):
+    // a call sound type, and WebRTC waits for CallKit to switch the sound on (didActivate).
+    Self.prepareCallAudio()
     action.fulfill()
     guard let callId = callId else { return }
     emit?("onAnswer", ["callId": callId])
@@ -182,6 +185,30 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     emit?(wasAnswered ? "onHangUp" : "onDecline", ["callId": callId])
   }
 
+  // Mute on Apple's call screen (or the earphones' button). It MUST be answered
+  // (fulfill): unanswered, Apple undoes it, which made the button flick on and off
+  // with a beep in Bluetooth earphones (2026-11-30). JS mutes the app to match.
+  func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
+    lock.lock()
+    let callId = callIds[action.callUUID]
+    lock.unlock()
+    action.fulfill()
+    guard let callId = callId else { return }
+    emit?("onMute", ["callId": callId, "muted": action.isMuted])
+  }
+
+  // Mute pressed in the app: show the same on Apple's call screen.
+  func setMuted(_ muted: Bool) {
+    lock.lock()
+    let calls = Array(answered)
+    lock.unlock()
+    for uuid in calls {
+      callController.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: muted))) { error in
+        if let error = error { NSLog("HomeBridge: couldn't show mute on the call screen: \(error.localizedDescription)") }
+      }
+    }
+  }
+
   func providerDidReset(_ provider: CXProvider) {
     lock.lock()
     callIds.removeAll()
@@ -190,14 +217,50 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
   }
 
   // CallKit turns the call's sound on and off. The calling engine (WebRTC, inside
-  // LiveKit) must be told, or a call answered on the lock screen has no sound.
+  // LiveKit) must be told, or the call has no sound at all (2026-11-30: first real
+  // iPhone call was silent both ways). WebRTC is put in "manual" mode when a call is
+  // answered, so it waits for CallKit, and is switched on here ("isAudioEnabled").
   // Found by name so this module doesn't depend on LiveKit's own code.
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-    Self.webRTCAudioSession()?.perform(NSSelectorFromString("audioSessionDidActivate:"), with: audioSession)
+    guard let rtc = Self.webRTCAudioSession() else { return }
+    rtc.perform(NSSelectorFromString("audioSessionDidActivate:"), with: audioSession)
+    Self.set(rtc, "isAudioEnabled", true)
+    // Start on the loudspeaker, unless earphones (Bluetooth or wired) are connected.
+    if CallAudio.current() == "earpiece" { CallAudio.select("speaker") }
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
-    Self.webRTCAudioSession()?.perform(NSSelectorFromString("audioSessionDidDeactivate:"), with: audioSession)
+    guard let rtc = Self.webRTCAudioSession() else { return }
+    Self.set(rtc, "isAudioEnabled", false)
+    rtc.perform(NSSelectorFromString("audioSessionDidDeactivate:"), with: audioSession)
+    // Back to normal: WebRTC handles the sound itself again for anything that isn't a CallKit call.
+    Self.set(rtc, "useManualAudio", false)
+  }
+
+  private static func prepareCallAudio() {
+    let session = AVAudioSession.sharedInstance()
+    do {
+      // A normal phone-call setting. NOT "videoChat" / "defaultToSpeaker": those keep
+      // pulling the sound back to the loudspeaker, so the earpiece and Bluetooth
+      // couldn't be chosen on Apple's call screen (2026-11-30). The loudspeaker is
+      // switched on separately in didActivate, which Apple's screen can change.
+      try session.setCategory(.playAndRecord, mode: .voiceChat, options: CallAudio.options)
+    } catch {
+      NSLog("HomeBridge: couldn't set the call sound type: \(error.localizedDescription)")
+    }
+    guard let rtc = webRTCAudioSession() else { return }
+    set(rtc, "useManualAudio", true)
+    set(rtc, "isAudioEnabled", false) // switched on in didActivate
+  }
+
+  // Sets a WebRTC switch only if it exists under that name (never crashes on a renamed one).
+  private static func set(_ obj: NSObject, _ key: String, _ value: Bool) {
+    let setter = "set" + key.prefix(1).uppercased() + String(key.dropFirst()) + ":"
+    if obj.responds(to: NSSelectorFromString(setter)) {
+      obj.setValue(value, forKey: key)
+    } else {
+      NSLog("HomeBridge: WebRTC has no \(key) switch")
+    }
   }
 
   private static func webRTCAudioSession() -> NSObject? {

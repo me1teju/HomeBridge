@@ -18,6 +18,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
+import * as Ring from '../../modules/call-ring';
+import { AudioDeviceModule, AudioEngineMuteMode } from '@livekit/react-native-webrtc';
 
 export type CallMediaProps = {
   serverUrl: string;
@@ -51,15 +53,29 @@ export default function CallMedia({
           await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
         } catch {}
       }
+      // iPhone: LiveKit's usual way of muting the microphone is copied by Apple's
+      // call screen, which then flicked its mute button on and off (2026-11-30).
+      // This way of muting stays inside the app.
+      if (Platform.OS === 'ios') {
+        try {
+          await AudioDeviceModule.setMuteMode(AudioEngineMuteMode.InputMixer);
+        } catch {}
+      }
       await AudioSession.configureAudio({
         // Bluetooth earphones (or wired ones) if connected, otherwise the loudspeaker.
         android: {
           preferredOutputList: ['bluetooth', 'headset', 'speaker'],
           audioTypeOptions: AndroidAudioTypePresets.communication,
         },
-        ios: { defaultOutput: 'speaker' },
+        // iPhone builds from 2026-11-30: the normal phone-call setting ('earpiece'),
+        // with the loudspeaker switched on separately just below. LiveKit's 'speaker'
+        // setting keeps forcing the loudspeaker, so Apple's call screen couldn't
+        // move the sound to the earpiece or Bluetooth.
+        ios: { defaultOutput: Ring.canChooseAudioRoute() ? 'earpiece' : 'speaker' },
       });
       await AudioSession.startAudioSession();
+      // Loudspeaker by default, unless earphones (Bluetooth or wired) are connected.
+      if (Platform.OS === 'ios' && Ring.audioRoute() === 'earpiece') Ring.setAudioRoute('speaker');
     })();
     return () => {
       AudioSession.stopAudioSession();
@@ -332,6 +348,28 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
   const outputRef = useRef<Output>('speaker');
   const [front, setFront] = useState(true);
 
+  // iPhone: Mute on Apple's call screen (or the earphones' button) mutes the app too.
+  // Ignored until the microphone has been on once, so the call never starts muted by mistake.
+  const micWasOn = useRef(false);
+  const micOn = useRef(false);
+  useEffect(() => {
+    micOn.current = isMicrophoneEnabled;
+    if (isMicrophoneEnabled) micWasOn.current = true;
+  }, [isMicrophoneEnabled]);
+  useEffect(() => {
+    const sub = Ring.onCallMuted((muted) => {
+      if (!micWasOn.current || micOn.current === !muted) return;
+      localParticipant.setMicrophoneEnabled(!muted).catch(() => {});
+    });
+    return () => sub?.remove();
+  }, [localParticipant]);
+
+  function toggleMute() {
+    const muted = isMicrophoneEnabled;
+    localParticipant.setMicrophoneEnabled(!muted);
+    if (Platform.OS === 'ios') Ring.setCallMuted(muted); // show the same on Apple's call screen
+  }
+
   // Android: which outputs are there right now? (Bluetooth earphones come and go.)
   //  • Bluetooth connected (already at the start, or in the middle of the call):
   //    the sound moves to Bluetooth by itself. The button can still move it away.
@@ -364,9 +402,28 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
     return () => clearInterval(t);
   }, []);
 
+  // iPhone (builds from 2026-11-30): same idea, but iPhone moves the sound itself
+  // (Bluetooth connected → Bluetooth), so the button just shows where it is now.
+  const iosRoutes = Platform.OS === 'ios' && Ring.canChooseAudioRoute();
+  useEffect(() => {
+    if (!iosRoutes) return;
+    const check = () => {
+      const list = Ring.audioRoutes();
+      const cur = Ring.audioRoute() as Output | null;
+      if (list) setAvailable(list);
+      if (cur && cur !== outputRef.current) {
+        outputRef.current = cur;
+        setOutput(cur);
+      }
+    };
+    check();
+    const t = setInterval(check, 1500);
+    return () => clearInterval(t);
+  }, [iosRoutes]);
+
   // The order the sound button goes through: Speaker -> Phone (or Earphones) -> Bluetooth.
   const choices: Output[] =
-    Platform.OS === 'android'
+    Platform.OS === 'android' || iosRoutes
       ? [
           'speaker',
           available.includes('headset') ? 'headset' : 'earpiece',
@@ -387,7 +444,9 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
   async function nextOutput() {
     const next = choices[(choices.indexOf(output) + 1) % choices.length];
     if (Platform.OS === 'android') await AudioSession.selectAudioOutput(next);
-    else await AudioSession.selectAudioOutput(next === 'speaker' ? 'force_speaker' : 'default');
+    else if (iosRoutes) {
+      Ring.setAudioRoute(next); // the loudspeaker is a separate switch, see the start of the call
+    } else await AudioSession.selectAudioOutput(next === 'speaker' ? 'force_speaker' : 'default'); // older iPhone builds
     outputRef.current = next;
     setOutput(next);
   }
@@ -402,7 +461,7 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
           icon={isMicrophoneEnabled ? 'mic' : 'mic-off'}
           label={isMicrophoneEnabled ? 'Mute' : 'Unmute'}
           off={!isMicrophoneEnabled}
-          onPress={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}
+          onPress={toggleMute}
         />
         {video ? (
           <Round
