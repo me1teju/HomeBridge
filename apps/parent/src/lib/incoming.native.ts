@@ -195,14 +195,14 @@ export function onAlertWhileOpen(handler: (a: Alert) => void) {
   alertListener = handler;
 }
 
-// Tapping a "missed call" or "low balance" alert opens the Notifications screen,
+// Tapping a "missed call" alert opens the Notifications screen,
 // whether the app was in the background or fully closed.
 let alertTapSetUp = false;
 export async function whenAlertTapped(handler: () => void) {
   if (alertTapSetUp) return;
   alertTapSetUp = true;
   const isAlert = (msg: RemoteMessage | null) =>
-    !!msg && (msg.data?.type === 'missed_call' || msg.data?.type === 'low_balance');
+    !!msg && msg.data?.type === 'missed_call';
   try {
     const m = getMessaging();
     onNotificationOpenedApp(m, (msg) => {
@@ -243,7 +243,7 @@ export async function openBatterySettings() {
   await AsyncStorage.setItem(BATTERY_KEY, 'yes');
 }
 
-// Are notifications allowed for HomeBridge? (Needed for ringing, missed-call and low-balance alerts.)
+// Are notifications allowed for HomeBridge? (Needed for ringing and missed-call alerts.)
 export async function areNotificationsOn() {
   try {
     const status = await hasPermission(getMessaging());
@@ -291,11 +291,11 @@ export async function registerForPush() {
       onTokenRefresh(m, (t: string) => supabase.rpc('parent_set_push_token', { p_token: t }));
     }
     // Pushes while the app is open. Android doesn't show alerts itself then,
-    // so missed-call / low-balance alerts go to the in-app banner.
+    // so missed-call alerts go to the in-app banner. (No token alerts to parents.)
     onMessage(m, async (msg) => {
       await handlePush(msg);
       const type = msg.data?.type;
-      if ((type === 'missed_call' || type === 'low_balance') && msg.notification?.title) {
+      if (type === 'missed_call' && msg.notification?.title) {
         alertListener?.({ title: msg.notification.title, body: msg.notification.body ?? '' });
       }
     });

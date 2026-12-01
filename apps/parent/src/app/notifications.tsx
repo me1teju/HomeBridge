@@ -7,13 +7,14 @@ import { useT } from '@/lib/language';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
-// Missed calls and low-balance alerts (removed after 7 days).
+// Missed calls (removed after 7 days). Parents are never told about tokens (owner, 2026-12-01),
+// and they can't read the students table, so names come from the home list (parent_home).
 type Notice = {
   id: number;
-  kind: 'missed_call' | 'low_balance';
+  kind: 'missed_call';
   created_at: string;
   read_at: string | null;
-  students: { full_name: string } | null;
+  student_id: string;
 };
 
 function ago(iso: string, t: ReturnType<typeof useT>) {
@@ -27,7 +28,7 @@ function ago(iso: string, t: ReturnType<typeof useT>) {
 }
 
 export default function NotificationsScreen() {
-  const { refresh } = useAuth();
+  const { home, refresh } = useAuth();
   const [list, setList] = useState<Notice[] | null>(null);
   const t = useT();
 
@@ -37,8 +38,9 @@ export default function NotificationsScreen() {
         // The database rules only return this parent's own, unexpired notifications.
         const { data } = await supabase
           .from('notifications')
-          .select('id, kind, created_at, read_at, students(full_name)')
+          .select('id, kind, created_at, read_at, student_id')
           .eq('recipient', 'parent')
+          .eq('kind', 'missed_call')
           .order('created_at', { ascending: false })
           .limit(100);
         setList((data ?? []) as unknown as Notice[]);
@@ -54,18 +56,13 @@ export default function NotificationsScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       {list.length === 0 ? <Text style={styles.empty}>{t('notif.empty')}</Text> : null}
       {list.map((n) => {
-        const name = n.students?.full_name ?? t('notif.yourChild');
-        const missed = n.kind === 'missed_call';
+        const name = home?.students.find((s) => s.student_id === n.student_id)?.name ?? t('notif.yourChild');
         return (
           <View key={n.id} style={[styles.item, !n.read_at && styles.unread]}>
-            <MaterialIcons
-              name={missed ? 'phone-missed' : 'account-balance-wallet'}
-              size={28}
-              color={missed ? colors.danger : colors.primary}
-            />
+            <MaterialIcons name="phone-missed" size={28} color={colors.danger} />
             <View style={{ flex: 1 }}>
               <Text style={styles.text}>
-                {missed ? t('notif.missed', { name }) : t('notif.low', { name })}
+                {t('notif.missed', { name })}
               </Text>
               <Text style={styles.time}>{ago(n.created_at, t)}</Text>
             </View>

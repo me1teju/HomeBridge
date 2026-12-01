@@ -31,7 +31,7 @@ const TEXT: Record<StepId, { icon: Icon; title: string; body: string; button: st
   notifications: {
     icon: 'notifications-active',
     title: 'Allow notifications',
-    body: 'So your phone rings when your child calls, and you see missed calls and low-balance alerts.',
+    body: 'So your phone rings when your child calls, and you see missed calls.',
     button: 'Allow notifications',
   },
   camera: {

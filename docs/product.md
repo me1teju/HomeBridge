@@ -88,14 +88,14 @@ The product description: who uses each app, its features and screens. Moved out 
 - **Login:** sign up or sign in when the app first opens. The user ID is the phone number, with a password. Sign-up confirms the parent's email with a code; forgot password sends a code by email. No SMS OTP (changed 2026-11-15). The app stays logged in until logout.
 - **One device at a time:** logging in on a new phone logs out the old one.
 - Linked to up to 3 student IDs, by an operator or super user only.
-- ~~See each linked student's token balance~~ (removed from the home screen, owner's decision 2026-11-16; low-balance alerts still come).
+- ~~See each linked student's token balance~~ (removed from the home screen, owner's decision 2026-11-16). Since 2026-12-01 parents see nothing about tokens at all: no low-balance alerts either.
 - Home screen shows **recent calls (last 7 days)**: student name, how long, date and time (`parent_recent_calls()`).
 - **Incoming calls ring like a phone call**, for audio and video.
   - A call counts as missed after **45 seconds** of ringing (1 minute on 2026-11-16, back to 45 s on 2026-11-17). If the student cancels before that, the parent still gets a missed-call alert (not after Decline).
   - ~~If the app doesn't answer within 30 seconds, an SMS with the join link is also sent.~~
 - ~~Parents without the app can join through the SMS link.~~ (SMS join links postponed, owner, 2026-11-19)
 - "Call me" button that sends a notification to a student ID.
-- Push notifications for missed calls and low balance (20 tokens).
+- Push notifications for missed calls.
 - No conference option. Only students can start one.
 - Logout. ~~Languages: Telugu, Hindi and English~~ (postponed, English only for now).
 
