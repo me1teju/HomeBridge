@@ -13,6 +13,7 @@ import type { StringKey } from '@/lib/strings';
 import { callsMayNotRing } from '@/lib/setup';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
+import { versionText } from '@/lib/version';
 
 // Home: the linked student(s), "Call me", and the calls of the last 7 days.
 export default function HomeScreen() {
@@ -158,6 +159,7 @@ export default function HomeScreen() {
         <Pressable style={styles.deleteAccount} onPress={() => router.push('/delete-account')}>
           <Text style={styles.deleteAccountText}>{t('home.delete')}</Text>
         </Pressable>
+        <Text style={styles.version}>{versionText()}</Text>
       </ScrollView>
       {/* Hidden while a call is ringing, so the Answer button is never covered */}
       {tour.open && ringing.length === 0 ? (
@@ -465,4 +467,5 @@ const styles = StyleSheet.create({
   logoutText: { color: colors.danger, fontWeight: '700', fontSize: 15 },
   deleteAccount: { alignSelf: 'center', padding: 8 },
   deleteAccountText: { color: colors.muted, fontSize: 13, textDecorationLine: 'underline' },
+  version: { color: colors.muted, fontSize: 12, textAlign: 'center', marginTop: 12 },
 });

@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
+import { versionText } from '@/lib/version';
 
 // Home screen of the Super app. Tiles without an href show "Coming soon".
 // History is the small icon at the top; today's cash total is the line under the name.
@@ -102,6 +103,7 @@ export default function HomeScreen() {
             {item.href ? null : <Text style={styles.soon}>Coming soon</Text>}
           </Pressable>
         ))}
+        <Text style={styles.version}>{versionText()}</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -189,4 +191,5 @@ const styles = StyleSheet.create({
   tileTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
   tileNote: { fontSize: 14, color: colors.muted, marginTop: 4 },
   soon: { fontSize: 12, color: colors.muted, marginTop: 10, fontStyle: 'italic' },
+  version: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 16 },
 });

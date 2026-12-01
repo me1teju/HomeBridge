@@ -251,6 +251,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [ ] ~~Telugu, Hindi and English in the kiosk and parent apps~~ **Postponed** (owner, 2026-11-19): English only for now
 - [ ] Test on Jio, Airtel, Vi and BSNL, on weak signal, and with balances running out mid-call
 - [ ] Have an experienced developer review security and billing
+- [ ] **Before the first store upload:** automatic build numbers in all 4 apps' `eas.json` (`cli.appVersionSource: "remote"` + `autoIncrement: true`; every app is still 1.0.0 build 1, 2026-12-01), and decide the parent Android ID (`com.homebridge.parent`, can't change once on Play). Each app shows its version at the bottom of its first screen (`src/lib/version.native.ts`: `v1.0.0 (1) · <first 8 letters of the EAS Update ID>`)
 - [ ] Publish the parent app on Play Store and App Store; share the admin and kiosk APKs
 - [ ] **Done when:** the parent app is live in both stores
 
