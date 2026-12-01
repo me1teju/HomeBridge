@@ -166,18 +166,18 @@ The full description of every app (features and screens) is in [docs/product.md]
 
 ## 4. Billing rules
 
-Tokens come off **at the start of every connected minute**, so any part of a minute costs a full minute.
+Tokens come off **at the start of every connected minute**, so any part of a minute costs a full minute. Prices changed 2026-12-01 (were video 2, audio 1.5); they live only in the server function `call_rate()` plus the kiosk price line (`apps/kiosk/src/app/home.tsx`).
 
 | Call type | Tokens per minute | 1 min 0 sec | 1 min 1 sec | 5 min 30 sec |
 |---|---|---|---|---|
-| Video | 2 | 2 | 4 | 12 |
-| Audio | 1.5 | 1.5 | 3 | 9 |
+| Video | 2.5 | 2.5 | 5 | 15 |
+| Audio | 2 | 2 | 4 | 12 |
 
 - The clock starts when the parent joins. Nothing is charged if nobody joins.
 - If a video call drops to audio mid-call, it is still charged at the video rate.
 - A conference call is billed like **separate 1-to-1 calls at the same time** (changed 2026-11-18): each family member has their **own meter** that starts when *they* join and charges the normal rate at the start of each of *their* minutes. Leaving stops only their meter; being added again starts a new meter (its first minute is charged again). All meters use the same student balance; if any due minute can't be paid, the **whole call ends**. A 1-to-1 call is unchanged.
 - The server does the deducting; the kiosk only displays it.
-- **Technical note:** audio costs 1.5 tokens a minute, so balances can be fractional. Store balances as a whole number of **half-tokens** (or as an exact decimal), never as a floating-point number.
+- **Technical note:** video costs 2.5 tokens a minute, so balances can be fractional. Store balances as a whole number of **half-tokens** (or as an exact decimal), never as a floating-point number.
 
 ---
 

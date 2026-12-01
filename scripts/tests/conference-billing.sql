@@ -6,7 +6,7 @@
 -- Story (times from the start of the call), for video and audio:
 --   0:00 Mom joins · 1:05 Dad joins · 2:55 Dad leaves · 4:10 call ends
 --   Mom pays at 0:00 1:00+ 2:00+ 3:00+ 4:00+ = 5 minutes
---   Dad pays at 1:05 2:05+               = 2 minutes   → 7 × rate (video 14, audio 10.5)
+--   Dad pays at 1:05 2:05+               = 2 minutes   → 7 × rate (video 17.5, audio 14)
 do $$
 declare
   r text := '';
@@ -116,13 +116,13 @@ begin
   select v_call, slot, phone, 'joined', t0 + make_interval(secs => case when slot = v_slot1 then 0 else 30 end),
          t0 - interval '10 seconds', t0 + make_interval(secs => case when slot = v_slot1 then 0 else 30 end)
     from public.student_contacts where student_id = v_student and slot in (v_slot1, v_slot2);
-  perform public.charge_due_minutes(v_call, t0);                          -- Mom minute 1 → 3 left
-  perform public.charge_due_minutes(v_call, t0 + interval '30 seconds');  -- Dad minute 1 → 1 left
-  v_ok := public.charge_due_minutes(v_call, t0 + interval '61 seconds');  -- Mom minute 2 needs 2
+  perform public.charge_due_minutes(v_call, t0);                          -- Mom minute 1 → 2.5 left
+  perform public.charge_due_minutes(v_call, t0 + interval '30 seconds');  -- Dad minute 1 → 0 left
+  v_ok := public.charge_due_minutes(v_call, t0 + interval '61 seconds');  -- Mom minute 2 needs 2.5
   select balance into v_bal from public.students where id = v_student;
   perform public.bill_call(v_call);
   r := r || format(E'\n%s no tokens: charged? %s, balance %s, call %s/%s',
-    case when not v_ok and v_bal = 1
+    case when not v_ok and v_bal = 0
               and exists (select 1 from public.calls where id = v_call and status = 'ended' and end_reason = 'no_balance')
          then 'PASS' else 'FAIL' end,
     v_ok, v_bal, (select status from public.calls where id = v_call), (select end_reason from public.calls where id = v_call));
