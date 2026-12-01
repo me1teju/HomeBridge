@@ -159,10 +159,33 @@ object Ringer {
       flags,
     )
     val person = Person.Builder().setName(name).setImportant(true).build()
-    val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
+    val text = if (video) "Video call · Hello Bheta" else "Audio call · Hello Bheta"
+    try {
+      post(ctx, id, ringing(ctx, name, text, screen)
+        .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(video)))
+    } catch (e: SecurityException) {
+      // Notifications not allowed: nothing can ring (the home screen asks for it).
+    } catch (e: RuntimeException) {
+      // Some Android versions refuse the special call style, when it's built or when
+      // it's posted (Android 17 did for the quiet notification, 2026-11-24). Then plain
+      // Answer / Decline buttons: the phone still rings instead of showing nothing.
+      try {
+        post(ctx, id, ringing(ctx, name, text, screen).addAction(0, "Decline", decline).addAction(0, "Answer", answer))
+      } catch (e2: RuntimeException) {}
+    }
+  }
+
+  private fun post(ctx: Context, id: Int, b: NotificationCompat.Builder) {
+    val n = b.build()
+    n.flags = n.flags or Notification.FLAG_INSISTENT // keep ringing until answered or stopped
+    manager(ctx).notify(TAG, id, n)
+  }
+
+  private fun ringing(ctx: Context, name: String, text: String, screen: PendingIntent) =
+    NotificationCompat.Builder(ctx, CHANNEL_ID)
       .setSmallIcon(ctx.applicationInfo.icon)
       .setContentTitle(name)
-      .setContentText(if (video) "Video call · Hello Bheta" else "Audio call · Hello Bheta")
+      .setContentText(text)
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -173,26 +196,23 @@ object Ringer {
       .setTimeoutAfter(RING_MS)
       .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), AudioManager.STREAM_RING)
       .setVibrate(longArrayOf(0, 1000, 1000))
-      .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(video))
-      .build()
-    n.flags = n.flags or Notification.FLAG_INSISTENT // keep ringing until answered or stopped
-    try {
-      manager(ctx).notify(TAG, id, n)
-    } catch (e: SecurityException) {
-      // Notifications not allowed: nothing can ring (the home screen asks for it).
-    }
-  }
 
   // Our call while the parent is on another call: no ringtone, no full-screen
   // screen; a notification with Answer/Decline plus soft beeps.
+  // NOT Android's call style: Android 17 refuses it without a full-screen screen
+  // ("CallStyle notifications must be for a foreground service…", Moto, 2026-11-24),
+  // so the parent saw nothing. Plain buttons work on every Android version.
   private fun showQuiet(ctx: Context, callId: String, name: String, video: Boolean) {
     ensureQuietChannel(ctx)
     val id = notificationId(callId)
     val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     val answer = PendingIntent.getActivity(ctx, id, answerIntent(ctx, callId) ?: return, flags)
     val decline = PendingIntent.getBroadcast(ctx, id, declineIntent(ctx, callId), flags)
-    val person = Person.Builder().setName(name).setImportant(true).build()
-    val n = NotificationCompat.Builder(ctx, CHANNEL_QUIET_ID)
+    val open = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let {
+      PendingIntent.getActivity(ctx, id + 2, it, flags) // tap the text: just opens the app
+    }
+    val n = try {
+      NotificationCompat.Builder(ctx, CHANNEL_QUIET_ID)
       .setSmallIcon(ctx.applicationInfo.icon)
       .setContentTitle(name)
       .setContentText(if (video) "Video call · Hello Bheta (you're on another call)" else "Audio call · Hello Bheta (you're on another call)")
@@ -203,12 +223,17 @@ object Ringer {
       .setAutoCancel(false)
       .setSilent(true)
       .setTimeoutAfter(RING_MS)
-      .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(video))
+      .setContentIntent(open)
+      .addAction(0, "Decline", decline)
+      .addAction(0, "Answer", answer)
       .build()
+    } catch (e: RuntimeException) {
+      return
+    }
     try {
       manager(ctx).notify(TAG, id, n)
-    } catch (e: SecurityException) {
-      return
+    } catch (e: RuntimeException) {
+      return // not allowed (SecurityException) or refused: the kiosk still shows "on another call"
     }
     startBeeps(ctx, callId)
   }
