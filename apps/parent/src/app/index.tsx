@@ -289,7 +289,7 @@ function StudentCard({
         disabled={busy}
         onPress={callMe}
         style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
-        <MaterialIcons name="notifications-active" size={26} color="#fff" />
+        <MaterialIcons name="notifications-active" size={26} color="#fff" style={{ flexShrink: 0 }} />
         <Text style={styles.callMeText}>{t('home.askCall', { name: student.name })}</Text>
       </Pressable>
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
@@ -418,12 +418,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary, // blue, like the kiosk's messages button
     borderRadius: radius,
     paddingVertical: 18,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
   },
-  callMeText: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  // Long sentences (some languages, long names) wrap onto two lines instead of pushing the icon out.
+  callMeText: { color: '#fff', fontSize: 18, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
   setup: {
     backgroundColor: '#fff8e6',
     borderColor: '#f3d48a',
