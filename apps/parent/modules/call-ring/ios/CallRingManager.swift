@@ -29,6 +29,11 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
   // Answer / Decline kept until JS takes them (JS may not be listening yet: app was closed).
   private var pendingAnswer: String?
   private var pendingDecline: String?
+  // Calls that rang while the parent was on another call, until JS tells the server (takePendingBusy).
+  private var pendingBusy: [String] = []
+  // Sees every call on this iPhone: mobile calls and apps that use Apple's call
+  // screen (WhatsApp, FaceTime, Meet…). Used for "on another call" (2026-12-01).
+  private let callObserver = CXCallObserver()
 
   private static let tokenKey = "homebridge.voip_token"
   private static let ringSeconds: Double = 60 // safety: the server stops ringing after 45 s
@@ -86,6 +91,16 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     // Apple's rule: EVERY VoIP push must show a call. Something that isn't a real
     // call (shouldn't happen) is shown and ended at once.
     let id = callId.isEmpty ? "unknown-\(UUID().uuidString)" : callId
+    // Already on a mobile or WhatsApp call? Apple's call screen then shows our call
+    // the call-waiting way by itself (beeps, "Hold & Accept"); the kiosk is told by
+    // JS ("onBusy" → parent_on_other_call), like on Android. Checked BEFORE our own
+    // call is added. Not for the setup test call.
+    if !callId.isEmpty && !callId.hasPrefix("test-") && isOnOtherCall() {
+      lock.lock()
+      if !pendingBusy.contains(callId) { pendingBusy.append(callId) }
+      lock.unlock()
+      emit?("onBusy", ["callId": callId])
+    }
     showIncoming(callId: id, name: name, video: video) {
       if callId.isEmpty { self.cancel(callId: id, reason: .failed) }
       completion()
@@ -272,6 +287,21 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
       if let session = obj.perform(shared)?.takeUnretainedValue() as? NSObject { return session }
     }
     return nil
+  }
+
+  // ---- On another call? ----
+  // True if a call that isn't ours is going on (or ringing/dialling) on this iPhone.
+  func isOnOtherCall() -> Bool {
+    lock.lock()
+    let ours = Set(callIds.keys)
+    lock.unlock()
+    return callObserver.calls.contains { !$0.hasEnded && !ours.contains($0.uuid) }
+  }
+
+  func takePendingBusy() -> [String] {
+    lock.lock()
+    defer { pendingBusy.removeAll(); lock.unlock() }
+    return pendingBusy
   }
 
   // ---- Answer / Decline that JS hasn't seen yet ----

@@ -91,8 +91,27 @@ export async function setupCalls() {
     sendDecline(callId).catch(() => {});
   });
   Ring.onHangUp((callId) => onHungUp?.(callId));
+  // iPhone: a call rang while the parent was on another call (noticed by the
+  // native part, see CallRingManager.swift): tell the kiosk, like on Android.
+  Ring.onBusy(() => reportPendingBusy());
+  reportPendingBusy().catch(() => {}); // not awaited: never delays opening an answered call
   const declined = Ring.takePendingDecline();
   if (declined) await sendDecline(declined);
+}
+
+async function reportPendingBusy() {
+  for (const callId of Ring.takePendingBusy()) await reportOnOtherCall(callId);
+}
+
+// Tell the server "this parent is on another call" (the kiosk shows it). Only
+// counts while the call is still ringing, so a late report does nothing.
+async function reportOnOtherCall(callId: string) {
+  try {
+    const { error } = await supabase.rpc('parent_on_other_call', { p_call_id: callId });
+    if (error) console.warn('on-other-call report failed', error.message);
+  } catch (e) {
+    console.warn('on-other-call report failed', e);
+  }
 }
 
 // iPhone: the call screen registers here, so hanging up on Apple's call screen
@@ -174,12 +193,7 @@ export async function handlePush(msg: RemoteMessage) {
     if (onOtherCall && !isTestCall(d.call_id)) {
       // Awaited (after the ringing is already showing), so a closed app doesn't
       // stop before the message is sent.
-      try {
-        const { error } = await supabase.rpc('parent_on_other_call', { p_call_id: d.call_id });
-        if (error) console.warn('on-other-call report failed', error.message);
-      } catch (e) {
-        console.warn('on-other-call report failed', e);
-      }
+      await reportOnOtherCall(d.call_id);
     }
   }
   if (d.type === 'call_update' && d.call_id && d.status !== 'connected') {

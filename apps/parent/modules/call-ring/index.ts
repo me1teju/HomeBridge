@@ -29,6 +29,9 @@ type CallRingModule = {
   addListener(event: 'onMute', fn: (e: { callId: string; muted: boolean }) => void): { remove(): void };
   addListener(event: 'onDecline' | 'onHangUp', fn: (e: { callId: string }) => void): { remove(): void };
   addListener(event: 'onVoipToken', fn: (e: { token: string }) => void): { remove(): void };
+  // iPhone (builds from 2026-12-01): rang while on another call.
+  takePendingBusy?(): string[];
+  addListener(event: 'onBusy', fn: (e: { callId: string }) => void): { remove(): void };
 };
 
 const mod = requireOptionalNativeModule<CallRingModule>('CallRing');
@@ -36,7 +39,7 @@ const mod = requireOptionalNativeModule<CallRingModule>('CallRing');
 export const available = !!mod;
 export const showIncoming = (callId: string, name: string, video: boolean) => mod?.showIncoming(callId, name, video);
 export const cancelIncoming = (callId: string) => mod?.cancelIncoming(callId);
-// Already on a phone or WhatsApp call? (iPhone and older builds: false.)
+// Already on a phone or WhatsApp call? (Older builds: false.)
 export const isOnOtherCall = () => mod?.isOnOtherCall?.() ?? false;
 export const takePendingAnswer = () => mod?.takePendingAnswer() ?? null;
 export const takePendingDecline = () => mod?.takePendingDecline() ?? null;
@@ -72,6 +75,12 @@ export function onDecline(fn: (callId: string) => void) {
 }
 export function onHangUp(fn: (callId: string) => void) {
   return mod?.voipToken ? mod.addListener('onHangUp', (e) => fn(e.callId)) : undefined;
+}
+// iPhone (builds from 2026-12-01): a call rang while the parent was on another
+// call. The native part noticed it before JS was running, so JS asks for the list.
+export const takePendingBusy = () => mod?.takePendingBusy?.() ?? [];
+export function onBusy(fn: () => void) {
+  return mod?.takePendingBusy ? mod.addListener('onBusy', () => fn()) : undefined;
 }
 export function onAnswer(fn: (callId: string) => void) {
   return mod?.addListener('onAnswer', (e) => fn(e.callId));
