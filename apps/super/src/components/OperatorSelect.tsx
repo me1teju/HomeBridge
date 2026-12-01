@@ -54,7 +54,7 @@ export function OperatorSelect({
 
   const options: Option[] = [
     { id: null, label: noneLabel },
-    ...(showUnassigned ? [{ id: UNASSIGNED, label: 'No zone' }] : []),
+    ...(showUnassigned ? [{ id: UNASSIGNED, label: 'No campus' }] : []),
     ...staff
       .filter((s) => (!operatorsOnly || s.role === 'operator') && (!activeOnly || s.is_active) && s.id !== excludeId)
       .map((s) => ({
@@ -63,7 +63,7 @@ export function OperatorSelect({
           s.role === 'super_user'
             ? `${s.full_name} (super user)`
             : s.deleted_at
-              ? `${s.full_name} (removed zone)`
+              ? `${s.full_name} (removed campus)`
               : `${s.login_id} · ${s.full_name}`,
         inactive: !s.is_active && !s.deleted_at,
       })),

@@ -10,7 +10,7 @@ import { colors, radius } from '@/lib/theme';
 // Home screen of the Super app. Tiles without an href show "Coming soon".
 // History is the small icon at the top; today's cash total is the line under the name.
 const MENU: { title: string; note: string; href?: Href }[] = [
-  { title: 'Zones', note: 'Zone IDs and PINs: add, edit, block, remove', href: '/zones' as Href },
+  { title: 'Campuses', note: 'Campus IDs and PINs: add, edit, block, remove', href: '/zones' as Href },
   { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
   { title: 'Kiosks', note: 'Add, assign to zones, unlock PINs, on/off', href: '/kiosks' as Href },
   { title: 'Insights', note: 'Money and kiosks: where things slow down', href: '/insights' as Href },
@@ -82,7 +82,7 @@ export default function HomeScreen() {
 
         <Pressable onPress={() => router.push('/history' as Href)} style={styles.today}>
           <Text style={styles.todayText}>
-            Today, all zones:{' '}
+            Today, all campuses:{' '}
             {today === null
               ? '…'
               : `₹${today.total.toLocaleString('en-IN')} · ${today.count} recharge${today.count === 1 ? '' : 's'}`}

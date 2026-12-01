@@ -186,13 +186,13 @@ function OperatorCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void })
   }
 
   return (
-    <Card title="Zone">
-      <Text style={styles.help}>Only this zone (and super users) will see this kiosk.</Text>
+    <Card title="Campus">
+      <Text style={styles.help}>Only this campus (and super users) will see this kiosk.</Text>
       <OperatorSelect
-        label="Zone"
+        label="Campus"
         value={kiosk.operator_id}
         onChange={onChange}
-        noneLabel="No zone"
+        noneLabel="No campus"
         operatorsOnly
         activeOnly
       />

@@ -63,7 +63,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.hello}>Hello, {staff.full_name}</Text>
-            <Text style={styles.role}>Zone {staff.login_id}</Text>
+            <Text style={styles.role}>Campus {staff.login_id}</Text>
           </View>
           <Pressable
             style={({ pressed }) => [styles.iconButton, pressed && { opacity: 0.6 }]}

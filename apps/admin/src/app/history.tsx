@@ -242,7 +242,7 @@ export default function HistoryScreen() {
         </View>
       ) : (
         <Text style={styles.note}>
-          {tab === 'fees' ? 'Showing only contact fees charged by this zone.' : 'Showing only recharges made by this zone.'}
+          {tab === 'fees' ? 'Showing only contact fees charged by this campus.' : 'Showing only recharges made by this campus.'}
         </Text>
       )}
 

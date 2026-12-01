@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
 
     const caller = callerClient(req);
     const { data: isSuper } = await caller.rpc('is_super_user');
-    if (isSuper !== true) return json({ error: 'Only super users can manage zones' }, 403);
+    if (isSuper !== true) return json({ error: 'Only super users can manage campuses' }, 403);
     if (!/^[0-9]{6}$/.test(String(pin ?? ''))) return json({ error: 'The PIN must be exactly 6 numbers' }, 400);
 
     const admin = adminClient();
@@ -48,6 +48,6 @@ Deno.serve(async (req) => {
     return json({ id: created.user.id });
   } catch (e) {
     console.error('create-zone failed', e);
-    return json({ error: 'Could not create the zone. Please try again.' }, 500);
+    return json({ error: 'Could not create the campus. Please try again.' }, 500);
   }
 });

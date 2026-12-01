@@ -25,25 +25,25 @@ export default function NewZoneScreen() {
       body: { login_id: zoneId, name, pin },
     });
     setBusy(false);
-    if (error) return setError(await functionError(error, 'Could not create the zone. Please try again.'));
+    if (error) return setError(await functionError(error, 'Could not create the campus. Please try again.'));
     router.replace({ pathname: '/zones/[id]', params: { id: (data as { id: string }).id } });
   }
 
   return (
     <Page>
-      <Card title="New zone">
+      <Card title="New campus">
         <Field
-          label="Zone ID (what the team types to log in)"
+          label="Campus ID (what the team types to log in)"
           value={zoneId}
           onChangeText={(t) => setZoneId(cleanZoneId(t))}
-          placeholder="e.g. ZONE-02"
+          placeholder="e.g. CAMPUS-02"
           autoCapitalize="characters"
           autoCorrect={false}
           editable={!busy}
         />
         <Text style={styles.hint}>3 to 20 capital letters, numbers or dashes.</Text>
         <Field
-          label="Zone name"
+          label="Campus name"
           value={name}
           onChangeText={setName}
           placeholder="e.g. Hostel blocks A–C"
@@ -60,9 +60,9 @@ export default function NewZoneScreen() {
           onSubmitEditing={onSave}
         />
         <Button variant="link" title="Make a new random PIN" onPress={() => setPin(randomPin())} disabled={busy} />
-        <Text style={styles.hint}>Give the Zone ID and PIN to the zone team. You can see the PIN again later.</Text>
+        <Text style={styles.hint}>Give the Campus ID and PIN to the campus team. You can see the PIN again later.</Text>
         <Message text={error} />
-        <Button title="Add zone" onPress={onSave} disabled={!valid} busy={busy} />
+        <Button title="Add campus" onPress={onSave} disabled={!valid} busy={busy} />
       </Card>
     </Page>
   );

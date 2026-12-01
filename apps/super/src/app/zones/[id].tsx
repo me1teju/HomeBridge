@@ -20,7 +20,7 @@ export default function ZoneScreen() {
     const r = await listZones();
     if (r.error) return setError(r.error);
     const z = r.zones?.find((x) => x.id === id) ?? null;
-    if (!z) return setError('This zone no longer exists.');
+    if (!z) return setError('This campus no longer exists.');
     setError(null);
     setZone(z);
   }, [id]);
@@ -72,7 +72,7 @@ function DetailsCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
     if (!changed || busy) return;
     if (zoneId !== zone.login_id) {
       const ok = await confirm(
-        'Change the Zone ID?',
+        'Change the Campus ID?',
         `The team must log in with ${zoneId} from now on. They stay logged in on phones that are already logged in.`,
         'Change',
       );
@@ -92,16 +92,16 @@ function DetailsCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
   }
 
   return (
-    <Card title="Zone ID and name">
+    <Card title="Campus ID and name">
       <Field
-        label="Zone ID"
+        label="Campus ID"
         value={zoneId}
         onChangeText={(t) => setZoneId(cleanZoneId(t))}
         autoCapitalize="characters"
         autoCorrect={false}
         editable={!busy}
       />
-      <Field label="Zone name" value={name} onChangeText={setName} editable={!busy} onSubmitEditing={onSave} />
+      <Field label="Campus name" value={name} onChangeText={setName} editable={!busy} onSubmitEditing={onSave} />
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
       <Button title="Save" onPress={onSave} disabled={!changed} busy={busy} />
     </Card>
@@ -144,7 +144,7 @@ function PinCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
     if (error) return setMsg({ text: error.message, ok: false });
     setShown(newPin);
     setNewPin('');
-    setMsg({ text: 'New PIN saved. Everyone using this zone was logged out.', ok: true });
+    setMsg({ text: 'New PIN saved. Everyone using this campus was logged out.', ok: true });
     onSaved();
   }
 
@@ -174,7 +174,7 @@ function PinCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
           </View>
         </>
       ) : (
-        <Badge text="No PIN yet: the zone can't log in" tone="danger" />
+        <Badge text="No PIN yet: the campus can't log in" tone="danger" />
       )}
 
       {zone.locked_until ? (
@@ -217,7 +217,7 @@ function BlockCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
     if (blocked) {
       const ok = await confirm(
         `Block ${zone.login_id}?`,
-        'Everyone using this zone is logged out at once and can\'t log in until you unblock it.',
+        'Everyone using this campus is logged out at once and can\'t log in until you unblock it.',
         'Block',
       );
       if (!ok) return;
@@ -231,17 +231,17 @@ function BlockCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
   }
 
   return (
-    <Card title={zone.is_active ? 'Block this zone' : 'This zone is blocked'}>
+    <Card title={zone.is_active ? 'Block this campus' : 'This campus is blocked'}>
       <Text style={styles.help}>
         {zone.is_active
-          ? 'For a short time, e.g. if the PIN was shared by mistake. The zone and its kiosks stay as they are.'
-          : 'Nobody can log in with this Zone ID until you unblock it.'}
+          ? 'For a short time, e.g. if the PIN was shared by mistake. The campus and its kiosks stay as they are.'
+          : 'Nobody can log in with this Campus ID until you unblock it.'}
       </Text>
       <Message text={msg} />
       {zone.is_active ? (
-        <Button title="Block zone" variant="danger" onPress={() => run(true)} busy={busy} />
+        <Button title="Block campus" variant="danger" onPress={() => run(true)} busy={busy} />
       ) : (
-        <Button title="Unblock zone" variant="secondary" onPress={() => run(false)} busy={busy} />
+        <Button title="Unblock campus" variant="secondary" onPress={() => run(false)} busy={busy} />
       )}
     </Card>
   );
@@ -256,7 +256,7 @@ function RemoveCard({ zone }: { zone: Zone }) {
   async function onRemove() {
     // A zone with students needs a zone to take them over (the server checks this too).
     if (zone.students > 0 && !moveTo) {
-      return setMsg(`This zone still has ${zone.students} student${zone.students === 1 ? '' : 's'}. Choose a zone to take them over.`);
+      return setMsg(`This campus still has ${zone.students} student${zone.students === 1 ? '' : 's'}. Choose a campus to take them over.`);
     }
     const things = [
       zone.kiosks > 0 ? `${zone.kiosks} kiosk${zone.kiosks === 1 ? '' : 's'}` : '',
@@ -266,9 +266,9 @@ function RemoveCard({ zone }: { zone: Zone }) {
       `Remove ${zone.login_id}?`,
       (things
         ? moveTo
-          ? `Its ${things} will move to the zone you chose. `
-          : `Its ${things} will have no zone. `
-        : '') + 'The zone can\'t log in any more. Its past recharges stay in History. This can\'t be undone.',
+          ? `Its ${things} will move to the campus you chose. `
+          : `Its ${things} will have no campus. `
+        : '') + 'The campus can\'t log in any more. Its past recharges stay in History. This can\'t be undone.',
       'Remove',
     );
     if (!ok) return;
@@ -281,9 +281,9 @@ function RemoveCard({ zone }: { zone: Zone }) {
   }
 
   return (
-    <Card title="Remove this zone">
+    <Card title="Remove this campus">
       <Text style={styles.help}>
-        For good, e.g. when a zone is closed. The Zone ID becomes free to use again.
+        For good, e.g. when a campus is closed. The Campus ID becomes free to use again.
       </Text>
       {zone.kiosks > 0 || zone.students > 0 ? (
         <>
@@ -292,10 +292,10 @@ function RemoveCard({ zone }: { zone: Zone }) {
             {zone.students === 1 ? '' : 's'} to:
           </Text>
           <OperatorSelect
-            label="Zone"
+            label="Campus"
             value={moveTo}
             onChange={setMoveTo}
-            noneLabel={zone.students > 0 ? 'Choose a zone' : 'No zone (assign later)'}
+            noneLabel={zone.students > 0 ? 'Choose a campus' : 'No campus (assign later)'}
             operatorsOnly
             activeOnly
             excludeId={zone.id}
@@ -303,7 +303,7 @@ function RemoveCard({ zone }: { zone: Zone }) {
         </>
       ) : null}
       <Message text={msg} />
-      <Button title="Remove zone" variant="danger" onPress={onRemove} busy={busy} />
+      <Button title="Remove campus" variant="danger" onPress={onRemove} busy={busy} />
     </Card>
   );
 }

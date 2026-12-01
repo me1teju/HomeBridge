@@ -53,10 +53,10 @@ export default function NewStudentScreen() {
           onSubmitEditing={onSave}
         />
         <OperatorSelect
-          label="Zone"
+          label="Campus"
           value={zoneId}
           onChange={setZoneId}
-          noneLabel="Choose a zone"
+          noneLabel="Choose a campus"
           operatorsOnly
           activeOnly
         />

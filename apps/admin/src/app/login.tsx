@@ -30,15 +30,15 @@ export default function LoginScreen() {
 
   return (
     <CardScreen>
-      <Title subtitle="Log in with your zone's ID and PIN">Hello Bheta Admin</Title>
+      <Title subtitle="Log in with your campus's ID and PIN">Hello Bheta Admin</Title>
 
       {loggedOutMessage && !error ? <Message text={loggedOutMessage} /> : null}
 
       <Field
-        label="Zone ID"
+        label="Campus ID"
         value={zoneId}
         onChangeText={(t) => setZoneId(t.toUpperCase().replace(/[^A-Z0-9 -]/g, ''))}
-        placeholder="ZONE-01"
+        placeholder="CAMPUS-01"
         autoCapitalize="characters"
         autoCorrect={false}
         autoComplete="off"

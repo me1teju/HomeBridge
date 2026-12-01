@@ -51,12 +51,12 @@ export default function NewKioskScreen() {
           editable={!busy}
           onSubmitEditing={onSave}
         />
-        <Text style={styles.label}>Zone that looks after it</Text>
+        <Text style={styles.label}>Campus that looks after it</Text>
         <OperatorSelect
-          label="Zone"
+          label="Campus"
           value={operatorId}
           onChange={setOperatorId}
-          noneLabel="No zone yet"
+          noneLabel="No campus yet"
           operatorsOnly
           activeOnly
         />
