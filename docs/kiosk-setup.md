@@ -5,6 +5,36 @@ settings, notifications, Wi-Fi or the power menu, and it starts HomeBridge by it
 
 You do this **once per phone**. It takes about 15 minutes.
 
+## Easiest way: QR code (from kiosk build 0373d8bc, 2026-12-01)
+
+No laptop or cable needed, and it works on Xiaomi phones, which refuse the laptop method. Android 9 or newer.
+
+1. **Factory reset** the phone. Don't add any account.
+2. On the very first welcome screen ("Hi there" / "Welcome"), **tap the same empty spot 6 times**. A QR scanner
+   opens (some phones first download a scanner: connect to Wi-Fi when asked).
+3. **Scan the setup QR code** (the page `kiosk-setup-qr.html`; the code inside is shown below). Connect to Wi-Fi if
+   asked. The phone downloads Hello Bheta Kiosk, makes it the phone's boss (Device Owner), allows its camera and
+   microphone, and opens it when setup finishes. It locks straight away.
+4. Pair it (step 9 below) and test the unlock (step 10).
+
+If the phone says the download failed or "can't set up device", the APK link in the code may have expired (Expo
+keeps build files for a limited time) or the app was rebuilt with a different signing key: make a new code.
+
+The QR code holds this text (component, APK link, the SHA-256 of the app's signing certificate in base64url, and
+"keep the phone's own apps"):
+
+```
+{"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":"com.homebridge.kiosk/expo.modules.kiosklock.KioskAdminReceiver",
+ "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION":"https://api.expo.dev/v2/artifacts/eas/i0IjZcg2Ng-MovoKDgB94vXYIZppx6jQU0cCuk0gn_k",
+ "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM":"FUpgpkL5DrovUvvCPH81aKk8u8KYIeJrCu8kPs1SJeY",
+ "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED":true}
+```
+
+The signing checksum stays the same for every kiosk build (same EAS key); only the APK link changes. Before the
+pilot, host the APK on our own website so the link doesn't expire.
+
+## The laptop way (adb)
+
 ## What you need
 
 - An Android phone (Android 9 or newer) that you are allowed to **wipe completely**.
@@ -38,7 +68,8 @@ You do this **once per phone**. It takes about 15 minutes.
 
    It should say `Success: Device owner set to package com.homebridge.kiosk`.
    If it says there are accounts on the device, go back to step 1.
-   The two `pm grant` lines give the app the camera and microphone **before the first call**. Without them
+   The two `pm grant` lines give the app the camera and microphone **before the first call** (from build 0373d8bc
+   the app also does this itself when it locks, so they are only a safety net). Without them
    Android asks in the middle of the first call, and that call can go wrong (phone test run, 2026-11-19).
    Check: Settings → Apps → HomeBridge Kiosk → Permissions shows Camera and Microphone as allowed.
 8. Open the HomeBridge Kiosk app. It locks the phone straight away.

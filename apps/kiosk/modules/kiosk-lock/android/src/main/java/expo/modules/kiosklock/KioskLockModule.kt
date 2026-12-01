@@ -17,7 +17,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 // Kiosk lockdown (Phase 8). Works only when the kiosk app is the phone's
-// Device Owner (set once per phone with adb, see docs/kiosk-setup.md).
+// Device Owner (set once per phone by QR code or adb, see docs/kiosk-setup.md).
 //  lock():   the phone runs only this app. No status bar, notifications, Home,
 //            Recents, power menu or lock screen; screen stays on while charging;
 //            this app is the home screen, so Android starts it after a reboot
@@ -51,6 +51,8 @@ class KioskLockModule : Module() {
     AsyncFunction("lock") {
       if (!isOwner) return@AsyncFunction false
       val pkg = context.packageName
+      // Camera + microphone without asking (also for kiosks set up with adb before QR setup).
+      KioskSetup.grantCallPermissions(context, dpm, admin)
       dpm.setLockTaskPackages(admin, arrayOf(pkg))
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         // Nothing allowed: no Home/Recents buttons, notifications, status bar info or power menu.

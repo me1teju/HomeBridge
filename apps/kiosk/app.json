@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "HomeBridge Kiosk",
+    "name": "Hello Bheta Kiosk",
     "slug": "kiosk",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,10 +13,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#FFB02E",
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.homebridge.kiosk",
@@ -41,9 +39,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#FFF8EE",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 200
         }
       ],
       "@livekit/react-native-expo-plugin",
@@ -51,8 +49,8 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "HomeBridge uses the camera for video calls with your family.",
-          "microphonePermission": "HomeBridge uses the microphone for calls with your family."
+          "cameraPermission": "Hello Bheta uses the camera for video calls with your family.",
+          "microphonePermission": "Hello Bheta uses the microphone for calls with your family."
         }
       ],
       "expo-audio",

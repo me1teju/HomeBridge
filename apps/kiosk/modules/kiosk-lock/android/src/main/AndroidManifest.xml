@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application>
-    <!-- Lets the kiosk app become the phone's "Device Owner" (set once with adb). -->
+    <!-- Lets the kiosk app become the phone's "Device Owner" (QR-code setup, or adb). -->
     <receiver
       android:name="expo.modules.kiosklock.KioskAdminReceiver"
       android:exported="true"
@@ -10,7 +10,29 @@
         android:resource="@xml/kiosk_device_admin" />
       <intent-filter>
         <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+        <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
       </intent-filter>
     </receiver>
+    <!-- QR-code setup on Android 12+: both screens are invisible and close at once. -->
+    <activity
+      android:name="expo.modules.kiosklock.ProvisioningModeActivity"
+      android:exported="true"
+      android:permission="android.permission.BIND_DEVICE_ADMIN"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
+    <activity
+      android:name="expo.modules.kiosklock.PolicyComplianceActivity"
+      android:exported="true"
+      android:permission="android.permission.BIND_DEVICE_ADMIN"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
   </application>
 </manifest>
