@@ -28,13 +28,13 @@ export default function ZonesScreen() {
     <Page>
       <Message text={error} />
       <Text style={styles.help}>
-        Each zone team shares one login for the Admin app: its Zone ID and a 6-digit PIN. Only super users can see or
+        Each campus team shares one login for the Admin app: its Campus ID and a 6-digit PIN. Only super users can see or
         change a PIN.
       </Text>
-      <Button title="+ Add zone" onPress={() => router.push('/zones/new')} />
+      <Button title="+ Add campus" onPress={() => router.push('/zones/new')} />
       <View style={{ height: 16 }} />
 
-      {(zones ?? []).length === 0 ? <Text style={styles.empty}>No zones yet.</Text> : null}
+      {(zones ?? []).length === 0 ? <Text style={styles.empty}>No campuses yet.</Text> : null}
       {(zones ?? []).map((z) => (
         <Pressable
           key={z.id}

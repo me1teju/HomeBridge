@@ -5,6 +5,7 @@ import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
 import { useSession } from '@/lib/session';
 import { colors, radius } from '@/lib/theme';
+import { versionText } from '@/lib/version';
 
 // Student login: ID only (the server checks it's real, not blocked, and that this is a registered kiosk).
 export default function LoginScreen() {
@@ -48,6 +49,7 @@ export default function LoginScreen() {
         <Button title="Log in" onPress={onLogin} disabled={!code.trim()} busy={busy} />
       </View>
       {status.state === 'ready' ? <Text style={styles.kiosk}>{status.kioskName}</Text> : null}
+      <Text style={styles.version}>{versionText()}</Text>
     </KeyboardAvoidingView>
   );
 }
@@ -80,4 +82,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   kiosk: { marginTop: 16, fontSize: 13, color: colors.muted },
+  version: { fontSize: 12, color: colors.muted, marginTop: 6 },
 });

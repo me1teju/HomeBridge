@@ -174,10 +174,10 @@ function ZoneCard({ student, onSaved }: { student: Student; onSaved: () => void 
 
   async function onMove() {
     const ok = await confirm(
-      `Move ${student.student_code} to another zone?`,
+      `Move ${student.student_code} to another campus?`,
       `The balance (${prettyTokens(student.balance)} tokens) and contacts go along. From now on the student can log in ` +
-        "only at the new zone's kiosks, and only the new zone's team can see and recharge them. " +
-        'If they are logged in at a kiosk of the old zone, they are logged out.',
+        "only at the new campus's kiosks, and only the new campus's team can see and recharge them. " +
+        'If they are logged in at a kiosk of the old campus, they are logged out.',
       'Move',
     );
     if (!ok) return;
@@ -191,13 +191,13 @@ function ZoneCard({ student, onSaved }: { student: Student; onSaved: () => void 
   }
 
   return (
-    <Card title="Zone">
+    <Card title="Campus">
       <Text style={styles.help}>
-        The student can log in only at this zone's kiosks, and only this zone's team can see and recharge them.
+        The student can log in only at this campus's kiosks, and only this campus's team can see and recharge them.
       </Text>
-      <OperatorSelect label="Zone" value={zoneId} onChange={setZoneId} noneLabel="No zone" operatorsOnly activeOnly />
+      <OperatorSelect label="Campus" value={zoneId} onChange={setZoneId} noneLabel="No campus" operatorsOnly activeOnly />
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
-      <Button title="Move to this zone" onPress={onMove} disabled={!changed} busy={busy} />
+      <Button title="Move to this campus" onPress={onMove} disabled={!changed} busy={busy} />
     </Card>
   );
 }

@@ -13,7 +13,7 @@ Deno.serve(async (req) => {
 
   try {
     const { zone_id, pin } = await req.json();
-    if (!zone_id || !pin) return json({ error: 'Enter your Zone ID and PIN.' }, 400);
+    if (!zone_id || !pin) return json({ error: 'Enter your Campus ID and PIN.' }, 400);
 
     const admin = adminClient();
     const { data: check, error } = await admin.rpc('zone_login_check', {

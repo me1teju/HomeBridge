@@ -1,4 +1,4 @@
-// A small banner at the top of the screen for missed-call and low-balance
+// A small banner at the top of the screen for missed-call
 // alerts that arrive while the app is open (Android only shows its own
 // notification when the app is closed or in the background).
 // Tap it to open Notifications; it hides itself after 8 seconds.

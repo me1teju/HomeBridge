@@ -5,7 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # HomeBridge – Video Call Kiosk
 
 Video calling kiosks for college students. Four apps share one server (Supabase): admin (zones), super (super users), kiosk, parent.
-**Public name: "Hello Bheta"** (2026-11-23): screen text, store listing and app names (e.g. parent `app.json` `name`) say Hello Bheta (phone app names: "Hello Bheta" parent, "Hello Bheta Kiosk", "Hello Bheta Zone" = admin, "Hello Bheta Super"). Code, folders, the repo, server names and IDs stay "HomeBridge"; don't rename them.
+**Public name: "Hello Bheta"** (2026-11-23): screen text, store listing and app names (e.g. parent `app.json` `name`) say Hello Bheta (phone app names: "Hello Bheta" parent, "Hello Bheta Kiosk", "Hello Bheta Campus" = admin (still "Hello Bheta Zone" in `apps/admin/app.json` until the next Zone app build: **change it then**), "Hello Bheta Super"). Code, folders, the repo, server names and IDs stay "HomeBridge"; don't rename them.
+**"Campus", not "zone", on screen** (owner, 2026-12-01): every screen and server message says Campus / Campus ID / Campuses. Code, tables, columns, function names, screen paths (`zones/`) and these notes keep "zone"; don't rename them. New screen text says "campus".
 The owner is a **complete beginner** building this with Claude Code. We test on 5–10 kiosks first and aim for about 100 later.
 
 ---
@@ -77,7 +78,7 @@ Run app commands from inside the app folder (e.g. `apps/admin`).
 | Build a standalone kiosk app (same idea, for real kiosks) | in `apps/kiosk`: `npx eas-cli build -p android --profile preview --non-interactive`. Same signing key as the test build, so it installs over it and the phone stays Device Owner (unlock → install → Lock again, `docs/kiosk-setup.md`). A new kiosk build changes the APK link in the setup QR code (see `docs/kiosk-setup.md`; the signing checksum stays the same) |
 | Build the Zone (admin) and Super apps (since 2026-12-01; they still also run in Expo Go for development) | in `apps/admin` or `apps/super`: `npx eas-cli build -p android --profile preview --non-interactive` (their `eas.json` has only `preview`; Android IDs `com.hellobheta.admin` / `com.hellobheta.superadmin`) |
 | Send a fix to installed apps without a new build (EAS Update, added 2026-11-18) | in the app folder: `npx eas-cli update --channel preview --platform android --environment preview --message "<what changed>"`. Only for JS/screen changes: `runtimeVersion` is a **fingerprint** of the native code, so phones whose build doesn't match simply ignore the update (a native change needs a new build). Parent, Zone and Super phones use it the next time the app opens; kiosks check every 30 min and switch when nobody is logged in and not unlocked (`apps/kiosk/src/lib/updates.native.ts`). Test builds (`development` channel) never get these |
-| Run one rollback SQL test | `supabase db query --remote --yes -f scripts/tests/<name>.sql` (balance-audit, billing, conference-billing, conference-limit, conference-reinvite, insights, insights-kind-split, ios-voip, kiosk-history, kiosk-recharges, leave-grace, parent-busy, parent-on-other-call, parent-signup-contact, test-call, no-direct-balance-writes, spend-per-student, zone-students, zones); results come back in the `TEST RESULT` error text |
+| Run one rollback SQL test | `supabase db query --remote --yes -f scripts/tests/<name>.sql` (balance-audit, billing, conference-billing, conference-limit, conference-reinvite, insights, insights-kind-split, ios-voip, kiosk-history, kiosk-recharges, leave-grace, parent-busy, parent-no-balance, parent-on-other-call, parent-signup-contact, test-call, no-direct-balance-writes, spend-per-student, zone-students, zones); results come back in the `TEST RESULT` error text |
 | Phone on mobile data / not on the PC's Wi-Fi | plug it in by USB, `adb reverse tcp:8092 tcp:8092`, then open the dev app at `http://localhost:8092` |
 | Run the phone test apps | kiosk: `npx expo start --dev-client --port 8084` in `apps/kiosk`; parent: `npx expo start --dev-client --port 8092` in `apps/parent`; admin runs in Expo Go: `npx expo start --port 8090`; super runs in Expo Go: `npx expo start --port 8091` in `apps/super`. Phones connect with "Enter URL manually" → `http://<PC Wi-Fi IP>:<port>` if the QR doesn't work |
 | Test the parent app on a plugged-in phone | `adb devices -l`; install a standalone APK with `adb -s <serial> install -r <apk>`; screenshot with `adb -s <serial> exec-out screencap -p > shot.png`; tap with `adb shell input tap x y`; lock with `adb shell input keyevent 223`; see what's on screen with `adb shell dumpsys window \| grep mCurrentFocus` (`IncomingCallActivity` = our full-screen ringing). Brand results and the test steps are in `docs/phone-test-checklist.md` |
@@ -150,7 +151,7 @@ All apps are on **Expo SDK 58** with Expo Router. Expo APIs change between versi
   - `lib/types.ts` holds the row types and `prettyTokens` / `prettyPhone`.
   - The home menu is the `MENU` list in `app/index.tsx`. A tile without an `href` shows "Coming soon".
 - **Kiosk app layout (`apps/kiosk/src`):** `app/_layout.tsx` has three `Stack.Protected` groups: not paired → `setup` (8-digit pairing code), paired but nobody logged in → `index` (student ID login), logged in → `home`, `call`, `history`, `notifications`. `lib/kiosk.tsx` (`useKiosk()`) checks every minute that this phone is a registered kiosk (that check is also the "still online" signal). `lib/session.tsx` (`useSession()`) holds the logged-in student and the 2-minute idle logout (`IDLE_LOGOUT_SECONDS`, `IDLE_WARNING_SECONDS`). `lib/lockdown.tsx` + `components/Lockdown.tsx` are the app side of lockdown: 5 taps on the title → PIN pad, checked on the phone so it works offline. `lib/updates.native.ts` applies EAS Updates.
-- **Parent app layout (`apps/parent/src`):** `app/_layout.tsx` guards logged-out screens (`login`, `signup`, `forgot-password`), `profile` (email confirmed, phone number + name not saved yet) and logged-in screens (`index` home, `call`, `setup`, `notifications`, `delete-account`). `lib/auth.tsx` (`useAuth()`) does phone + password login, email-code sign-up and one-device-at-a-time. `lib/incoming.native.ts` connects push → `call-ring` ringing → the `call` screen. `lib/email.ts` checks an email (typos, mail servers) before a code is sent. `components/AlertBanner.tsx` shows missed-call / low-balance alerts while the app is open. `index.ts` (outside `src`) registers the `HomeBridgeDecline` headless task.
+- **Parent app layout (`apps/parent/src`):** `app/_layout.tsx` guards logged-out screens (`login`, `signup`, `forgot-password`), `profile` (email confirmed, phone number + name not saved yet) and logged-in screens (`index` home, `call`, `setup`, `notifications`, `delete-account`). `lib/auth.tsx` (`useAuth()`) does phone + password login, email-code sign-up and one-device-at-a-time. `lib/incoming.native.ts` connects push → `call-ring` ringing → the `call` screen. `lib/email.ts` checks an email (typos, mail servers) before a code is sent. `components/AlertBanner.tsx` shows missed-call alerts while the app is open. **Parents never see a student's tokens** (owner, 2026-12-01): no balance, no low-balance alerts, and they can't read the `students` table; names come from `parent_home()`. `index.ts` (outside `src`) registers the `HomeBridgeDecline` headless task.
 - **Search input** is cleaned to `[A-Za-z0-9 -]` before it goes into PostgREST `.or(... ilike ...)` filters, so the filter text can't be broken. Keep doing this.
 
 ---
@@ -165,18 +166,18 @@ The full description of every app (features and screens) is in [docs/product.md]
 
 ## 4. Billing rules
 
-Tokens come off **at the start of every connected minute**, so any part of a minute costs a full minute.
+Tokens come off **at the start of every connected minute**, so any part of a minute costs a full minute. Prices changed 2026-12-01 (were video 2, audio 1.5); they live only in the server function `call_rate()` plus the kiosk price line (`apps/kiosk/src/app/home.tsx`).
 
 | Call type | Tokens per minute | 1 min 0 sec | 1 min 1 sec | 5 min 30 sec |
 |---|---|---|---|---|
-| Video | 2 | 2 | 4 | 12 |
-| Audio | 1.5 | 1.5 | 3 | 9 |
+| Video | 2.5 | 2.5 | 5 | 15 |
+| Audio | 2 | 2 | 4 | 12 |
 
 - The clock starts when the parent joins. Nothing is charged if nobody joins.
 - If a video call drops to audio mid-call, it is still charged at the video rate.
 - A conference call is billed like **separate 1-to-1 calls at the same time** (changed 2026-11-18): each family member has their **own meter** that starts when *they* join and charges the normal rate at the start of each of *their* minutes. Leaving stops only their meter; being added again starts a new meter (its first minute is charged again). All meters use the same student balance; if any due minute can't be paid, the **whole call ends**. A 1-to-1 call is unchanged.
 - The server does the deducting; the kiosk only displays it.
-- **Technical note:** audio costs 1.5 tokens a minute, so balances can be fractional. Store balances as a whole number of **half-tokens** (or as an exact decimal), never as a floating-point number.
+- **Technical note:** video costs 2.5 tokens a minute, so balances can be fractional. Store balances as a whole number of **half-tokens** (or as an exact decimal), never as a floating-point number.
 
 ---
 
@@ -227,8 +228,8 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 ### Phase 6: Parent app (5–6 weeks)
 - [x] Login by phone number + password, sign-up with email code, forgot password by email code; one device at a time
 - [x] Email checked before sending a code (typos, domains that can't receive email); eye button on password boxes
-- [x] Balance (tabs when more than one student), "Call me" button, missed-call and low-balance notifications in the app
-- [x] Push notifications for missed calls and low balance (phone alert when the app is closed, in-app banner when open; tap opens Notifications; tested 2026-11-16)
+- [x] Student tabs (when more than one student), "Call me" button, missed-call notifications in the app (balance and low-balance alerts removed, 2026-12-01)
+- [x] Push notifications for missed calls (low-balance alerts removed 2026-12-01) (phone alert when the app is closed, in-app banner when open; tap opens Notifications; tested 2026-11-16)
 - [x] Incoming calls ring on Android (Firebase push; HomeBridge's own ringing notification + full-screen ringing screen since 2026-11-17, was CallKeep); answer/decline; missed after 45 seconds (iPhone later). Setup and locked ringing tested on vivo, Motorola, OnePlus, Xiaomi, Samsung (2026-11-19, `docs/phone-test-checklist.md`); idle / swiped-away / restart tests done (owner, 2026-11-25)
 - [ ] ~~SMS link after 30 seconds unanswered (waits for MSG91 + DLT); joining from the link without the app~~ **Postponed** (owner, 2026-11-19)
 - [x] "Delete my account" in the parent app (`delete-account` Edge Function; tested with a throwaway account, 2026-11-20; sent to Android by EAS Update)
@@ -250,6 +251,7 @@ Total: about 29–36 weeks (7–9 months part-time, rough estimate). Phases 5 an
 - [ ] ~~Telugu, Hindi and English in the kiosk and parent apps~~ **Postponed** (owner, 2026-11-19): English only for now
 - [ ] Test on Jio, Airtel, Vi and BSNL, on weak signal, and with balances running out mid-call
 - [ ] Have an experienced developer review security and billing
+- [ ] **Before the first store upload:** automatic build numbers in all 4 apps' `eas.json` (`cli.appVersionSource: "remote"` + `autoIncrement: true`; every app is still 1.0.0 build 1, 2026-12-01), and decide the parent Android ID (`com.homebridge.parent`, can't change once on Play). Each app shows its version at the bottom of its first screen (`src/lib/version.native.ts`: `v1.0.0 (1) · <first 8 letters of the EAS Update ID>`)
 - [ ] Publish the parent app on Play Store and App Store; share the admin and kiosk APKs
 - [ ] **Done when:** the parent app is live in both stores
 

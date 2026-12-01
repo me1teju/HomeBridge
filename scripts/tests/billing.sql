@@ -19,9 +19,9 @@ begin
 
   -- 1. The billing table: type, connected seconds, expected tokens.
   for c in select * from (values
-      ('video', 60, 2.0), ('video', 61, 4.0), ('video', 330, 12.0),
-      ('audio', 60, 1.5), ('audio', 61, 3.0), ('audio', 330, 9.0),
-      ('video', 1, 2.0), ('audio', 120, 3.0), ('audio', 121, 4.5)
+      ('video', 60, 2.5), ('video', 61, 5.0), ('video', 330, 15.0),
+      ('audio', 60, 2.0), ('audio', 61, 4.0), ('audio', 330, 12.0),
+      ('video', 1, 2.5), ('audio', 120, 4.0), ('audio', 121, 6.0)
     ) t(call_type, secs, expected)
   loop
     insert into public.calls (student_id, call_type, status, connected_at)
@@ -42,7 +42,7 @@ begin
   perform public.charge_due_minutes(v_call, v_at + interval '121 seconds');
   select tokens_charged into v_tokens from public.calls where id = v_call;
   r := r || format(E'\n%s  charging the same minute again adds nothing (%s tokens)',
-    case when v_tokens = 4.5 then 'PASS' else 'FAIL' end, v_tokens);
+    case when v_tokens = 6 then 'PASS' else 'FAIL' end, v_tokens);
   update public.calls set status = 'ended', ended_at = now() where id = v_call;
 
   -- 3. Nobody joined: nothing charged.
@@ -55,7 +55,7 @@ begin
   update public.calls set status = 'missed', ended_at = now() where id = v_call;
 
   -- 4. Balance runs out: 5 tokens, video call 5 minutes long.
-  --    Minutes 1 and 2 are paid (5 -> 3 -> 1); minute 3 can't be paid.
+  --    Minutes 1 and 2 are paid (5 -> 2.5 -> 0); minute 3 can't be paid.
   update public.students set balance = 5 where id = v_student;
   insert into public.calls (student_id, call_type, status, connected_at)
   values (v_student, 'video', 'connected', now() - interval '5 minutes') returning id into v_call;
@@ -64,13 +64,13 @@ begin
   v_ok := public.charge_due_minutes(v_call, now());
   select balance into v_bal from public.students where id = v_student;
   r := r || format(E'\n%s  out of tokens: charging stops (returned %s), balance %s, never below 0',
-    case when v_ok = false and v_bal = 1 then 'PASS' else 'FAIL' end, v_ok, v_bal);
+    case when v_ok = false and v_bal = 0 then 'PASS' else 'FAIL' end, v_ok, v_bal);
 
   -- 5. The 5-second timer job ends that call.
   perform public.bill_all_calls();
   select status, tokens_charged into v_status, v_tokens from public.calls where id = v_call;
   r := r || format(E'\n%s  billing job ends the unpaid call (status %s, %s tokens charged)',
-    case when v_status = 'ended' and v_tokens = 4 then 'PASS' else 'FAIL' end, v_status, v_tokens);
+    case when v_status = 'ended' and v_tokens = 5 then 'PASS' else 'FAIL' end, v_status, v_tokens);
 
   -- 6. Each charge is written as its own row (minute 1, 2, ...).
   select count(*) into v_tokens from public.call_charges where call_id = v_call;

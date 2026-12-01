@@ -7,7 +7,7 @@ import { colors, radius } from '@/lib/theme';
 
 const LOW_BALANCE = 20; // same warning level as during calls
 
-// Balances can be x.5 (audio costs 1.5 tokens a minute).
+// Balances can be x.5 (video costs 2.5 tokens a minute).
 // "+919876543210" → "98765 43210"
 function prettyPhone(phone: string) {
   const d = phone.replace(/^\+91/, '');
@@ -53,7 +53,7 @@ export default function HomeScreen() {
           <Text style={[styles.balance, balance < LOW_BALANCE && { color: colors.danger }]}>
             {prettyTokens(balance)} <Text style={styles.tokens}>tokens</Text>
           </Text>
-          <Text style={styles.rates}>Video call: 2 tokens/min · Audio call: 1.5 tokens/min</Text>
+          <Text style={styles.rates}>Video call: 2.5 tokens/min · Audio call: 2 tokens/min</Text>
           {balance < LOW_BALANCE ? (
             <Text style={styles.lowText}>Balance is low. Please recharge with the operator.</Text>
           ) : null}
@@ -104,8 +104,8 @@ function ContactCard({ contact, balance }: { contact: Contact; balance: number }
       </View>
       {/* Call buttons: greyed out if the balance can't pay the first minute */}
       <View style={styles.callButtons}>
-        <CallButton label="Video" enabled={balance >= 2} onPress={() => startCall(slot, 'video')} />
-        <CallButton label="Audio" enabled={balance >= 1.5} onPress={() => startCall(slot, 'audio')} />
+        <CallButton label="Video" enabled={balance >= 2.5} onPress={() => startCall(slot, 'video')} />
+        <CallButton label="Audio" enabled={balance >= 2} onPress={() => startCall(slot, 'audio')} />
       </View>
     </View>
   );

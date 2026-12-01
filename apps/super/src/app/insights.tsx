@@ -207,9 +207,9 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
 // unticking the last zone goes back to "All zones". Nothing reloads until "Show".
 
 function zoneSummary(all: ZoneInfo[], picked: string[]) {
-  if (picked.length === 0) return 'All zones';
+  if (picked.length === 0) return 'All campuses';
   const ids = picked.map((id) => all.find((z) => z.id === id)?.login_id ?? '?');
-  return ids.length <= 2 ? ids.join(', ') : `${ids.length} zones`;
+  return ids.length <= 2 ? ids.join(', ') : `${ids.length} campuses`;
 }
 
 function ZoneDropdown({ all, picked, onChange }: { all: ZoneInfo[]; picked: string[]; onChange: (ids: string[]) => void }) {
@@ -226,10 +226,10 @@ function ZoneDropdown({ all, picked, onChange }: { all: ZoneInfo[]; picked: stri
         }}
         style={({ pressed }) => [styles.dropdown, pressed && { opacity: 0.7 }]}
         accessibilityRole="button"
-        accessibilityLabel={`Zones: ${zoneSummary(all, picked)}. Change`}>
+        accessibilityLabel={`Campuses: ${zoneSummary(all, picked)}. Change`}>
         <MaterialIcons name="place" size={18} color={colors.primary} />
         <Text style={styles.dropdownText} numberOfLines={1}>
-          Zones: <Text style={{ fontWeight: '700' }}>{zoneSummary(all, picked)}</Text>
+          Campuses: <Text style={{ fontWeight: '700' }}>{zoneSummary(all, picked)}</Text>
         </Text>
         <MaterialIcons name="arrow-drop-down" size={24} color={colors.text} />
       </Pressable>
@@ -238,9 +238,9 @@ function ZoneDropdown({ all, picked, onChange }: { all: ZoneInfo[]; picked: stri
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
           {/* Inner Pressable stops a tap on the list from closing it. */}
           <Pressable style={styles.sheet} onPress={() => {}}>
-            <Text style={styles.sheetTitle}>Choose zones</Text>
+            <Text style={styles.sheetTitle}>Choose campuses</Text>
             <ScrollView style={{ maxHeight: 360 }}>
-              <CheckRow label="All zones" checked={draft.length === 0} onPress={() => setDraft([])} bold />
+              <CheckRow label="All campuses" checked={draft.length === 0} onPress={() => setDraft([])} bold />
               {all.map((z) => (
                 <CheckRow
                   key={z.id}
@@ -250,10 +250,10 @@ function ZoneDropdown({ all, picked, onChange }: { all: ZoneInfo[]; picked: stri
                   onPress={() => toggle(z.id)}
                 />
               ))}
-              {all.length === 0 ? <Text style={styles.empty}>No zones yet.</Text> : null}
+              {all.length === 0 ? <Text style={styles.empty}>No campuses yet.</Text> : null}
             </ScrollView>
             <Text style={styles.pickerNote}>
-              With zones chosen, every chart shows only their recharges and their kiosks' calls (recharges by super
+              With campuses chosen, every chart shows only their recharges and their kiosks' calls (recharges by super
               users are left out).
             </Text>
             <View style={styles.pickerButtons}>
@@ -507,11 +507,11 @@ function MoneySection({ data, zones, allZones }: { data: Insights; zones: string
         <KindSplit kinds={m.by_kind} />
       </Card>
 
-      <Card title="Recharges by zone">
+      <Card title="Recharges by campus">
         <Text style={styles.help}>
           Cash after undos. Many undos can mean mistakes at that desk (wrong student or amount).
         </Text>
-        {m.per_zone.length === 0 ? <Text style={styles.empty}>No zones yet.</Text> : null}
+        {m.per_zone.length === 0 ? <Text style={styles.empty}>No campuses yet.</Text> : null}
         {m.per_zone.map((z) => {
           const zNet = z.recharged - z.reversed;
           return (
@@ -526,7 +526,7 @@ function MoneySection({ data, zones, allZones }: { data: Insights; zones: string
               <Text style={styles.listNote}>
                 {plural(z.recharges, 'recharge')}
                 {z.undos > 0 ? ` · ${z.undos} undone (${percent(z.undos, z.recharges)}, ${rupees(z.reversed)})` : ' · no undos'}
-                {!z.is_active ? ' · zone blocked' : ''}
+                {!z.is_active ? ' · campus blocked' : ''}
               </Text>
             </View>
           );
@@ -584,7 +584,7 @@ function SpendPerStudent({ data, zones, allZones }: { data: Insights; zones: str
     <Card title="Average tokens spent per student, per day">
       <Text style={styles.help}>
         Calls only. "Calling students" = students who made a call that day; "All students" ={' '}
-        {zones.length ? "students who have used the chosen zones' kiosks" : 'every registered student'}. A big gap between the lines
+        {zones.length ? "students who have used the chosen campuses' kiosks" : 'every registered student'}. A big gap between the lines
         means many students don't call at all.
       </Text>
       {loading ? <ActivityIndicator color={colors.primary} style={{ alignSelf: 'flex-start', marginTop: 4 }} /> : null}
@@ -861,7 +861,7 @@ function KioskSection({ data }: { data: Insights }) {
               <Text style={styles.listNote}>
                 {plural(k.calls, 'call')}
                 {k.calls > 0 ? ` · ${percent(k.answered, k.calls)} answered · ${minutesText(k.talk_minutes)} talk` : ''}
-                {k.zone_login ? ` · ${k.zone_login}` : ' · no zone'}
+                {k.zone_login ? ` · ${k.zone_login}` : ' · no campus'}
               </Text>
             </View>
           );

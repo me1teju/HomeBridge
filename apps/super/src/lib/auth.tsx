@@ -70,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const s = await loadStaff(userId);
     if (!s) {
       await supabase.auth.signOut();
-      return 'This app is for super users only. Zones use the Hello Bheta Admin app.';
+      return 'This app is for super users only. Campus teams use the Hello Bheta Campus app.';
     }
     setStaff(s);
     return null;

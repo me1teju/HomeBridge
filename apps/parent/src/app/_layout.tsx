@@ -27,7 +27,7 @@ function Screens() {
 
   // A call answered on the ring screen, waiting for the call screen to open.
   const [answeredCall, setAnsweredCall] = useState<string | null>(null);
-  // A missed-call / low-balance alert was tapped: open the Notifications screen.
+  // A missed-call alert was tapped: open the Notifications screen.
   const [openNotices, setOpenNotices] = useState(false);
   // First login on this phone: open "Get ready for calls" once.
   const [openSetup, setOpenSetup] = useState(false);
@@ -135,7 +135,7 @@ function Screens() {
         {/* Always open */}
         <Stack.Screen name="language" />
       </Stack>
-      {/* Missed-call / low-balance alerts that arrive while the app is open */}
+      {/* Missed-call alerts that arrive while the app is open */}
       <AlertBanner enabled={loggedIn} />
     </>
   );

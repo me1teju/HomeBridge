@@ -7,6 +7,7 @@ import { Badge, Button } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
+import { versionText } from '@/lib/version';
 import { prettyTokens, type Student } from '@/lib/types';
 
 // Home screen after a zone logs in. Tiles without an href show "Coming soon".
@@ -63,7 +64,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.hello}>Hello, {staff.full_name}</Text>
-            <Text style={styles.role}>Zone {staff.login_id}</Text>
+            <Text style={styles.role}>Campus {staff.login_id}</Text>
           </View>
           <Pressable
             style={({ pressed }) => [styles.iconButton, pressed && { opacity: 0.6 }]}
@@ -103,6 +104,7 @@ export default function HomeScreen() {
             {item.href ? null : <Text style={styles.soon}>Coming soon</Text>}
           </Pressable>
         ))}
+        <Text style={styles.version}>{versionText()}</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -304,4 +306,5 @@ const styles = StyleSheet.create({
   tileTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
   tileNote: { fontSize: 14, color: colors.muted, marginTop: 4 },
   soon: { fontSize: 12, color: colors.muted, marginTop: 10, fontStyle: 'italic' },
+  version: { fontSize: 12, color: colors.muted, textAlign: 'center', marginTop: 16 },
 });

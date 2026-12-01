@@ -87,7 +87,7 @@ export default function KiosksScreen() {
     <Page>
       <Message text={error} />
 
-      <Text style={styles.help}>These are the kiosks your zone looks after.</Text>
+      <Text style={styles.help}>These are the kiosks your campus looks after.</Text>
 
       {/* Summary */}
       <Card>
@@ -114,7 +114,7 @@ export default function KiosksScreen() {
       </Card>
 
       {list.length === 0 ? (
-        <Text style={styles.empty}>No kiosks are assigned to your zone yet. Ask your super user.</Text>
+        <Text style={styles.empty}>No kiosks are assigned to your campus yet. Ask your super user.</Text>
       ) : (
         list.map((k) => {
           const s = stateOf(k, now);

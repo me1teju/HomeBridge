@@ -97,7 +97,7 @@ export default function KiosksScreen() {
     .sort((a, b) => ORDER[stateOf(a, now)] - ORDER[stateOf(b, now)]);
   const count = (s: State) => list.filter((k) => stateOf(k, now) === s).length;
   const oneOperator = operatorId !== null && operatorId !== UNASSIGNED;
-  const operatorName = oneOperator ? (list[0]?.operator?.full_name ?? 'this zone') : '';
+  const operatorName = oneOperator ? (list[0]?.operator?.full_name ?? 'this campus') : '';
 
   function pickOperator(id: string | null) {
     setOperatorId(id);
@@ -138,10 +138,10 @@ export default function KiosksScreen() {
       {isSuper ? (
         <View style={{ marginBottom: 14 }}>
           <OperatorSelect
-            label="Zone"
+            label="Campus"
             value={operatorId}
             onChange={pickOperator}
-            noneLabel="All zones"
+            noneLabel="All campuses"
             showUnassigned
             operatorsOnly
           />
@@ -202,7 +202,7 @@ export default function KiosksScreen() {
             ? 'No kiosks are assigned to you yet. Ask a super user.'
             : operatorId === null
               ? 'No kiosks registered yet.'
-              : 'No kiosks for this zone.'}
+              : 'No kiosks for this campus.'}
         </Text>
       ) : (
         list.map((k) => {
@@ -224,7 +224,7 @@ export default function KiosksScreen() {
                 </Text>
                 {isSuper && operatorId === null ? (
                   <Text style={styles.sub}>
-                    Zone: {k.operator ? `${k.operator.login_id ?? ''} · ${k.operator.full_name}` : 'none'}
+                    Campus: {k.operator ? `${k.operator.login_id ?? ''} · ${k.operator.full_name}` : 'none'}
                   </Text>
                 ) : null}
                 {isSuper && !k.pin_set_at && k.is_enabled ? <Text style={styles.noPin}>No unlock PIN set</Text> : null}

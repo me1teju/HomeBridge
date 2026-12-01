@@ -24,7 +24,7 @@ export function prettyPhone(phone: string) {
   return d.length === 10 ? `${d.slice(0, 5)} ${d.slice(5)}` : phone;
 }
 
-// Balances can be x.5 (audio is 1.5 tokens/minute). Show "48.5" or "150".
+// Balances can be x.5 (video is 2.5 tokens/minute). Show "48.5" or "150".
 export function prettyTokens(n: number | string) {
   const v = Number(n);
   return Number.isInteger(v) ? String(v) : v.toFixed(1);

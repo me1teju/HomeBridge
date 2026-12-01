@@ -38,9 +38,9 @@ function Screens() {
 
         <Stack.Screen name="kiosks/new" options={{ headerShown: true, title: 'Add kiosk' }} />
         <Stack.Screen name="kiosks/[id]" options={{ headerShown: true, title: 'Kiosk' }} />
-        <Stack.Screen name="zones/index" options={{ headerShown: true, title: 'Zones' }} />
-        <Stack.Screen name="zones/new" options={{ headerShown: true, title: 'Add zone' }} />
-        <Stack.Screen name="zones/[id]" options={{ headerShown: true, title: 'Zone' }} />
+        <Stack.Screen name="zones/index" options={{ headerShown: true, title: 'Campuses' }} />
+        <Stack.Screen name="zones/new" options={{ headerShown: true, title: 'Add campus' }} />
+        <Stack.Screen name="zones/[id]" options={{ headerShown: true, title: 'Campus' }} />
         <Stack.Screen name="staff" options={{ headerShown: true, title: 'Super users' }} />
         <Stack.Screen name="insights" options={{ headerShown: true, title: 'Insights' }} />
         <Stack.Screen name="balance-check" options={{ headerShown: true, title: 'Balance check' }} />

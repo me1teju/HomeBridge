@@ -6,7 +6,7 @@ The product description: who uses each app, its features and screens. Moved out 
 
 | App | Who uses it | Platform | How it's installed |
 |---|---|---|---|
-| Admin app | Zone teams (operators) | Android | APK via QR code or link |
+| Admin app | Campus teams (operators) | Android | APK via QR code or link |
 | Super app | Super users | Android | APK via QR code or link |
 | Kiosk app | Students | Android only | APK, phone locked to the app |
 | Parent app | Parents (up to 3 per student) | Android and iOS | Play Store and App Store |
@@ -34,7 +34,7 @@ The product description: who uses each app, its features and screens. Moved out 
 - Two roles: **operators** see and manage everything above; **super users** also get trends and analysis (later).
 
 **Screens**
-1. Login with **Zone ID + 6-digit PIN** (one shared login per zone team; no email, no forgot password; changed 2026-11-17). Stays logged in until "Log out", or until a super user changes the PIN / blocks / removes the zone (the app re-checks every minute).
+1. Login with **Campus ID + 6-digit PIN** (one shared login per campus team; no email, no forgot password; changed 2026-11-17). Stays logged in until "Log out", or until a super user changes the PIN / blocks / removes the campus (the app re-checks every minute).
 2. Student IDs: create, edit, delete, block, and each student's contacts (up to 5).
 3. Token recharge: type a student ID to see the balance, then tap 50, 100 or 200.
 4. Recharge and call history.
@@ -43,16 +43,16 @@ The product description: who uses each app, its features and screens. Moved out 
 ### App 1b: Super app (super users, Android; added 2026-11-17)
 
 **Features**
-- Everything the admin app does (students, contacts, recharge, history, kiosks), across **all** zones.
-- **Zones:** add a zone (Zone ID + name + 6-digit PIN), edit it, view or change its PIN, block or unblock it, and remove it (its kiosks are moved to another zone or left unassigned). Changing the PIN, blocking or removing logs that zone out everywhere.
-- **Kiosks:** add, rename, assign to a zone, set unlock PINs, make pairing codes, switch off/on (one at a time or all of one zone's).
+- Everything the admin app does (students, contacts, recharge, history, kiosks), across **all** campuses.
+- **Campuses:** add a campus (Campus ID + name + 6-digit PIN), edit it, view or change its PIN, block or unblock it, and remove it (its kiosks are moved to another campus or left unassigned). Changing the PIN, blocking or removing logs that campus out everywhere.
+- **Kiosks:** add, rename, assign to a campus, set unlock PINs, make pairing codes, switch off/on (one at a time or all of one campus's).
 - **Super users:** make super users active or inactive.
 - Trends and analysis (later; the menu tile shows "Coming soon").
 
 **Screens**
-1. Login with **email + password**, with forgot password by emailed code. Zone logins are refused here (they use the admin app).
-2. Zones: list, add, details (PIN, block, remove).
-3. Students, Recharge, History, Kiosks: same as the admin app, plus the super-user extras (zone filter in history, add kiosk, kiosk details).
+1. Login with **email + password**, with forgot password by emailed code. Campus logins are refused here (they use the admin app).
+2. Campuses: list, add, details (PIN, block, remove).
+3. Students, Recharge, History, Kiosks: same as the admin app, plus the super-user extras (campus filter in history, add kiosk, kiosk details).
 4. Super users.
 
 ### App 2: Kiosk app (students, Android only)
@@ -88,14 +88,14 @@ The product description: who uses each app, its features and screens. Moved out 
 - **Login:** sign up or sign in when the app first opens. The user ID is the phone number, with a password. Sign-up confirms the parent's email with a code; forgot password sends a code by email. No SMS OTP (changed 2026-11-15). The app stays logged in until logout.
 - **One device at a time:** logging in on a new phone logs out the old one.
 - Linked to up to 3 student IDs, by an operator or super user only.
-- ~~See each linked student's token balance~~ (removed from the home screen, owner's decision 2026-11-16; low-balance alerts still come).
+- ~~See each linked student's token balance~~ (removed from the home screen, owner's decision 2026-11-16). Since 2026-12-01 parents see nothing about tokens at all: no low-balance alerts either.
 - Home screen shows **recent calls (last 7 days)**: student name, how long, date and time (`parent_recent_calls()`).
 - **Incoming calls ring like a phone call**, for audio and video.
   - A call counts as missed after **45 seconds** of ringing (1 minute on 2026-11-16, back to 45 s on 2026-11-17). If the student cancels before that, the parent still gets a missed-call alert (not after Decline).
   - ~~If the app doesn't answer within 30 seconds, an SMS with the join link is also sent.~~
 - ~~Parents without the app can join through the SMS link.~~ (SMS join links postponed, owner, 2026-11-19)
 - "Call me" button that sends a notification to a student ID.
-- Push notifications for missed calls and low balance (20 tokens).
+- Push notifications for missed calls.
 - No conference option. Only students can start one.
 - Logout. ~~Languages: Telugu, Hindi and English~~ (postponed, English only for now).
 

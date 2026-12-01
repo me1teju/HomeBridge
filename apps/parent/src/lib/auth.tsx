@@ -15,7 +15,6 @@ export type Student = {
   student_id: string;
   code: string;
   name: string;
-  balance: number;
   is_blocked: boolean;
   slot: number;
   my_name: string; // what the operator called this parent, e.g. "Mother"

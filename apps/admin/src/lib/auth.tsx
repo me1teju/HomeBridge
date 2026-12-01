@@ -38,7 +38,7 @@ async function checkLogin(): Promise<Check> {
   const { data: u, error } = await supabase.auth.getUser();
   if (error || !u.user) {
     if (error && !error.status) return { offline: true }; // no internet: keep going
-    return { problem: 'You were logged out (the PIN was changed or the zone was blocked). Please log in again.' };
+    return { problem: 'You were logged out (the PIN was changed or the campus was blocked). Please log in again.' };
   }
   const { data, error: readError } = await supabase
     .from('staff')
@@ -46,10 +46,10 @@ async function checkLogin(): Promise<Check> {
     .eq('id', u.user.id)
     .maybeSingle();
   if (readError) return { offline: true };
-  if (!data) return { problem: 'This account is not a zone.' };
+  if (!data) return { problem: 'This account is not a campus.' };
   if (data.role === 'super_user') return { problem: 'Super users: please use the Hello Bheta Super app.' };
-  if (data.deleted_at) return { problem: 'This zone has been removed. Please contact your super user.' };
-  if (!data.is_active) return { problem: 'This zone ID is blocked. Please contact your super user.' };
+  if (data.deleted_at) return { problem: 'This campus has been removed. Please contact your super user.' };
+  if (!data.is_active) return { problem: 'This campus ID is blocked. Please contact your super user.' };
   return { staff: { id: data.id, full_name: data.full_name, login_id: data.login_id, role: 'operator' } };
 }
 

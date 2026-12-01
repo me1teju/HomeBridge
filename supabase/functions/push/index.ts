@@ -6,7 +6,7 @@
 //   call_update   → high-priority data message: stop ringing
 //   participant_update → same, for one person added to a conference
 //   test_call     → like incoming_call, for the parent app's setup test (8 s later)
-//   notice        → normal notification (missed call / low balance)
+//   notice        → normal notification (missed call only; no token alerts to parents since 2026-12-01)
 // iPhones (2026-11-20): a parent whose iPhone saved a VoIP address (parent_set_voip_token)
 // rings through Apple's VoIP push instead (APNs → CallKit), once the APNS_* secrets are
 // set. Until then, and always for Android, everything goes through Firebase as before.
@@ -238,15 +238,13 @@ Deno.serve(async (req) => {
 
     if (kind === 'notice') {
       const { data } = await db.rpc('claim_notice_push', { p_notification_id: id });
-      if (!data) return json({ ok: true, sent: 0 });
-      const missed = data.kind === 'missed_call';
+      // Only missed calls now: parents are never told about tokens (owner, 2026-12-01).
+      if (!data || data.kind !== 'missed_call') return json({ ok: true, sent: 0 });
       const ok = await sendFcm(sa, {
         token: data.token,
         notification: {
-          title: missed ? `Missed call from ${data.student_name}` : `${data.student_name}'s balance is low`,
-          body: missed
-            ? `${data.student_name} tried to call you from the college kiosk.`
-            : `Only ${data.balance} tokens left. ${data.student_name} can recharge with the college operator.`,
+          title: `Missed call from ${data.student_name}`,
+          body: `${data.student_name} tried to call you from the college kiosk.`,
         },
         data: { type: data.kind },
         android: { priority: 'HIGH' },
