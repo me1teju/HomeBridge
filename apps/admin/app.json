@@ -33,7 +33,6 @@
           "imageWidth": 200
         }
       ],
-      "react-native-nfc-manager",
       "./plugins/with-card-reader-manifest"
     ],
     "experiments": {

@@ -10,6 +10,8 @@ import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
 import { canSimulate, openNfcSettings, showCardToast } from '@/services/cardReader';
 import { useCardTap } from '@/services/useCardTap';
+import { isCardOnPhone } from '@/services/cardReader';
+import { goHomeCardRemoved, useCardHeld } from '@/services/useCardHeld';
 
 // Replace a lost or damaged card ("Replace card" on the student's page).
 //  1. choose Lost or Damaged
@@ -37,6 +39,10 @@ export default function ReplaceCardScreen() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const nfc = useNfcState();
+
+  // The NEW card must stay on the phone from its tap until the replacement is saved
+  // (correction list item 4): taken away → the action stops and the app goes back to Home.
+  useCardHeld(uid, !done);
 
   useEffect(() => {
     (async () => {
@@ -100,6 +106,7 @@ export default function ReplaceCardScreen() {
 
   async function onConfirm() {
     if (!uid || !reason || !student) return;
+    if (!isCardOnPhone(uid)) return goHomeCardRemoved(); // card must still be on the phone
     setBusy(true);
     const { data, error } = await supabase.rpc('replace_card', {
       p_student_id: student.id,

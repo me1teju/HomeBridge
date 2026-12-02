@@ -1,6 +1,7 @@
 // THE card service: every card tap in the app arrives here, whatever read it
-// (the phone's NFC now; a plug-in USB reader later). Screens never import
-// react-native-nfc-manager; they use subscribeToCards() / useCardTap() instead.
+// (the phone's NFC now, through our module modules/card-reader; a plug-in USB reader later).
+// Screens never use the NFC module directly; they use subscribeToCards() / useCardTap() and,
+// for actions that need the card held on the phone, useCardHeld().
 //
 // What it does with each card:
 //   * keeps only the UID, as capital hex ("F1929821"), see cardUid.ts
@@ -8,6 +9,8 @@
 //   * buzzes briefly
 //   * gives it to the screen that subscribed last (the one on top); if no screen is
 //     listening it shows "Go to Home to use a card"
+//   * remembers which card is on the phone right now, and tells subscribers when it is
+//     taken away (correction list item 4: the card must stay on the phone during an action)
 // It listens only while the app is on screen (AppState), and recovers quietly from errors.
 import { AppState, Platform, ToastAndroid, Vibration, type AppStateStatus } from 'react-native';
 import { isValidUid, normalizeUid } from './cardUid';
@@ -20,9 +23,15 @@ const RETRY_MS = 3000;
 const BUZZ_MS = 40;
 
 const listeners: CardListener[] = []; // last one = the screen on top
+const removalListeners = new Set<CardListener>();
 let idleMessage = 'Go to Home to use a card'; // shown when no screen is listening
 let lastUid = '';
 let lastAt = 0;
+
+// The card touching the phone right now (null = none), and whether the phone can report it
+// leaving. If it can't (some phones, or a USB reader later), the card counts as still there.
+let onPhone: string | null = null;
+let onPhoneWatched = false;
 
 function toast(message: string) {
   if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
@@ -40,13 +49,15 @@ export function showCardToast(message: string) {
 }
 
 // Every card, real or simulated, goes through here.
-function handleCard(raw: string) {
+function handleCard(raw: string, watching: boolean) {
   try {
     const uid = normalizeUid(raw);
     if (!isValidUid(uid)) {
       toast('This card can’t be used. Please use a student card.');
       return;
     }
+    onPhone = uid;
+    onPhoneWatched = watching;
     const now = Date.now();
     const repeat = uid === lastUid && now - lastAt < SAME_CARD_IGNORE_MS;
     lastUid = uid;
@@ -62,6 +73,18 @@ function handleCard(raw: string) {
   }
 }
 
+// A card left the phone.
+function handleRemoved(raw: string) {
+  const uid = normalizeUid(raw);
+  if (onPhone !== uid) return;
+  onPhone = null;
+  removalListeners.forEach((fn) => {
+    try {
+      fn(uid);
+    } catch {}
+  });
+}
+
 /** Get every card tap until the returned function is called. The newest subscriber wins. */
 export function subscribeToCards(listener: CardListener): () => void {
   listeners.push(listener);
@@ -69,6 +92,24 @@ export function subscribeToCards(listener: CardListener): () => void {
     const i = listeners.lastIndexOf(listener);
     if (i >= 0) listeners.splice(i, 1);
   };
+}
+
+/** Be told when a card is taken off the phone (all subscribers hear it). */
+export function subscribeToCardRemoval(listener: CardListener): () => void {
+  removalListeners.add(listener);
+  return () => {
+    removalListeners.delete(listener);
+  };
+}
+
+/**
+ * Is this card still on the phone? True when it is, and also when the phone can't tell
+ * (then the action isn't stopped for a removal we can't see).
+ */
+export function isCardOnPhone(uid: string): boolean {
+  const u = normalizeUid(uid);
+  if (onPhone === u) return true;
+  return onPhone === null && lastUid === u && !onPhoneWatched;
 }
 
 // ---- The phone's NFC reader --------------------------------------------------
@@ -101,7 +142,7 @@ async function listen() {
   try {
     if (!(await device.isSupported())) return;
     listening = true;
-    await device.start(handleCard);
+    await device.start(handleCard, handleRemoved);
   } catch {
     // e.g. NFC switched off, or a passing error: try again shortly, while on screen.
     listening = false;
@@ -144,8 +185,19 @@ export function startCardReader(): () => void {
 /** True in test builds (__DEV__) and wherever the NFC code is missing (e.g. Expo Go). */
 export const canSimulate = __DEV__ || device === null;
 
-/** Pretend a card was tapped. Only works when canSimulate is true. */
+/** Pretend a card was tapped (and stays on the phone). Only works when canSimulate is true. */
 export function simulateTap(uid: string) {
   if (!canSimulate) return;
-  handleCard(uid);
+  handleCard(uid, true);
+}
+
+/** Pretend the card on the phone was taken away. Only works when canSimulate is true. */
+export function simulateRemove() {
+  if (!canSimulate || !onPhone) return;
+  handleRemoved(onPhone);
+}
+
+/** The card on the phone right now (for the test-mode button). */
+export function cardOnPhone(): string | null {
+  return onPhone;
 }

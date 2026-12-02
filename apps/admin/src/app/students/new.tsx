@@ -10,6 +10,8 @@ import { prettyTokens } from '@/lib/types';
 import { canSimulate, isEnabled, isSupported, openNfcSettings } from '@/services/cardReader';
 import { useCardTap } from '@/services/useCardTap';
 import { cardProblemText } from '@/lib/cards';
+import { isCardOnPhone } from '@/services/cardReader';
+import { goHomeCardRemoved, useCardHeld } from '@/services/useCardHeld';
 
 // Add student (cards, 2026-12-02): a card is REQUIRED.
 // Step 1: tap the new student's card (lookup_card says whether it's free).
@@ -69,6 +71,10 @@ export default function NewStudentScreen() {
   const [done, setDone] = useState(false);
 
   const nfc = useNfcState();
+
+  // From the card tap until the student is saved, the card must stay on the phone
+  // (correction list item 4): taken away → the action stops and the app goes back to Home.
+  useCardHeld(step.kind === 'tap' || step.kind === 'checking' ? null : step.uid, !done);
 
   // ---- Step 1: a card was tapped (or passed in from Home) ----
   async function checkCard(uid: string) {
@@ -137,6 +143,7 @@ export default function NewStudentScreen() {
 
   async function onSave() {
     if (step.kind !== 'form' || !canSave || busy) return; // also blocks Enter and double taps
+    if (!isCardOnPhone(step.uid)) return goHomeCardRemoved(); // card must still be on the phone
     setBusy(true);
     setFormMsg(null);
     setExisting(null);
@@ -189,6 +196,7 @@ export default function NewStudentScreen() {
     lines.push(hasParents ? `${existing.name}'s parent contacts stay as they are.` : 'The parent contacts above are saved for them.');
     const ok = await confirm('Give this card?', lines.join('\n'), step.moveFrom ? 'Reset tokens and give card' : 'Give card');
     if (!ok) return;
+    if (!isCardOnPhone(step.uid)) return goHomeCardRemoved(); // card must still be on the phone
 
     setBusy(true);
     setFormMsg(null);

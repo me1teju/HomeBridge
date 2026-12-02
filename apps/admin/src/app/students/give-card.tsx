@@ -20,6 +20,8 @@ import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
 import { canSimulate, openNfcSettings, showCardToast } from '@/services/cardReader';
 import { useCardTap } from '@/services/useCardTap';
+import { isCardOnPhone } from '@/services/cardReader';
+import { goHomeCardRemoved, useCardHeld } from '@/services/useCardHeld';
 
 // Give a card to a student who has none ("Give card" on their page, or the "No card yet" list).
 //  * tap a card (or it comes from Home as ?card=<UID>); preview_card_change checks it
@@ -51,6 +53,10 @@ export default function GiveCardScreen() {
   const [done, setDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<Confirm | null>(null);
   const nfc = useNfcState();
+
+  // Once a card is chosen (or came from Home) it must stay on the phone until it is given
+  // (correction list item 4): taken away → the action stops and the app goes back to Home.
+  useCardHeld(uid, !done);
 
   // The student and whether they already have parent contacts.
   useEffect(() => {
@@ -154,6 +160,7 @@ export default function GiveCardScreen() {
 
   async function save(move: boolean) {
     if (!uid || !student) return;
+    if (!isCardOnPhone(uid)) return goHomeCardRemoved(); // card must still be on the phone
     setBusy(true);
     setMsg(null);
     const { data, error } = await supabase.rpc('assign_card', {

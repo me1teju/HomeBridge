@@ -5,6 +5,8 @@ import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
+import { isCardOnPhone } from '@/services/cardReader';
+import { goHomeCardRemoved } from '@/services/useCardHeld';
 
 // Recharge card: 50 / 100 / 200 buttons, and this student's recent recharges with an Undo
 // button while the 15-minute window is open.
@@ -89,6 +91,8 @@ export function RechargeCard({
       `Recharge ${amount}`,
     );
     if (!ok) return;
+    // The card must still be on the phone (correction list item 4).
+    if (!isCardOnPhone(cardUid)) return goHomeCardRemoved();
 
     setBusy(true);
     setMsg(null);

@@ -6,6 +6,7 @@ import { Badge, Button, Card, Message, Page } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
+import { useCardHeld } from '@/services/useCardHeld';
 
 // Recharge, opened by tapping a student's card on Home (or right after Give card).
 // The tapped card (?card=<UID>) is what allows the recharge: RechargeCard sends it to
@@ -13,6 +14,8 @@ import { prettyTokens, type Student } from '@/lib/types';
 // still chosen and confirmed as before, with the same 15-minute undo.
 export default function CardRechargeScreen() {
   const { id, card } = useLocalSearchParams<{ id: string; card?: string }>(); // card = the tapped card
+  // The card must stay on the phone; taken away → back to Home (correction list item 4).
+  useCardHeld(card ?? null);
   const [student, setStudent] = useState<Student | null>(null);
   const [error, setError] = useState<string | null>(null);
 

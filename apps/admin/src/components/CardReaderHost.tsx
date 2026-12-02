@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Message } from '@/components/ui';
 import { isValidUid, normalizeUid } from '@/services/cardUid';
-import { setIdleMessage, simulateTap, startCardReader } from '@/services/cardReader';
+import { cardOnPhone, setIdleMessage, simulateRemove, simulateTap, startCardReader } from '@/services/cardReader';
 import { colors, radius } from '@/lib/theme';
 
 // Starts the card reader for the whole app, also on the login screen: while the app is open,
@@ -53,6 +53,14 @@ function SimulateCardButton() {
             />
             <Message text={error} />
             <Button title="Tap card" onPress={onTap} />
+            <Button
+              title={cardOnPhone() ? `Take card ${cardOnPhone()} off the phone` : "Take the card off the phone"}
+              variant="secondary"
+              onPress={() => {
+                setOpen(false);
+                simulateRemove();
+              }}
+            />
             <Button title="Cancel" variant="secondary" onPress={() => setOpen(false)} />
           </View>
         </View>

@@ -5,6 +5,7 @@ import { Message, Page } from '@/components/ui';
 import { listNoCardStudents, type NoCardStudent } from '@/lib/cards';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens } from '@/lib/types';
+import { useCardHeld } from '@/services/useCardHeld';
 
 const PAGE_SIZE = 50;
 
@@ -13,6 +14,8 @@ const PAGE_SIZE = 50;
 // them that card; without it, the Give card screen asks for the card.
 export default function NoCardScreen() {
   const { card } = useLocalSearchParams<{ card?: string }>();
+  // A card tapped on Home must stay on the phone while a student is chosen (item 4).
+  useCardHeld(card ?? null);
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<NoCardStudent[] | null>(null);
   const [error, setError] = useState<string | null>(null);

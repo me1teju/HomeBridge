@@ -4,7 +4,7 @@ export type NfcDevice = {
   isSupported(): Promise<boolean>;
   isEnabled(): Promise<boolean>;
   openSettings(): Promise<void>;
-  start(onUid: (raw: string) => void): Promise<void>;
+  start(onUid: (raw: string, watching: boolean) => void, onRemoved: (raw: string) => void): Promise<void>;
   stop(): Promise<void>;
 };
 
