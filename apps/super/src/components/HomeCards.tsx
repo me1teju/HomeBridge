@@ -11,7 +11,7 @@ import { useCardTap } from '@/services/useCardTap';
 
 // Home's card pieces (cards, 2026-12-02).
 // <HomeCardTaps />: Home is THE screen for card taps. A tap is looked up (lookup_card) and:
-//   new card      → banner with "Add new student" / "Give to a student on the list"
+//   new card      → straight to Add student with that card
 //   student's card→ banner, then straight to Recharge for that student
 //   blocked       → banner, stay on Home
 //   other campus  → banner, stay on Home
@@ -20,7 +20,6 @@ import { useCardTap } from '@/services/useCardTap';
 // <NoCardButton />: "No card yet" with how many students of this campus have no card.
 
 type Banner =
-  | { kind: 'new'; uid: string }
   | { kind: 'student'; text: string }
   | { kind: 'problem'; text: string };
 
@@ -47,7 +46,10 @@ export function HomeCardTaps() {
       const cardUid = r.card_uid ?? uid;
       switch (r.status) {
         case 'unassigned':
-          return setBanner({ kind: 'new', uid: cardUid });
+          // A new card: straight to Add student with this card (owner, 2026-12-02).
+          // Giving it to an existing student: the 'No card yet' button, or Add student offers it
+          // when the typed ID belongs to a student without a card.
+          return router.push({ pathname: '/students/new', params: { card: cardUid } });
         case 'assigned':
           setBanner({ kind: 'student', text: `${r.name} · ${r.student_code}` });
           return router.push({ pathname: '/recharge/[id]', params: { id: r.student_id!, card: cardUid } });
@@ -80,28 +82,6 @@ export function HomeCardTaps() {
       <MaterialIcons name="close" size={20} color={colors.muted} />
     </Pressable>
   );
-
-  if (banner.kind === 'new') {
-    return (
-      <View style={[styles.banner, styles.bannerInfo, styles.column]}>
-        <View style={styles.row}>
-          <MaterialIcons name="contactless" size={22} color={colors.primary} />
-          <Text style={[styles.bannerText, { flex: 1 }]}>New card – not linked to any student</Text>
-          {close}
-        </View>
-        <Text style={styles.uid}>Card {banner.uid}</Text>
-        <Button
-          title="Add new student"
-          onPress={() => router.push({ pathname: '/students/new', params: { card: banner.uid } })}
-        />
-        <Button
-          title="Give to a student on the list"
-          variant="secondary"
-          onPress={() => router.push({ pathname: '/students/no-card', params: { card: banner.uid } })}
-        />
-      </View>
-    );
-  }
 
   return (
     <View style={[styles.banner, banner.kind === 'problem' ? styles.bannerProblem : styles.bannerInfo]}>
@@ -172,12 +152,10 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 16,
   },
-  column: { flexDirection: 'column', alignItems: 'stretch', gap: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   bannerInfo: { backgroundColor: '#eef3ff', borderColor: '#c9d7fb' },
   bannerProblem: { backgroundColor: colors.dangerBg, borderColor: '#f3c4c4' },
   bannerText: { fontSize: 16, fontWeight: '700', color: colors.text },
-  uid: { fontSize: 14, color: colors.muted, marginTop: 4, letterSpacing: 1 },
   strip: {
     flexDirection: 'row',
     alignItems: 'center',
