@@ -1,6 +1,7 @@
 -- Student cards (2026-12-02): cards, token resets, student import.
 -- Needs migrations 20261202094442_student_cards + 20261202094443_student_cards_token_log
--- + 20261202104955_student_cards_link_race + 20261202133623_card_recharge.
+-- + 20261202104955_student_cards_link_race + 20261202133623_card_recharge
+-- + 20261202134527_history_cards_contacts.
 -- Changes nothing: everything is rolled back.
 -- Run from the repo root:  supabase db query --remote --yes -f scripts/tests/student-cards.sql
 do $$
@@ -247,6 +248,22 @@ begin
   v_res := public.assign_card(v_sb, c1, v_par);
   select count(*) into v_n from public.card_token_resets where student_id = v_sb;
   r := r || format(E'\n%s  freed card given in another zone, no reset (%s)', case when (v_res->>'ok')::boolean and v_n = 0 then 'PASS' else 'FAIL' end, v_res->>'error');
+
+  -- 12a. Card history (card_events, written by the database itself).
+  reset role;
+  select string_agg(event || ':' || coalesce(student_code, '') || coalesce('<' || other_student_code, ''), ',' order by id)
+    into f from public.card_events where card_uid = c1;
+  r := r || format(E'\n%s  card 1 history: given, moved, freed, given (%s)',
+    case when f = 'given:ZZC-1,moved:ZZC-3<ZZC-1,freed:ZZC-3,given:ZZC-B1' then 'PASS' else 'FAIL' end, f);
+  select string_agg(event || coalesce(':' || reason, ''), ',' order by id) into f from public.card_events where card_uid = c2;
+  r := r || format(E'\n%s  card 2 history: given, blocked:lost (%s)',
+    case when f = 'given,blocked:lost' then 'PASS' else 'FAIL' end, f);
+  select count(*) into v_n from public.card_events where card_uid = c4 and event = 'given' and student_id = v_s2;
+  r := r || format(E'\n%s  replacement card 4 shows as given to student 2', case when v_n = 1 then 'PASS' else 'FAIL' end);
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_za, 'role', 'authenticated')::text, true);
+  select count(*) into v_n from public.card_events where card_uid = c1;
+  r := r || format(E'\n%s  zone A sees the card 1 events of its students (%s)', case when v_n = 3 then 'PASS' else 'FAIL' end, v_n);
 
   -- 12b. A 7-byte card is stored and found (zone A).
   perform set_config('request.jwt.claims', json_build_object('sub', v_za, 'role', 'authenticated')::text, true);

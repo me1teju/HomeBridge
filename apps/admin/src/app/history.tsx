@@ -5,22 +5,32 @@ import { Badge, Button, Card, Message, Page } from '@/components/ui';
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
-import { feeReversal, prettyPhone, prettyTokens, type ContactFee } from '@/lib/types';
+import { prettyPhone, prettyTokens } from '@/lib/types';
 
-// History screen: past recharges, contact fees and calls.
-// The database rules decide what comes back: operators see only their own
-// recharges and contact fees, super users see everyone's. Both roles see all calls.
+// History screen: recharges, contacts added or changed, calls, and card events.
+// The database rules decide what comes back: a campus sees only its own recharges and its own
+// students' contacts, calls and cards; super users see everyone's.
+// (2026-12-02: custom date range; "Contacts" replaces "Contact fees" since contacts are free;
+// call token total; "Cards" tab.)
 
 const PAGE_SIZE = 50;
 
-type Tab = 'recharges' | 'fees' | 'calls';
-const TAB_LABEL: Record<Tab, string> = { recharges: 'Recharges', fees: 'Contact fees', calls: 'Calls' };
-type Range = 'today' | '7d' | '30d' | 'all';
+type Tab = 'recharges' | 'contacts' | 'calls' | 'cards';
+const TABS: Tab[] = ['recharges', 'contacts', 'calls', 'cards'];
+const TAB_LABEL: Record<Tab, string> = { recharges: 'Recharges', contacts: 'Contacts', calls: 'Calls', cards: 'Cards' };
+const EMPTY_LABEL: Record<Tab, string> = {
+  recharges: 'recharges',
+  contacts: 'contact changes',
+  calls: 'calls',
+  cards: 'card events',
+};
+type Range = 'today' | '7d' | '30d' | 'all' | 'custom';
 const RANGES: { key: Range; label: string }[] = [
   { key: 'today', label: 'Today' },
   { key: '7d', label: '7 days' },
   { key: '30d', label: '30 days' },
   { key: 'all', label: 'All' },
+  { key: 'custom', label: 'Custom' },
 ];
 
 type Reversal = { staff_name: string; created_at: string };
@@ -34,9 +44,34 @@ type RechargeRow = {
   recharge_reversals: Reversal | Reversal[] | null;
 };
 
+type ContactRow = {
+  id: number;
+  student_code: string;
+  slot: number;
+  action: 'added' | 'changed';
+  contact_name: string;
+  phone: string;
+  previous_contact_name: string | null;
+  previous_phone: string | null;
+  staff_name: string;
+  created_at: string;
+};
+
+type CardEventRow = {
+  id: number;
+  card_uid: string;
+  event: 'given' | 'moved' | 'blocked' | 'freed';
+  student_code: string | null;
+  student_name: string | null;
+  other_student_code: string | null;
+  reason: string | null;
+  staff_name: string;
+  created_at: string;
+};
+
 type Picked = { id: string; code: string; name: string };
 
-type Participant ={ contact_slot: number | null; phone: string; outcome: string };
+type Participant = { contact_slot: number | null; phone: string; outcome: string };
 type CallRow = {
   id: string;
   call_type: 'audio' | 'video';
@@ -58,14 +93,35 @@ type CallRow = {
   call_participants: Participant[];
 };
 
-// Start of the chosen date range, or null for "All".
-function rangeStart(range: Range) {
-  if (range === 'all') return null;
+// "25-12-2026" (or 25/12/2026) → that day at midnight, or null if it isn't a real date.
+function parseDay(text: string) {
+  const m = text.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (!m) return null;
+  const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return d.getDate() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 ? d : null;
+}
+
+function todayText() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+}
+
+// The chosen period as [start, end): ISO times, null = open. `problem` = custom dates not usable.
+function rangeBounds(range: Range, from: string, to: string): { start: string | null; end: string | null; problem?: string } {
+  if (range === 'all') return { start: null, end: null };
+  if (range === 'custom') {
+    const a = parseDay(from);
+    const b = parseDay(to);
+    if (!a || !b) return { start: null, end: null, problem: 'Type both dates as DD-MM-YYYY, e.g. 01-12-2026.' };
+    if (a > b) return { start: null, end: null, problem: 'The "From" date must be on or before the "To" date.' };
+    b.setDate(b.getDate() + 1); // up to the end of the "To" day
+    return { start: a.toISOString(), end: b.toISOString() };
+  }
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   if (range === '7d') d.setDate(d.getDate() - 6);
   if (range === '30d') d.setDate(d.getDate() - 29);
-  return d.toISOString();
+  return { start: d.toISOString(), end: null };
 }
 
 function reversalOf(r: RechargeRow): Reversal | null {
@@ -87,33 +143,38 @@ function duration(from: string, to: string) {
 }
 
 export default function HistoryScreen() {
-  // A zone sees only its own recharges and fees (the database enforces this).
-  // Seeing every zone's history, with a "made by" filter, is in the Super app.
+  // A campus sees only its own recharges and its own students' contacts, calls and cards
+  // (the database enforces this). Every campus's history, with a "made by" filter, is in the Super app.
   const isSuper = false;
   // Opened from a student's page? Then start filtered to that student.
   const params = useLocalSearchParams<{ studentId?: string; code?: string; name?: string }>();
 
   const [tab, setTab] = useState<Tab>('recharges');
   const [range, setRange] = useState<Range>(params.studentId ? 'all' : 'today');
+  const [customFrom, setCustomFrom] = useState(todayText());
+  const [customTo, setCustomTo] = useState(todayText());
   // The student picked from the drop-down (null = all students).
   const [picked, setPicked] = useState<Picked | null>(
     params.studentId ? { id: params.studentId, code: params.code ?? '', name: params.name ?? '' } : null,
   );
   const [recharges, setRecharges] = useState<RechargeRow[] | null>(null);
+  const [contacts, setContacts] = useState<ContactRow[] | null>(null);
   const [calls, setCalls] = useState<CallRow[] | null>(null);
-  const [fees, setFees] = useState<ContactFee[] | null>(null);
+  const [cardEvents, setCardEvents] = useState<CardEventRow[] | null>(null);
   const [total, setTotal] = useState<{ count: number; cash: number } | null>(null);
+  const [callTotal, setCallTotal] = useState<{ count: number; tokens: number } | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const studentId = picked?.id ?? null;
-  // Super users only: show one operator's recharges (null = everyone).
+  // Super users only: show one campus's / super user's entries (null = everyone).
   const [operatorId, setOperatorId] = useState<string | null>(null);
+  const bounds = rangeBounds(range, customFrom, customTo);
+  const { start, end, problem } = bounds;
 
   const fetchPage = useCallback(
     async (from: number) => {
-      const start = rangeStart(range);
       if (tab === 'recharges') {
         let q = supabase
           .from('recharges')
@@ -121,22 +182,38 @@ export default function HistoryScreen() {
           .order('created_at', { ascending: false })
           .range(from, from + PAGE_SIZE - 1);
         if (start) q = q.gte('created_at', start);
+        if (end) q = q.lt('created_at', end);
         if (studentId) q = q.eq('student_id', studentId);
         if (operatorId) q = q.eq('staff_id', operatorId);
         const { data, error } = await q;
         return { rows: (data ?? []) as RechargeRow[], error };
       }
-      if (tab === 'fees') {
+      if (tab === 'contacts') {
         let q = supabase
-          .from('contact_fees')
-          .select('*, contact_fee_reversals(id, staff_name, created_at)')
+          .from('contact_changes')
+          .select('id, student_code, slot, action, contact_name, phone, previous_contact_name, previous_phone, staff_name, created_at')
           .order('created_at', { ascending: false })
           .range(from, from + PAGE_SIZE - 1);
         if (start) q = q.gte('created_at', start);
+        if (end) q = q.lt('created_at', end);
         if (studentId) q = q.eq('student_id', studentId);
         if (operatorId) q = q.eq('staff_id', operatorId);
         const { data, error } = await q;
-        return { rows: (data ?? []) as ContactFee[], error };
+        return { rows: (data ?? []) as ContactRow[], error };
+      }
+      if (tab === 'cards') {
+        let q = supabase
+          .from('card_events')
+          .select('id, card_uid, event, student_code, student_name, other_student_code, reason, staff_name, created_at')
+          .order('created_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        if (start) q = q.gte('created_at', start);
+        if (end) q = q.lt('created_at', end);
+        // The student's own events, and a card moved away from them.
+        if (studentId) q = q.or(`student_id.eq.${studentId},other_student_id.eq.${studentId}`);
+        if (operatorId) q = q.eq('staff_id', operatorId);
+        const { data, error } = await q;
+        return { rows: (data ?? []) as CardEventRow[], error };
       }
       // Each call also brings the student's ID and name, the kiosk and who was called.
       let q = supabase
@@ -149,18 +226,19 @@ export default function HistoryScreen() {
         .order('created_at', { ascending: false })
         .range(from, from + PAGE_SIZE - 1);
       if (start) q = q.gte('created_at', start);
+      if (end) q = q.lt('created_at', end);
       if (studentId) q = q.eq('student_id', studentId);
       const { data, error } = await q;
       return { rows: (data ?? []) as unknown as CallRow[], error };
     },
-    [tab, range, studentId, operatorId],
+    [tab, start, end, studentId, operatorId],
   );
 
-  // Cash total for the whole range (not just the rows shown), leaving out undone recharges.
+  // Cash total for the whole period (not just the rows shown), leaving out undone recharges.
   const fetchTotal = useCallback(async () => {
-    const start = rangeStart(range);
     let q = supabase.from('recharges').select('amount, recharge_reversals(id)').limit(5000);
     if (start) q = q.gte('created_at', start);
+    if (end) q = q.lt('created_at', end);
     if (studentId) q = q.eq('student_id', studentId);
     if (operatorId) q = q.eq('staff_id', operatorId);
     const { data } = await q;
@@ -169,11 +247,23 @@ export default function HistoryScreen() {
       return Array.isArray(rev) ? rev.length === 0 : rev === null;
     }) as { amount: number }[];
     setTotal({ count: kept.length, cash: kept.reduce((s, r) => s + r.amount, 0) });
-  }, [range, studentId, operatorId]);
+  }, [start, end, studentId, operatorId]);
+
+  // Tokens earned from calls in the whole period (not just the rows shown).
+  const fetchCallTotal = useCallback(async () => {
+    let q = supabase.from('calls').select('tokens_charged').limit(5000);
+    if (start) q = q.gte('created_at', start);
+    if (end) q = q.lt('created_at', end);
+    if (studentId) q = q.eq('student_id', studentId);
+    const { data } = await q;
+    const list = (data ?? []) as { tokens_charged: number }[];
+    setCallTotal({ count: list.length, tokens: list.reduce((s, c) => s + Number(c.tokens_charged), 0) });
+  }, [start, end, studentId]);
 
   // Reload when the screen is shown, and (after a short pause) when a filter changes.
   useFocusEffect(
     useCallback(() => {
+      if (problem) return; // custom dates not filled in correctly yet
       let cancelled = false;
       setError(null);
       const timer = setTimeout(async () => {
@@ -183,27 +273,35 @@ export default function HistoryScreen() {
         if (tab === 'recharges') {
           setRecharges(rows as RechargeRow[]);
           fetchTotal();
-        } else if (tab === 'fees') setFees(rows as ContactFee[]);
-        else setCalls(rows as CallRow[]);
+        } else if (tab === 'contacts') setContacts(rows as ContactRow[]);
+        else if (tab === 'cards') setCardEvents(rows as CardEventRow[]);
+        else {
+          setCalls(rows as CallRow[]);
+          fetchCallTotal();
+        }
         setHasMore(rows.length === PAGE_SIZE);
       }, 250);
       return () => {
         cancelled = true;
         clearTimeout(timer);
       };
-    }, [fetchPage, fetchTotal, tab]),
+    }, [fetchPage, fetchTotal, fetchCallTotal, tab, problem]),
   );
 
+  const rows: { id: number | string; created_at: string }[] | null =
+    tab === 'recharges' ? recharges : tab === 'contacts' ? contacts : tab === 'cards' ? cardEvents : calls;
+
   async function loadMore() {
-    const shown = (tab === 'recharges' ? recharges : tab === 'fees' ? fees : calls) ?? [];
+    const shown = rows ?? [];
     setLoadingMore(true);
-    const { rows, error } = await fetchPage(shown.length);
+    const { rows: more, error } = await fetchPage(shown.length);
     setLoadingMore(false);
     if (error) return setError(error.message);
-    if (tab === 'recharges') setRecharges([...(recharges ?? []), ...(rows as RechargeRow[])]);
-    else if (tab === 'fees') setFees([...(fees ?? []), ...(rows as ContactFee[])]);
-    else setCalls([...(calls ?? []), ...(rows as CallRow[])]);
-    setHasMore(rows.length === PAGE_SIZE);
+    if (tab === 'recharges') setRecharges([...(recharges ?? []), ...(more as RechargeRow[])]);
+    else if (tab === 'contacts') setContacts([...(contacts ?? []), ...(more as ContactRow[])]);
+    else if (tab === 'cards') setCardEvents([...(cardEvents ?? []), ...(more as CardEventRow[])]);
+    else setCalls([...(calls ?? []), ...(more as CallRow[])]);
+    setHasMore(more.length === PAGE_SIZE);
   }
 
   function switchTab(t: Tab) {
@@ -212,14 +310,18 @@ export default function HistoryScreen() {
     setTab(t);
   }
 
-  const rows: { id: number | string; created_at: string }[] | null =
-    tab === 'recharges' ? recharges : tab === 'fees' ? fees : calls;
+  const NOTE: Record<Tab, string> = {
+    recharges: 'Showing only recharges made by this campus.',
+    contacts: 'Showing contacts of this campus’s students.',
+    calls: '',
+    cards: 'Showing cards of this campus’s students.',
+  };
 
   return (
     <Page>
-      {/* Recharges | Contact fees | Calls */}
+      {/* Recharges | Contacts | Calls | Cards */}
       <View style={styles.tabs}>
-        {(['recharges', 'fees', 'calls'] as const).map((t) => (
+        {TABS.map((t) => (
           <Pressable key={t} onPress={() => switchTab(t)} style={[styles.tab, tab === t && styles.tabOn]}>
             <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{TAB_LABEL[t]}</Text>
           </Pressable>
@@ -235,20 +337,47 @@ export default function HistoryScreen() {
           </Pressable>
         ))}
       </View>
+      {range === 'custom' ? (
+        <View style={styles.dates}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.dateLabel}>From</Text>
+            <TextInput
+              style={styles.dateInput}
+              value={customFrom}
+              onChangeText={setCustomFrom}
+              placeholder="DD-MM-YYYY"
+              placeholderTextColor={colors.muted}
+              keyboardType="numbers-and-punctuation"
+              maxLength={10}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.dateLabel}>To</Text>
+            <TextInput
+              style={styles.dateInput}
+              value={customTo}
+              onChangeText={setCustomTo}
+              placeholder="DD-MM-YYYY"
+              placeholderTextColor={colors.muted}
+              keyboardType="numbers-and-punctuation"
+              maxLength={10}
+            />
+          </View>
+        </View>
+      ) : null}
+      {problem ? <Text style={styles.problem}>{problem}</Text> : null}
 
       {tab === 'calls' ? null : isSuper ? (
         <View style={{ marginTop: 4, marginBottom: 6 }}>
           <OperatorSelect label="Made by" value={operatorId} onChange={setOperatorId} noneLabel="All operators" />
         </View>
       ) : (
-        <Text style={styles.note}>
-          {tab === 'fees' ? 'Showing only contact fees charged by this campus.' : 'Showing only recharges made by this campus.'}
-        </Text>
+        <Text style={styles.note}>{NOTE[tab]}</Text>
       )}
 
       <Message text={error} />
 
-      {tab === 'recharges' && total && recharges ? (
+      {tab === 'recharges' && total && recharges && !problem ? (
         <Card>
           <Text style={styles.totalBig}>₹{total.cash}</Text>
           <Text style={styles.totalSmall}>
@@ -257,12 +386,19 @@ export default function HistoryScreen() {
         </Card>
       ) : null}
 
-      {rows === null ? (
+      {tab === 'calls' && callTotal && calls && !problem ? (
+        <Card>
+          <Text style={styles.totalBig}>{prettyTokens(callTotal.tokens)} tokens</Text>
+          <Text style={styles.totalSmall}>
+            from calls · {callTotal.count} call{callTotal.count === 1 ? '' : 's'} in this period
+          </Text>
+        </Card>
+      ) : null}
+
+      {problem ? null : rows === null ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
       ) : rows.length === 0 ? (
-        <Text style={styles.empty}>
-          No {TAB_LABEL[tab].toLowerCase()} for this filter.
-        </Text>
+        <Text style={styles.empty}>No {EMPTY_LABEL[tab]} for this filter.</Text>
       ) : (
         <>
           {rows.map((row, i) => {
@@ -273,8 +409,10 @@ export default function HistoryScreen() {
                 {newDay ? <Text style={styles.day}>{dayLabel(row.created_at)}</Text> : null}
                 {tab === 'recharges' ? (
                   <RechargeItem r={row as RechargeRow} showStaff={isSuper} />
-                ) : tab === 'fees' ? (
-                  <FeeItem f={row as ContactFee} showStaff={isSuper} />
+                ) : tab === 'contacts' ? (
+                  <ContactItem c={row as ContactRow} />
+                ) : tab === 'cards' ? (
+                  <CardEventItem e={row as CardEventRow} />
                 ) : (
                   <CallItem c={row as CallRow} />
                 )}
@@ -417,53 +555,61 @@ function RechargeItem({ r, showStaff }: { r: RechargeRow; showStaff: boolean }) 
   );
 }
 
-// A contact fee: tokens taken from the student when a contact was added.
-function FeeItem({ f, showStaff }: { f: ContactFee; showStaff: boolean }) {
-  const rev = feeReversal(f);
-  if (f.corrects_fee_id !== null) {
-    // A free number fix (typo) within 15 minutes of the fee.
-    return (
-      <View style={styles.item}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.itemCode}>{f.student_code}</Text>
-          <Text style={styles.itemSub}>
-            Contact {f.slot}: number fixed to {f.contact_name} ({prettyPhone(f.phone)})
-          </Text>
-          <Text style={styles.itemSub}>
-            {timeLabel(f.created_at)}
-            {showStaff ? ` · by ${f.staff_name}` : ''}
-          </Text>
-        </View>
-        <Text style={styles.itemSub}>Free</Text>
-      </View>
-    );
-  }
+// A contact added (empty slot) or changed (new number in a slot).
+function ContactItem({ c }: { c: ContactRow }) {
   return (
     <View style={styles.item}>
       <View style={{ flex: 1 }}>
-        <Text style={[styles.itemCode, rev && styles.struck]}>{f.student_code}</Text>
+        <Text style={styles.itemCode}>{c.student_code}</Text>
         <Text style={styles.itemSub}>
-          Contact {f.slot}: {f.contact_name} ({prettyPhone(f.phone)})
+          Contact {c.slot}: {c.contact_name} ({prettyPhone(c.phone)})
         </Text>
-        <Text style={styles.itemSub}>
-          {timeLabel(f.created_at)}
-          {showStaff ? ` · by ${f.staff_name}` : ''}
-          {rev ? '' : ` · new balance ${prettyTokens(f.new_balance)}`}
-        </Text>
-        {rev ? (
+        {c.action === 'changed' && c.previous_phone ? (
           <Text style={styles.itemSub}>
-            Undone at {timeLabel(rev.created_at)} by {rev.staff_name} · {f.amount} tokens given back
+            was {c.previous_contact_name} ({prettyPhone(c.previous_phone)})
           </Text>
         ) : null}
+        <Text style={styles.itemSub}>
+          {timeLabel(c.created_at)} · by {c.staff_name}
+        </Text>
       </View>
-      {rev ? (
-        <View style={{ alignItems: 'flex-end', gap: 6 }}>
-          <Badge text="Undone" />
-          <Text style={[styles.minus, styles.struck]}>-{f.amount}</Text>
-        </View>
-      ) : (
-        <Text style={styles.minus}>-{f.amount}</Text>
-      )}
+      <Badge text={c.action === 'added' ? 'Added' : 'Changed'} tone={c.action === 'added' ? 'success' : 'neutral'} />
+    </View>
+  );
+}
+
+const CARD_EVENT: Record<CardEventRow['event'], { text: string; tone: 'neutral' | 'danger' | 'success' }> = {
+  given: { text: 'New card', tone: 'success' },
+  moved: { text: 'Moved', tone: 'neutral' },
+  blocked: { text: 'Blocked', tone: 'danger' },
+  freed: { text: 'Freed', tone: 'neutral' },
+};
+
+// What happened to a card: given, moved from another student, blocked (lost/damaged),
+// or freed because its student was deleted.
+function CardEventItem({ e }: { e: CardEventRow }) {
+  const look = CARD_EVENT[e.event];
+  const what =
+    e.event === 'given'
+      ? `Card ${e.card_uid} given`
+      : e.event === 'moved'
+        ? `Card ${e.card_uid} moved here from ${e.other_student_code ?? 'another student'}`
+        : e.event === 'blocked'
+          ? `Card ${e.card_uid} blocked${e.reason ? ` (${e.reason})` : ''}`
+          : `Card ${e.card_uid} freed (student deleted)`;
+  return (
+    <View style={styles.item}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.itemCode}>
+          {e.student_code ?? '?'}
+          {e.student_name ? <Text style={styles.itemName}> {e.student_name}</Text> : null}
+        </Text>
+        <Text style={styles.itemSub}>{what}</Text>
+        <Text style={styles.itemSub}>
+          {timeLabel(e.created_at)} · by {e.staff_name}
+        </Text>
+      </View>
+      <Badge text={look.text} tone={look.tone} />
     </View>
   );
 }
@@ -522,7 +668,7 @@ const styles = StyleSheet.create({
   },
   tab: { flex: 1, paddingVertical: 10, borderRadius: 9, alignItems: 'center' },
   tabOn: { backgroundColor: colors.card },
-  tabText: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  tabText: { fontSize: 14, fontWeight: '600', color: colors.muted },
   tabTextOn: { color: colors.primary, fontWeight: '700' },
   search: {
     borderWidth: 1,
@@ -567,10 +713,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   chipClearText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
-  ranges: { flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 6 },
+  ranges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 6 },
   range: {
-    flex: 1,
+    flexGrow: 1,
     paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: colors.border,
@@ -580,6 +727,19 @@ const styles = StyleSheet.create({
   rangeOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   rangeText: { fontSize: 14, fontWeight: '600', color: colors.text },
   rangeTextOn: { color: colors.primaryText },
+  dates: { flexDirection: 'row', gap: 10, marginTop: 4, marginBottom: 4 },
+  dateLabel: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 4 },
+  dateInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    color: colors.text,
+    backgroundColor: '#fff',
+  },
+  problem: { fontSize: 13, color: colors.danger, marginTop: 4, marginBottom: 4 },
   note: { fontSize: 13, color: colors.muted, marginTop: 6, marginBottom: 6 },
   totalBig: { fontSize: 30, fontWeight: '800', color: colors.success },
   totalSmall: { fontSize: 14, color: colors.muted, marginTop: 2 },
