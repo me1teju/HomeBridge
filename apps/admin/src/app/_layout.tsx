@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { CardReaderHost } from '@/components/CardReaderHost';
 import { Loading } from '@/components/ui';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { colors } from '@/lib/theme';
@@ -13,6 +14,7 @@ function Screens() {
   const loggedIn = staff !== null;
 
   return (
+    <>
     <Stack
       screenOptions={{
         headerShown: false,
@@ -36,6 +38,9 @@ function Screens() {
         <Stack.Screen name="kiosks/index" options={{ headerShown: true, title: 'Kiosks' }} />
       </Stack.Protected>
     </Stack>
+    {/* Card reader (NFC cards): listens while logged in; "Simulate card" button in test builds */}
+    {loggedIn ? <CardReaderHost /> : null}
+    </>
   );
 }
 
