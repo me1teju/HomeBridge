@@ -7,11 +7,12 @@ import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
 
-// Recharge, opened by tapping a student's card on Home.
-// The card only picks the student: the amount is still chosen and confirmed as on the
-// student's page (same RechargeCard: recharge_student, 15-minute undo).
+// Recharge, opened by tapping a student's card on Home (or right after Give card).
+// The tapped card (?card=<UID>) is what allows the recharge: RechargeCard sends it to
+// recharge_student_by_card, which checks it is this student's active card. The amount is
+// still chosen and confirmed as before, with the same 15-minute undo.
 export default function CardRechargeScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, card } = useLocalSearchParams<{ id: string; card?: string }>(); // card = the tapped card
   const [student, setStudent] = useState<Student | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,7 +60,7 @@ export default function CardRechargeScreen() {
         />
       </Card>
 
-      <RechargeCard student={student} onChanged={load} />
+      <RechargeCard student={student} onChanged={load} cardUid={card ?? null} />
     </Page>
   );
 }

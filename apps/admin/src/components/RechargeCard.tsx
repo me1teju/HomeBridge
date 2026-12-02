@@ -6,9 +6,12 @@ import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
 
-// Recharge card on a student's page: 50 / 100 / 200 buttons, and this student's
-// recent recharges with an Undo button while the 15-minute window is open.
-// (Same server functions as the Recharge screen: recharge_student, revert_recharge.)
+// Recharge card: 50 / 100 / 200 buttons, and this student's recent recharges with an Undo
+// button while the 15-minute window is open.
+// A recharge needs the student's card (cards, 2026-12-02): the buttons only work when the
+// card was tapped (`cardUid`, from Home's card tap → Recharge screen). The server checks it
+// is this student's active card (recharge_student_by_card). Without a card (e.g. the student
+// page opened by search) the buttons are off; Undo still works.
 
 const AMOUNTS = [50, 100, 200] as const;
 
@@ -38,7 +41,15 @@ function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function RechargeCard({ student, onChanged }: { student: Student; onChanged: () => void }) {
+export function RechargeCard({
+  student,
+  onChanged,
+  cardUid,
+}: {
+  student: Student;
+  onChanged: () => void;
+  cardUid?: string | null; // the student's card, tapped just now; without it no recharge
+}) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [recent, setRecent] = useState<RecentRow[]>([]);
@@ -69,7 +80,7 @@ export function RechargeCard({ student, onChanged }: { student: Student; onChang
   }, [loadRecent]);
 
   async function onRecharge(amount: number) {
-    if (busy) return;
+    if (busy || !cardUid) return;
     const ok = await confirm(
       `Recharge ${amount} tokens?`,
       `${student.student_code} – ${student.full_name}\n` +
@@ -81,9 +92,11 @@ export function RechargeCard({ student, onChanged }: { student: Student; onChang
 
     setBusy(true);
     setMsg(null);
-    // The server checks the amount, adds the tokens and saves the log entry.
-    const { data, error } = await supabase.rpc('recharge_student', {
-      p_student_code: student.student_code,
+    // The server checks the card is this student's, checks the amount, adds the tokens and
+    // saves the log entry.
+    const { data, error } = await supabase.rpc('recharge_student_by_card', {
+      p_student_id: student.id,
+      p_uid: cardUid,
       p_amount: amount,
     });
     setBusy(false);
@@ -119,14 +132,16 @@ export function RechargeCard({ student, onChanged }: { student: Student; onChang
 
   return (
     <Card title="Recharge">
-      <Text style={styles.pick}>Tap the amount (₹1 = 1 token)</Text>
+      <Text style={styles.pick}>
+        {cardUid ? 'Tap the amount (₹1 = 1 token)' : 'To recharge, tap the student’s card on the Home screen.'}
+      </Text>
       <View style={styles.amounts}>
         {AMOUNTS.map((a) => (
           <Pressable
             key={a}
-            disabled={busy || undoing !== null}
+            disabled={!cardUid || busy || undoing !== null}
             onPress={() => onRecharge(a)}
-            style={({ pressed }) => [styles.amount, (pressed || busy) && { opacity: 0.6 }]}>
+            style={({ pressed }) => [styles.amount, (pressed || busy || !cardUid) && { opacity: cardUid ? 0.6 : 0.35 }]}>
             <Text style={styles.amountText}>{a}</Text>
             <Text style={styles.amountRupees}>₹{a}</Text>
           </Pressable>

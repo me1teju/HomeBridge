@@ -50,7 +50,7 @@ export function HomeCardTaps() {
           return setBanner({ kind: 'new', uid: cardUid });
         case 'assigned':
           setBanner({ kind: 'student', text: `${r.name} · ${r.student_code}` });
-          return router.push({ pathname: '/recharge/[id]', params: { id: r.student_id! } });
+          return router.push({ pathname: '/recharge/[id]', params: { id: r.student_id!, card: cardUid } });
         case 'blocked':
           return setBanner({
             kind: 'problem',

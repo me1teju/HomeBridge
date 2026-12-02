@@ -185,7 +185,7 @@ export default function GiveCardScreen() {
         : `✓ Card linked to ${student.full_name}.`,
       ok: true,
     });
-    setTimeout(() => router.replace({ pathname: '/recharge/[id]', params: { id: student.id } }), 1200);
+    setTimeout(() => router.replace({ pathname: '/recharge/[id]', params: { id: student.id, card: uid } }), 1200);
   }
 
   if (loadError) {

@@ -1,6 +1,6 @@
 -- Student cards (2026-12-02): cards, token resets, student import.
 -- Needs migrations 20261202094442_student_cards + 20261202094443_student_cards_token_log
--- + 20261202104955_student_cards_link_race.
+-- + 20261202104955_student_cards_link_race + 20261202133623_card_recharge.
 -- Changes nothing: everything is rolled back.
 -- Run from the repo root:  supabase db query --remote --yes -f scripts/tests/student-cards.sql
 do $$
@@ -169,6 +169,34 @@ begin
   v_res := public.replace_card(v_s3, c2, 'lost');
   r := r || format(E'\n%s  replace with blocked card: card_blocked', case when v_res->>'error' = 'card_blocked' then 'PASS' else 'FAIL' end);
 
+  -- 10b. Recharge only with the student's own active card (correction list items 2–3).
+  --      Student 2 now has card 4 (card 2 blocked), balance 0; student 1 has no card.
+  v_res := to_jsonb(public.recharge_student_by_card(v_s2, 'aa:00:00:04', 100));
+  select balance into v_bal from public.students where id = v_s2;
+  r := r || format(E'\n%s  recharge with the student''s card: +100 (balance %s)', case when (v_res->>'amount')::int = 100 and v_bal = 100 then 'PASS' else 'FAIL' end, v_bal);
+  reset role;
+  select count(*) into v_n from (select reason, delta from public.balance_changes
+                                  where student_id = v_s2 order by id desc limit 1) last
+   where last.reason = 'recharge' and last.delta = 100;
+  r := r || format(E'\n%s  …logged as a normal recharge in the balance log', case when v_n = 1 then 'PASS' else 'FAIL' end);
+  perform set_config('role', 'authenticated', true);
+  foreach f in array array[
+    format('select public.recharge_student_by_card(%L, %L, 50)', v_s2, c2),          -- blocked card
+    format('select public.recharge_student_by_card(%L, %L, 50)', v_s2, c1),          -- another student's card
+    format('select public.recharge_student_by_card(%L, %L, 50)', v_s1, c3),          -- student without a card
+    format('select public.recharge_student_by_card(%L, %L, 70)', v_s2, c4),          -- wrong amount
+    format('select public.recharge_student_by_card(%L, ''XYZ'', 50)', v_s2)          -- unreadable card
+  ] loop
+    begin
+      execute f;
+      r := r || format(E'\nFAIL  card recharge was ALLOWED: %s', f);
+    exception when others then
+      r := r || format(E'\nPASS  card recharge refused: %s', sqlerrm);
+    end;
+  end loop;
+  select balance into v_bal from public.students where id = v_s2;
+  r := r || format(E'\n%s  …and the refused recharges changed nothing (balance %s)', case when v_bal = 100 then 'PASS' else 'FAIL' end, v_bal);
+
   -- 11. No reset while the student is on a call.
   perform public.recharge_student('ZZC-3', 100);
   reset role;
@@ -195,6 +223,12 @@ begin
   r := r || format(E'\n%s  zone B can''t act on zone A''s student: student_not_found', case when v_res->>'error' = 'student_not_found' then 'PASS' else 'FAIL' end);
   select count(*) into v_n from public.student_cards where zone_id = v_za;
   r := r || format(E'\n%s  zone B can''t read zone A''s card rows', case when v_n = 0 then 'PASS' else 'FAIL' end);
+  begin
+    perform public.recharge_student_by_card(v_s2, c4, 50);
+    r := r || E'\nFAIL  zone B recharged zone A''s student with their card';
+  exception when others then
+    r := r || format(E'\nPASS  zone B can''t recharge zone A''s student (%s)', sqlerrm);
+  end;
   v_sb := (public.create_student('zzc-b1', 'Card Student B1')).id;
 
   -- ---------------------------------------------------------------- super user
