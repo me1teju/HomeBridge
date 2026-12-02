@@ -1,8 +1,9 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { RechargeCard } from '@/components/RechargeCard';
+import { StudentCardSection } from '@/components/StudentCardSection';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
@@ -30,9 +31,12 @@ export default function StudentScreen() {
     setContacts((c.data ?? []) as Contact[]);
   }, [id]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  // Reload whenever the page is shown again (e.g. back from Give card / Replace card).
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
 
   if (notFound) {
     return (
@@ -72,6 +76,8 @@ export default function StudentScreen() {
           }
         />
       </Card>
+
+      <StudentCardSection studentId={student.id} />
 
       <RechargeCard student={student} onChanged={load} />
 

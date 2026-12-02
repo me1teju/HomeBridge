@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { CardReaderHost } from '@/components/CardReaderHost';
 import { Loading } from '@/components/ui';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { colors } from '@/lib/theme';
@@ -13,6 +14,7 @@ function Screens() {
   const loggedIn = staff !== null; // only active super users can log in to this app
 
   return (
+    <>
     <Stack
       screenOptions={{
         headerShown: false,
@@ -33,6 +35,10 @@ function Screens() {
         <Stack.Screen name="students/index" options={{ headerShown: true, title: 'Students' }} />
         <Stack.Screen name="students/new" options={{ headerShown: true, title: 'Add student' }} />
         <Stack.Screen name="students/[id]" options={{ headerShown: true, title: 'Student' }} />
+        <Stack.Screen name="students/no-card" options={{ headerShown: true, title: 'No card yet' }} />
+        <Stack.Screen name="students/give-card" options={{ headerShown: true, title: 'Give card' }} />
+        <Stack.Screen name="students/replace-card" options={{ headerShown: true, title: 'Replace card' }} />
+        <Stack.Screen name="recharge/[id]" options={{ headerShown: true, title: 'Recharge' }} />
         <Stack.Screen name="history" options={{ headerShown: true, title: 'History' }} />
         <Stack.Screen name="kiosks/index" options={{ headerShown: true, title: 'Kiosks' }} />
 
@@ -47,6 +53,9 @@ function Screens() {
         {/* Later: trends and analysis screens go here too. */}
       </Stack.Protected>
     </Stack>
+    {/* Card reader (NFC cards): listens on every screen; "Simulate card" button in test builds */}
+    <CardReaderHost loggedIn={loggedIn} />
+    </>
   );
 }
 

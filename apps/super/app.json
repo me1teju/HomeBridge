@@ -31,7 +31,8 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200
         }
-      ]
+      ],
+      "./plugins/with-card-reader-manifest"
     ],
     "experiments": {
       "typedRoutes": true,

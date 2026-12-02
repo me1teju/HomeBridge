@@ -499,6 +499,8 @@ function MoneySection({ data, zones, allZones }: { data: Insights; zones: string
 
       <SpendPerStudent data={data} zones={zones} allZones={allZones} />
 
+      <CardResets data={data} zones={zones} />
+
       <Card title="Tokens spent, by kind of call">
         <Text style={styles.help}>
           Split by time: minutes with two or more family members count as Conference, minutes with one count as Audio or
@@ -533,6 +535,88 @@ function MoneySection({ data, zones, allZones }: { data: Insights; zones: string
         })}
       </Card>
     </>
+  );
+}
+
+// ── Tokens reset to 0 by card changes (owner, 2026-12-02) ──
+// Moving a card to another student resets BOTH students' tokens; replacing a lost or damaged
+// card resets that student's tokens. Each reset is a card_token_resets row (super users read
+// them all). Same period (India days) and campus choice as the rest of Insights.
+type CardReset = {
+  id: number;
+  student_code: string;
+  student_name: string;
+  reason: 'card_moved' | 'card_replaced';
+  tokens_removed: number;
+  staff_name: string;
+  created_at: string;
+};
+
+function CardResets({ data, zones }: { data: Insights; zones: string[] }) {
+  const [rows, setRows] = useState<CardReset[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    // India days → times: from the start of from_day to the start of the day after to_day.
+    let q = supabase
+      .from('card_token_resets')
+      .select('id, student_code, student_name, reason, tokens_removed, staff_name, created_at')
+      .gte('created_at', `${data.from_day}T00:00:00+05:30`)
+      .lt('created_at', `${addDays(data.to_day, 1)}T00:00:00+05:30`)
+      .order('created_at', { ascending: false })
+      .limit(5000);
+    if (zones.length) q = q.in('zone_id', zones);
+    q.then(({ data: d, error: e }) => {
+      if (cancelled) return;
+      setError(e ? e.message : null);
+      if (!e) setRows((d ?? []) as CardReset[]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.from_day, data.to_day, zones]);
+
+  const sum = (list: CardReset[]) => list.reduce((s, r) => s + Number(r.tokens_removed), 0);
+  const moved = (rows ?? []).filter((r) => r.reason === 'card_moved');
+  const replaced = (rows ?? []).filter((r) => r.reason === 'card_replaced');
+
+  return (
+    <Card title="Tokens reset by card changes">
+      <Text style={styles.help}>
+        Moving a card to another student resets both students' tokens to 0; replacing a lost or damaged card resets that
+        student's tokens to 0. These tokens are gone (not refunded).
+      </Text>
+      <Message text={error} />
+      {rows === null && !error ? <ActivityIndicator color={colors.primary} style={{ alignSelf: 'flex-start' }} /> : null}
+      {rows ? (
+        <>
+          <View style={styles.tiles}>
+            <Tile label="Tokens reset" value={tokens(sum(rows))} note={plural(rows.length, 'reset')} />
+            <Tile label="Cards moved" value={tokens(sum(moved))} note={plural(moved.length, 'student reset')} />
+            <Tile label="Cards replaced" value={tokens(sum(replaced))} note={plural(replaced.length, 'student reset')} />
+          </View>
+          {rows.length === 0 ? <Text style={styles.empty}>No card resets in this period.</Text> : null}
+          {rows.slice(0, 10).map((r) => (
+            <View key={r.id} style={styles.listRow}>
+              <View style={styles.listHead}>
+                <Text style={styles.listName} numberOfLines={1}>
+                  {r.student_code} · {r.student_name}
+                </Text>
+                <Text style={styles.listValue}>{tokens(Number(r.tokens_removed))}</Text>
+              </View>
+              <Text style={styles.listNote}>
+                {r.reason === 'card_moved' ? 'Card moved' : 'Card replaced'} · {dayLabel(r.created_at.slice(0, 10))} · by{' '}
+                {r.staff_name}
+              </Text>
+            </View>
+          ))}
+          {rows.length > 10 ? (
+            <Text style={styles.listNote}>Latest 10 shown.</Text>
+          ) : null}
+        </>
+      ) : null}
+    </Card>
   );
 }
 

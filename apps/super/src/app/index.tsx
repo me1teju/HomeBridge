@@ -3,6 +3,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { HomeCardTaps, NfcOffStrip, NoCardButton } from '@/components/HomeCards';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
@@ -91,6 +92,11 @@ export default function HomeScreen() {
         </Pressable>
 
         {health ? <BalanceLine health={health} /> : null}
+
+        {/* Cards: tap a student's card to recharge (every campus); new cards; students without one */}
+        <NfcOffStrip />
+        <HomeCardTaps />
+        <NoCardButton />
 
         {items.map((item) => (
           <Pressable
