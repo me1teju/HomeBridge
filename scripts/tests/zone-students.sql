@@ -41,7 +41,9 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', v_za, 'role', 'authenticated')::text, true);
   v_st := public.create_student('zzt-a1', 'Test Student A1', v_zb);
   r := r || format(E'\n%s  zone A''s new student is in zone A', case when v_st.zone_id = v_za then 'PASS' else 'FAIL' end);
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZT-A1', 100);
+  perform set_config('role', 'authenticated', true);
   perform public.set_student_contact(v_st.id, 1::smallint, 'Test Mum', '9000000001');
   select count(*) into v_n from public.student_contacts where student_id = v_st.id;
   r := r || format(E'\n%s  zone A recharges and adds a contact, and sees it', case when v_n = 1 then 'PASS' else 'FAIL' end);
@@ -107,7 +109,9 @@ begin
   select count(*) into v_n from public.students where id = v_st.id;
   r := r || format(E'\n%s  zone A no longer sees the moved student', case when v_n = 0 then 'PASS' else 'FAIL' end);
   perform set_config('request.jwt.claims', json_build_object('sub', v_zb, 'role', 'authenticated')::text, true);
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZT-A1', 50);
+  perform set_config('role', 'authenticated', true);
   r := r || E'\nPASS  zone B recharges the moved student';
 
   -- 6. Moving a kiosk to another zone logs out a student of the old zone.

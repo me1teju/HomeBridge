@@ -37,8 +37,12 @@ begin
   --    (free since 2026-12-02: logged in contact_changes, no fee row, balance unchanged).
   perform set_config('role', 'authenticated', true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_zone, 'role', 'authenticated')::text, true);
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZAUD-01', 200);
+  perform set_config('role', 'authenticated', true);
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   select (public.recharge_student('ZZAUD-01', 50)).id into v_r2;
+  perform set_config('role', 'authenticated', true);
   perform public.revert_recharge(v_r2, 'test');
   perform public.set_student_contact(v_s, 1::smallint, 'Test Parent', '+919000000123');
   reset role;

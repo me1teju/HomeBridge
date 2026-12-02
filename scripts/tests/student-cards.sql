@@ -61,7 +61,9 @@ begin
   r := r || format(E'\n%s  existing ID with card: student_exists', case when v_res->>'error' = 'student_exists' then 'PASS' else 'FAIL' end);
 
   -- 3. First (free) card for a student with none: tokens stay.
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZC-2', 100);
+  perform set_config('role', 'authenticated', true);
   v_res := public.assign_card(v_s2, c2);
   r := r || format(E'\n%s  no parents yet: parents_required', case when v_res->>'error' = 'parents_required' then 'PASS' else 'FAIL' end);
   v_res := public.assign_card(v_s2, c2, v_par2);
@@ -73,7 +75,9 @@ begin
 
   -- 4. One card can't be on two students.
   v_s3 := (public.create_student('zzc-3', 'Card Student 3')).id;
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZC-3', 50);
+  perform set_config('role', 'authenticated', true);
   v_res := public.assign_card(v_s3, c1, v_par);
   r := r || format(E'\n%s  card of another student: card_in_use with name and balance', case when v_res->>'error' = 'card_in_use' and v_res->>'name' = 'Card Student 1' and v_res ? 'balance' then 'PASS' else 'FAIL' end);
   select count(*) into v_n from public.student_cards where student_id = v_s3;
@@ -123,7 +127,16 @@ begin
   end loop;
 
   -- 7. Preview a move: shows both resets, changes nothing.
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZC-1', 50);
+  perform set_config('role', 'authenticated', true);
+  -- The apps can no longer recharge without a card (old recharge_student switched off, 2026-12-02).
+  begin
+    perform public.recharge_student('ZZC-1', 50);
+    r := r || E'\nFAIL  a campus team could still recharge by student ID (no card)';
+  exception when insufficient_privilege then
+    r := r || E'\nPASS  recharge by student ID (no card) is switched off for the apps';
+  end;
   v_res := public.preview_card_change(v_s3, c1, 'give');
   select balance into v_bal from public.students where id = v_s1;
   r := r || format(E'\n%s  preview move: needs_move, 2 resets, nothing changed (%s)', case when (v_res->>'needs_move')::boolean and jsonb_array_length(v_res->'resets') = 2 and v_bal = 50 then 'PASS' else 'FAIL' end, v_res);
@@ -199,7 +212,9 @@ begin
   r := r || format(E'\n%s  …and the refused recharges changed nothing (balance %s)', case when v_bal = 100 then 'PASS' else 'FAIL' end, v_bal);
 
   -- 11. No reset while the student is on a call.
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZC-3', 100);
+  perform set_config('role', 'authenticated', true);
   reset role;
   insert into public.calls (student_id, call_type, status, connected_at)
   values (v_s3, 'audio', 'connected', now()) returning id into v_call;
