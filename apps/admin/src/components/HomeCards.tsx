@@ -3,7 +3,8 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui';
-import { countNoCardStudents, isOffline, type CardResult } from '@/lib/cards';
+import { countNoCardStudents, isOffline, useNfcState, type CardResult } from '@/lib/cards';
+import { openNfcSettings } from '@/services/cardReader';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { useCardTap } from '@/services/useCardTap';
@@ -117,6 +118,22 @@ export function HomeCardTaps() {
   );
 }
 
+// A slim strip when the phone has NFC but it's switched off. useNfcState checks again
+// whenever Home is shown and when the app comes back (e.g. from the NFC settings).
+export function NfcOffStrip() {
+  const nfc = useNfcState();
+  if (nfc !== 'off') return null;
+  return (
+    <View style={styles.strip}>
+      <MaterialIcons name="contactless" size={20} color={colors.danger} />
+      <Text style={styles.stripText}>Turn on NFC to use cards</Text>
+      <Pressable onPress={openNfcSettings} style={styles.stripButton} hitSlop={6}>
+        <Text style={styles.stripButtonText}>Turn on</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function NoCardButton() {
   const [count, setCount] = useState<number | null>(null);
 
@@ -161,6 +178,21 @@ const styles = StyleSheet.create({
   bannerProblem: { backgroundColor: colors.dangerBg, borderColor: '#f3c4c4' },
   bannerText: { fontSize: 16, fontWeight: '700', color: colors.text },
   uid: { fontSize: 14, color: colors.muted, marginTop: 4, letterSpacing: 1 },
+  strip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.dangerBg,
+    borderColor: '#f3c4c4',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 12,
+  },
+  stripText: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.danger },
+  stripButton: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8, backgroundColor: colors.card, borderWidth: 1, borderColor: '#f3c4c4' },
+  stripButtonText: { fontSize: 13, fontWeight: '700', color: colors.danger },
   noCard: {
     flexDirection: 'row',
     alignItems: 'center',

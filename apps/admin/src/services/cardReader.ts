@@ -20,12 +20,18 @@ const RETRY_MS = 3000;
 const BUZZ_MS = 40;
 
 const listeners: CardListener[] = []; // last one = the screen on top
+let idleMessage = 'Go to Home to use a card'; // shown when no screen is listening
 let lastUid = '';
 let lastAt = 0;
 
 function toast(message: string) {
   if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
   else console.info(message);
+}
+
+/** What a card tap says when no screen is listening (e.g. "Log in to use a card" when logged out). */
+export function setIdleMessage(message: string) {
+  idleMessage = message;
 }
 
 /** A short message at the bottom of the screen, e.g. "Press Give card or Replace card first". */
@@ -50,7 +56,7 @@ function handleCard(raw: string) {
     Vibration.vibrate(BUZZ_MS);
     const listener = listeners[listeners.length - 1];
     if (listener) listener(uid);
-    else toast('Go to Home to use a card');
+    else toast(idleMessage);
   } catch {
     // A screen's handler failed: keep the reader going.
   }

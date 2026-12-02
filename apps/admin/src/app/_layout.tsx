@@ -42,8 +42,8 @@ function Screens() {
         <Stack.Screen name="kiosks/index" options={{ headerShown: true, title: 'Kiosks' }} />
       </Stack.Protected>
     </Stack>
-    {/* Card reader (NFC cards): listens while logged in; "Simulate card" button in test builds */}
-    {loggedIn ? <CardReaderHost /> : null}
+    {/* Card reader (NFC cards): listens on every screen; "Simulate card" button in test builds */}
+    <CardReaderHost loggedIn={loggedIn} />
     </>
   );
 }

@@ -9,6 +9,7 @@ import { colors, radius } from '@/lib/theme';
 import { prettyTokens } from '@/lib/types';
 import { canSimulate, isEnabled, isSupported, openNfcSettings } from '@/services/cardReader';
 import { useCardTap } from '@/services/useCardTap';
+import { cardProblemText } from '@/lib/cards';
 
 // Add student (cards, 2026-12-02): a card is REQUIRED.
 // Step 1: tap the new student's card (lookup_card says whether it's free).
@@ -155,7 +156,7 @@ export default function NewStudentScreen() {
     const r = data as CardResult;
     if (!r.ok) {
       setBusy(false);
-      if (r.error && CARD_PROBLEMS.includes(r.error)) return cardProblem(r.message ?? 'Please use another card.');
+      if (r.error && CARD_PROBLEMS.includes(r.error)) return cardProblem(cardProblemText(r));
       if (r.error === 'student_exists_without_card') setExisting(ownerOf(r));
       return setFormMsg({ text: r.message ?? 'Could not save.', ok: false });
     }
@@ -204,7 +205,7 @@ export default function NewStudentScreen() {
     const r = data as CardResult;
     if (!r.ok) {
       setBusy(false);
-      if (r.error && CARD_PROBLEMS.includes(r.error)) return cardProblem(r.message ?? 'Please use another card.');
+      if (r.error && CARD_PROBLEMS.includes(r.error)) return cardProblem(cardProblemText(r));
       return setFormMsg({ text: r.message ?? 'Could not save.', ok: false });
     }
     setDone(true);

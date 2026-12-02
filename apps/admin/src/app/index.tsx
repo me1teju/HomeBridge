@@ -3,7 +3,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HomeCardTaps, NoCardButton } from '@/components/HomeCards';
+import { HomeCardTaps, NfcOffStrip, NoCardButton } from '@/components/HomeCards';
 import { Badge, Button } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -89,6 +89,7 @@ export default function HomeScreen() {
         </Pressable>
 
         {/* Card taps: "Reading card…", then a banner (new card / student / blocked / other campus) */}
+        <NfcOffStrip />
         <HomeCardTaps />
 
         <StudentSearch />

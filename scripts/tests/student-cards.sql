@@ -1,5 +1,6 @@
 -- Student cards (2026-12-02): cards, token resets, student import.
--- Needs migrations 20261202094442_student_cards + 20261202094443_student_cards_token_log.
+-- Needs migrations 20261202094442_student_cards + 20261202094443_student_cards_token_log
+-- + 20261202104955_student_cards_link_race.
 -- Changes nothing: everything is rolled back.
 -- Run from the repo root:  supabase db query --remote --yes -f scripts/tests/student-cards.sql
 do $$
@@ -21,7 +22,9 @@ declare
   c3 text := 'AA000003';
   c4 text := 'AA000004';
   c5 text := '04AA0000000005';
+  c6 text := 'AA000006';
   f  text;
+  v_staff  public.staff;
 begin
   insert into auth.users (id, email, aud, role) values
     (v_za, 'zone-' || v_za || '@zones.homebridge.invalid', 'authenticated', 'authenticated'),
@@ -210,6 +213,33 @@ begin
   v_res := public.assign_card(v_sb, c1, v_par);
   select count(*) into v_n from public.card_token_resets where student_id = v_sb;
   r := r || format(E'\n%s  freed card given in another zone, no reset (%s)', case when (v_res->>'ok')::boolean and v_n = 0 then 'PASS' else 'FAIL' end, v_res->>'error');
+
+  -- 12b. A 7-byte card is stored and found (zone A).
+  perform set_config('request.jwt.claims', json_build_object('sub', v_za, 'role', 'authenticated')::text, true);
+  v_res := public.create_student_with_card('zzc-7', 'Card Student Seven', '04:a1:b2:c3:d4:e5:f6', v_par);
+  r := r || format(E'\n%s  7-byte card stored as 04A1B2C3D4E5F6 (%s)', case when (v_res->>'ok')::boolean and v_res->>'card_uid' = '04A1B2C3D4E5F6' then 'PASS' else 'FAIL' end, v_res->>'error');
+  v_res := public.lookup_card('04a1b2c3d4e5f6');
+  r := r || format(E'\n%s  7-byte card found by lookup', case when v_res->>'status' = 'assigned' and v_res->>'student_code' = 'ZZC-7' then 'PASS' else 'FAIL' end);
+
+  -- 12c. Two phones give the same NEW card at the same moment: both checks saw "free";
+  -- the first save is in (simulated by a direct insert), so the second must stop with card_in_use.
+  reset role;
+  select * into v_staff from public.staff where id = v_za;
+  -- first phone: card 6 → student 1 (who has no card since the move); second phone: → student 8
+  insert into public.student_cards (card_uid, student_id, zone_id, assigned_by, assigned_at)
+  values (c6, v_s1, v_za, v_za, now());
+  insert into public.students (student_code, full_name, zone_id) values ('ZZC-8', 'Card Student Eight', v_za)
+  returning id into v_sb;
+  begin
+    perform public.card_link_checked(v_staff, c6, v_sb, null);
+    r := r || E'\nFAIL  second phone took a card that was just given to someone else';
+  exception when others then
+    v_res := public.card_error_from(sqlerrm);
+    r := r || format(E'\n%s  second phone gets card_in_use (%s)', case when v_res->>'error' = 'card_in_use' then 'PASS' else 'FAIL' end, v_res->>'error');
+  end;
+  select count(*) into v_n from public.student_cards where card_uid = c6 and student_id = v_s1;
+  r := r || format(E'\n%s  …the first student keeps the card', case when v_n = 1 then 'PASS' else 'FAIL' end);
+  perform set_config('role', 'authenticated', true);
 
   -- 13. Student import: good rows added, bad rows marked, nothing stops.
   -- First, still logged in as zone B: the trigger refuses every row.

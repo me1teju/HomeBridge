@@ -2,14 +2,19 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Message } from '@/components/ui';
 import { isValidUid, normalizeUid } from '@/services/cardUid';
-import { simulateTap, startCardReader } from '@/services/cardReader';
+import { setIdleMessage, simulateTap, startCardReader } from '@/services/cardReader';
 import { colors, radius } from '@/lib/theme';
 
-// Starts the card reader while someone is logged in. In test builds (__DEV__) it also
-// shows a small "Simulate card" button, so card flows can be tried without a card.
-export function CardReaderHost() {
+// Starts the card reader for the whole app, also on the login screen: while the app is open,
+// our cards never go to Android or another NFC app. Logged out, a tap only says
+// "Log in to use a card". In test builds (__DEV__), logged in, it also shows a small
+// "Simulate card" button, so card flows can be tried without a card.
+export function CardReaderHost({ loggedIn }: { loggedIn: boolean }) {
   useEffect(() => startCardReader(), []);
-  return __DEV__ ? <SimulateCardButton /> : null;
+  useEffect(() => {
+    setIdleMessage(loggedIn ? 'Go to Home to use a card' : 'Log in to use a card');
+  }, [loggedIn]);
+  return __DEV__ && loggedIn ? <SimulateCardButton /> : null;
 }
 
 function SimulateCardButton() {
