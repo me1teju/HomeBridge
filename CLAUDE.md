@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # HomeBridge – Video Call Kiosk
 
 Video calling kiosks for college students. Four apps share one server (Supabase): admin (zones), super (super users), kiosk, parent.
-**Public name: "Hello Bheta"** (2026-11-23): screen text, store listing and app names (e.g. parent `app.json` `name`) say Hello Bheta (phone app names: "Hello Bheta" parent, "Hello Bheta Kiosk", "Hello Bheta Campus" = admin (still "Hello Bheta Zone" in `apps/admin/app.json` until the next Zone app build: **change it then**), "Hello Bheta Super"). Code, folders, the repo, server names and IDs stay "HomeBridge"; don't rename them.
+**Public name: "Hello Bheta"** (2026-11-23): screen text, store listing and app names (e.g. parent `app.json` `name`) say Hello Bheta (phone app names: "Hello Bheta" parent, "Hello Bheta Kiosk", "Hello Bheta Campus" = admin (renamed in `apps/admin/app.json` on branch `feature/nfc-cards`, 2026-12-02, version 1.1.0 / versionCode 2; installed phones keep the old name "Hello Bheta Zone" until they get a build from this branch), "Hello Bheta Super"). Code, folders, the repo, server names and IDs stay "HomeBridge"; don't rename them.
 **"Campus", not "zone", on screen** (owner, 2026-12-01): every screen and server message says Campus / Campus ID / Campuses. Code, tables, columns, function names, screen paths (`zones/`) and these notes keep "zone"; don't rename them. New screen text says "campus".
 The owner is a **complete beginner** building this with Claude Code. We test on 5–10 kiosks first and aim for about 100 later.
 
