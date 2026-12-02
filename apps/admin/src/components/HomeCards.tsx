@@ -12,7 +12,7 @@ import { useCardTap } from '@/services/useCardTap';
 // Home's card pieces (cards, 2026-12-02).
 // <HomeCardTaps />: Home is THE screen for card taps. A tap is looked up (lookup_card) and:
 //   new card      → straight to Add student with that card
-//   student's card→ banner, then straight to Recharge for that student
+//   student's card→ straight to Recharge for that student (no banner left behind on Home)
 //   blocked       → banner, stay on Home
 //   other campus  → banner, stay on Home
 //   no internet   → banner
@@ -20,7 +20,6 @@ import { useCardTap } from '@/services/useCardTap';
 // <NoCardButton />: "No card yet" with how many students of this campus have no card.
 
 type Banner =
-  | { kind: 'student'; text: string }
   | { kind: 'problem'; text: string };
 
 export function HomeCardTaps() {
@@ -51,7 +50,6 @@ export function HomeCardTaps() {
           // when the typed ID belongs to a student without a card.
           return router.push({ pathname: '/students/new', params: { card: cardUid } });
         case 'assigned':
-          setBanner({ kind: 'student', text: `${r.name} · ${r.student_code}` });
           return router.push({ pathname: '/recharge/[id]', params: { id: r.student_id!, card: cardUid } });
         case 'blocked':
           return setBanner({
