@@ -64,6 +64,7 @@
       "@livekit/react-native-expo-plugin",
       "@react-native-firebase/app",
       "@react-native-firebase/messaging",
+      "./modules/call-ring/app.plugin.js",
       [
         "@config-plugins/react-native-webrtc",
         {
