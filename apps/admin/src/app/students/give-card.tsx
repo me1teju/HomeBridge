@@ -3,8 +3,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ParentsForm } from '@/components/ParentsForm';
+import { ResetConfirm } from '@/components/ResetConfirm';
 import { Button, Card, Message, Page } from '@/components/ui';
 import {
+  CARD_PROBLEM_CODES,
+  cardProblemText,
   isOffline,
   parentsForServer,
   parentsValid,
@@ -15,21 +18,29 @@ import {
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
-import { canSimulate, openNfcSettings } from '@/services/cardReader';
+import { canSimulate, openNfcSettings, showCardToast } from '@/services/cardReader';
 import { useCardTap } from '@/services/useCardTap';
 
-// Give a card to a student who has none (from the "No card yet" list).
-// The card comes from Home (?card=<UID>) or is tapped here. preview_card_change shows
-// what will happen first; a card that belongs to someone else is MOVED, and then both
-// students' tokens become 0 (red confirm). A student with no parent contacts gets 1–3
-// here, saved free with the card. One save: assign_card.
+// Give a card to a student who has none ("Give card" on their page, or the "No card yet" list).
+//  * tap a card (or it comes from Home as ?card=<UID>); preview_card_change checks it
+//  * free card: no token change
+//  * another student's card: it MOVES. Before saving, a fresh preview fills the red confirm
+//    ("<A>'s x tokens and <B>'s y tokens will be reset to 0. <A> will have no card.")
+//  * blocked / other campus / on a call…: say why, ask for another card
+//  * no parent contacts yet: 1–3 here (free)
+//  * ONE save: assign_card
+const OFFLINE_SAVE = 'Could not save. Please check your internet and try again.';
+const OFFLINE_CARD = 'No internet – can’t read this card now.';
+
+type Confirm = { title: string; lines: string[] };
+
 export default function GiveCardScreen() {
   const { studentId, card } = useLocalSearchParams<{ studentId: string; card?: string }>();
   const [student, setStudent] = useState<Student | null>(null);
   const [hasParents, setHasParents] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [uid, setUid] = useState<string | null>(card ?? null);
+  const [uid, setUid] = useState<string | null>(null);
   const [preview, setPreview] = useState<CardResult | null>(null);
   const [checking, setChecking] = useState(false);
   const [cardMsg, setCardMsg] = useState<string | null>(null);
@@ -38,6 +49,7 @@ export default function GiveCardScreen() {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [confirmBox, setConfirmBox] = useState<Confirm | null>(null);
   const nfc = useNfcState();
 
   // The student and whether they already have parent contacts.
@@ -63,72 +75,117 @@ export default function GiveCardScreen() {
   }, [studentId]);
 
   // What would giving this card do? (Changes nothing.)
-  const check = useCallback(
-    async (cardUid: string) => {
-      setChecking(true);
-      setCardMsg(null);
-      setPreview(null);
+  const runPreview = useCallback(
+    async (cardUid: string): Promise<CardResult | null> => {
       const { data, error } = await supabase.rpc('preview_card_change', {
         p_student_id: studentId,
         p_uid: cardUid,
         p_action: 'give',
       });
-      setChecking(false);
       if (error) {
-        setUid(null);
-        return setCardMsg(isOffline(error) ? 'No internet – can’t read this card now.' : error.message);
+        setCardMsg(isOffline(error) ? OFFLINE_CARD : error.message);
+        return null;
       }
-      const r = data as CardResult;
-      if (!r.ok) {
-        setUid(null);
-        return setCardMsg(r.message ?? 'This card can’t be used. Use another card.');
-      }
-      setUid(r.card_uid ?? cardUid);
-      setPreview(r);
+      return data as CardResult;
     },
     [studentId],
   );
 
-  useEffect(() => {
-    if (card) check(card);
-  }, [card, check]);
+  const check = useCallback(
+    async (cardUid: string) => {
+      setChecking(true);
+      setCardMsg(null);
+      setMsg(null);
+      setPreview(null);
+      setUid(null);
+      const r = await runPreview(cardUid);
+      setChecking(false);
+      if (!r) return;
+      if (!r.ok) return setCardMsg(cardProblemText(r, student?.full_name));
+      setUid(r.card_uid ?? cardUid);
+      setPreview(r);
+    },
+    [runPreview, student],
+  );
 
-  // No card yet (or the last one couldn't be used): a tap here picks the card.
+  useEffect(() => {
+    if (card && student) check(card);
+    // Once the student is loaded: check the card Home passed in.
+  }, [card, student]);
+
+  // "Give card" was pressed to get here, so taps count: until a card is chosen.
   useCardTap((tapped) => {
-    if (!checking && !busy && !done && !preview) check(tapped);
+    if (checking || busy || done) return;
+    if (preview) return showCardToast('A card is already chosen. Tap "Change card" to use another one.');
+    check(tapped);
   });
 
   const needsMove = preview?.needs_move === true;
   const canGive = !!preview && !busy && !done && (hasParents === true || (hasParents === false && parentsValid(parents)));
 
+  // Give: a free card is saved straight away; a moving card needs the red confirm first,
+  // with the amounts from a fresh preview (balances may have changed since the tap).
   async function onGive() {
     if (!canGive || !uid || !student) return;
+    if (!needsMove) return save(false);
+    setBusy(true);
+    const r = await runPreview(uid);
+    setBusy(false);
+    if (!r) return;
+    if (!r.ok) {
+      setPreview(null);
+      setUid(null);
+      return setCardMsg(cardProblemText(r, student.full_name));
+    }
+    setPreview(r);
+    if (!r.needs_move) return save(false); // the card became free meanwhile: nothing to reset
+    const from = (r.resets ?? []).find((x) => x.loses_card);
+    const to = (r.resets ?? []).find((x) => !x.loses_card);
+    setConfirmBox({
+      title: `Move card from ${from?.name ?? 'another student'}?`,
+      lines: [
+        `${from?.name}'s ${prettyTokens(from?.balance ?? 0)} tokens and ${to?.name ?? student.full_name}'s ${prettyTokens(
+          to?.balance ?? student.balance,
+        )} tokens will be reset to 0.`,
+        `${from?.name} will have no card.`,
+      ],
+    });
+  }
+
+  async function save(move: boolean) {
+    if (!uid || !student) return;
     setBusy(true);
     setMsg(null);
     const { data, error } = await supabase.rpc('assign_card', {
       p_student_id: student.id,
       p_uid: uid,
       p_parents: hasParents ? null : parentsForServer(parents),
-      p_move: needsMove,
+      p_move: move,
     });
+    setConfirmBox(null);
     if (error) {
       setBusy(false);
-      return setMsg({ text: isOffline(error) ? 'Could not save. Please check your internet and try again.' : error.message, ok: false });
+      return setMsg({ text: isOffline(error) ? OFFLINE_SAVE : error.message, ok: false });
     }
     const r = data as CardResult;
     if (!r.ok) {
       setBusy(false);
-      // Card problems (taken meanwhile, blocked…): ask for the card again.
-      if (r.error && ['card_in_use', 'card_blocked', 'other_zone', 'invalid_card', 'student_on_call'].includes(r.error)) {
+      if (r.error && CARD_PROBLEM_CODES.includes(r.error)) {
         setPreview(null);
         setUid(null);
-        return setCardMsg(r.message ?? 'Please use another card.');
+        return setCardMsg(cardProblemText(r, student.full_name));
       }
-      return setMsg({ text: r.message ?? 'Could not save.', ok: false });
+      return setMsg({ text: cardProblemText(r, student.full_name), ok: false });
     }
     setDone(true);
-    setMsg({ text: `✓ Card linked to ${student.full_name}.`, ok: true });
-    setTimeout(() => router.replace({ pathname: '/recharge/[id]', params: { id: student.id } }), 900);
+    const removed = Number(r.tokens_removed ?? 0);
+    setMsg({
+      text: move
+        ? `✓ Card moved to ${student.full_name}. ${prettyTokens(removed)} of their tokens were reset to 0.`
+        : `✓ Card linked to ${student.full_name}.`,
+      ok: true,
+    });
+    setTimeout(() => router.replace({ pathname: '/recharge/[id]', params: { id: student.id } }), 1200);
   }
 
   if (loadError) {
@@ -172,7 +229,7 @@ export default function GiveCardScreen() {
       ) : (
         <Card>
           <View style={styles.cardRow}>
-            <MaterialIcons name="check-circle" size={28} color={needsMove ? colors.danger : colors.success} />
+            <MaterialIcons name={needsMove ? 'swap-horiz' : 'check-circle'} size={28} color={needsMove ? colors.danger : colors.success} />
             <Text style={[styles.cardReady, { flex: 1 }]}>Card {uid}</Text>
             {!busy && !done ? (
               <Pressable
@@ -197,7 +254,7 @@ export default function GiveCardScreen() {
               ))}
             </View>
           ) : (
-            <Text style={styles.muted}>A new card: {student.full_name}'s tokens stay as they are.</Text>
+            <Text style={styles.muted}>A free card: {student.full_name}'s tokens stay as they are.</Text>
           )}
         </Card>
       )}
@@ -205,12 +262,15 @@ export default function GiveCardScreen() {
       {hasParents ? null : <ParentsForm parents={parents} onChange={setParents} editable={!busy && !done} />}
 
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
-      <Button
-        title={needsMove ? 'Reset tokens and give card' : 'Give card'}
-        variant={needsMove ? 'danger' : 'primary'}
-        onPress={onGive}
-        disabled={!canGive}
+      <Button title="Give card" onPress={onGive} disabled={!canGive} busy={busy && !confirmBox} />
+
+      <ResetConfirm
+        visible={confirmBox !== null}
+        title={confirmBox?.title ?? ''}
+        lines={confirmBox?.lines ?? []}
         busy={busy}
+        onConfirm={() => save(true)}
+        onCancel={() => setConfirmBox(null)}
       />
     </Page>
   );

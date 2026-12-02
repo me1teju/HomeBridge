@@ -36,6 +36,7 @@ function Screens() {
         <Stack.Screen name="students/[id]" options={{ headerShown: true, title: 'Student' }} />
         <Stack.Screen name="students/no-card" options={{ headerShown: true, title: 'No card yet' }} />
         <Stack.Screen name="students/give-card" options={{ headerShown: true, title: 'Give card' }} />
+        <Stack.Screen name="students/replace-card" options={{ headerShown: true, title: 'Replace card' }} />
         <Stack.Screen name="recharge/[id]" options={{ headerShown: true, title: 'Recharge' }} />
         <Stack.Screen name="history" options={{ headerShown: true, title: 'History' }} />
         <Stack.Screen name="kiosks/index" options={{ headerShown: true, title: 'Kiosks' }} />

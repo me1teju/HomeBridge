@@ -19,8 +19,41 @@ export type CardResult = {
   balance?: number;
   blocked_reason?: 'lost' | 'damaged';
   needs_move?: boolean;
+  old_card_uid?: string; // replace: the card that gets / got blocked
+  tokens_removed?: number; // assign_card / replace_card: tokens reset to 0
   resets?: { student_id: string; student_code: string; name: string; balance: number; loses_card?: boolean }[];
 };
+
+/**
+ * Plain-English text for a card function's error code. `who` is the name to use when the
+ * server didn't send one (e.g. the student on this screen).
+ */
+export function cardProblemText(r: CardResult, who?: string): string {
+  switch (r.error) {
+    case 'student_on_call':
+      return `${r.name ?? who ?? 'The student'} is on a call. Try again after it ends.`;
+    case 'card_blocked':
+      return 'This card was reported lost or damaged and can’t be used. Use another card.';
+    case 'other_zone':
+      return 'This card belongs to another campus. Use another card.';
+    case 'card_in_use':
+      return r.name
+        ? `This card already belongs to ${r.name} (${r.student_code}). Use another card.`
+        : 'This card already belongs to another student. Use another card.';
+    case 'same_card':
+      return 'This is the student’s current card. Tap the NEW card.';
+    case 'invalid_card':
+      return 'This card can’t be read. Please tap it again.';
+    default:
+      // student_has_card, student_has_no_card, parents_required, invalid_parents,
+      // parents_already_set, student_not_found, not_allowed, invalid_reason, not_saved…:
+      // the server's own message is already plain English.
+      return r.message ?? 'Something went wrong. Please try again.';
+  }
+}
+
+/** Codes that are about the card itself: ask for another card. */
+export const CARD_PROBLEM_CODES = ['card_in_use', 'card_blocked', 'other_zone', 'invalid_card', 'same_card', 'student_on_call'];
 
 /** A request that failed because there's no internet (the server never answered). */
 export function isOffline(error: { message?: string; code?: string } | null) {

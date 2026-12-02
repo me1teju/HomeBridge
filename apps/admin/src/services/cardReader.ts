@@ -28,6 +28,11 @@ function toast(message: string) {
   else console.info(message);
 }
 
+/** A short message at the bottom of the screen, e.g. "Press Give card or Replace card first". */
+export function showCardToast(message: string) {
+  toast(message);
+}
+
 // Every card, real or simulated, goes through here.
 function handleCard(raw: string) {
   try {
