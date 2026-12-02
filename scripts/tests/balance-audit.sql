@@ -33,18 +33,25 @@ begin
   select count(*) into v_n from public.balance_mismatches();
   r := r || format(E'\n%s  no differences before the test (%s)', case when v_n = 0 then 'PASS' else 'FAIL' end, v_n);
 
-  -- 1. The approved functions, as a zone: recharge 200, recharge 50 + undo, contact fee + undo.
+  -- 1. The approved functions, as a zone: recharge 200, recharge 50 + undo, add a contact
+  --    (free since 2026-12-02: logged in contact_changes, no fee row, balance unchanged).
   perform set_config('role', 'authenticated', true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_zone, 'role', 'authenticated')::text, true);
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   perform public.recharge_student('ZZAUD-01', 200);
+  perform set_config('role', 'authenticated', true);
+  reset role;  -- apps can't call the old recharge since 2026-12-02 (card only); tests still use it to set up a balance
   select (public.recharge_student('ZZAUD-01', 50)).id into v_r2;
+  perform set_config('role', 'authenticated', true);
   perform public.revert_recharge(v_r2, 'test');
   perform public.set_student_contact(v_s, 1::smallint, 'Test Parent', '+919000000123');
   reset role;
-  select id into v_fee from public.contact_fees where student_id = v_s order by id desc limit 1;
-  perform set_config('role', 'authenticated', true);
-  perform public.revert_contact_fee(v_fee);
-  reset role;
+  select balance into v_bal from public.students where id = v_s;
+  select count(*) into v_n from public.contact_changes
+   where student_id = v_s and action = 'added' and phone = '+919000000123' and staff_id = v_zone;
+  r := r || format(E'\n%s  adding a contact is free: logged in contact_changes, balance still 200 (%s)',
+    case when v_n = 1 and v_bal = 200 and not exists (select 1 from public.contact_fees where student_id = v_s)
+         then 'PASS' else 'FAIL' end, v_bal);
 
   -- 2. Call billing: a video call connected 61 s ago → 2 minutes charged.
   insert into public.calls (student_id, call_type, status, connected_at)
@@ -55,7 +62,7 @@ begin
 
   select string_agg(reason, ',' order by id) into v_reasons from public.balance_changes where student_id = v_s;
   r := r || format(E'\n%s  reasons logged in order (%s)',
-    case when v_reasons = 'recharge,recharge,recharge_undo,contact_fee,contact_fee_undo,call_minute,call_minute'
+    case when v_reasons = 'recharge,recharge,recharge_undo,call_minute,call_minute'
          then 'PASS' else 'FAIL' end, v_reasons);
   select count(*) into v_n from public.balance_mismatches() where student_id = v_s;
   r := r || format(E'\n%s  approved changes only → balance matches', case when v_n = 0 then 'PASS' else 'FAIL' end);

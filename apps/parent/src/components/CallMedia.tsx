@@ -28,6 +28,8 @@ export type CallMediaProps = {
   showControls?: boolean;
   /** Parent app: tapping the picture (not a button). */
   onTap?: () => void;
+  /** Android phones only (small floating window); ignored in the browser. */
+  pip?: boolean;
 };
 
 type Tile = { id: string; name: string; track: RemoteTrack | LocalVideoTrack };

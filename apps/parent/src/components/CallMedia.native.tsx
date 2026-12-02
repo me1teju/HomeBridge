@@ -32,6 +32,8 @@ export type CallMediaProps = {
   showControls?: boolean;
   /** Tapping the picture (not a button). */
   onTap?: () => void;
+  /** Android: the call is in the small floating window (only the pictures show). */
+  pip?: boolean;
 };
 
 export default function CallMedia({
@@ -43,6 +45,7 @@ export default function CallMedia({
   onHangUp,
   showControls = true,
   onTap,
+  pip = false,
 }: CallMediaProps) {
   // Use the phone's loudspeaker by default, like a kiosk should.
   useEffect(() => {
@@ -93,7 +96,7 @@ export default function CallMedia({
       onDisconnected={onDisconnected}>
       {/* Tap anywhere on the picture to hide or show the buttons */}
       <Pressable style={styles.fill} onPress={onTap}>
-        <Views video={video} contactName={contactName} />
+        <Views video={video} contactName={contactName} pip={pip} />
       </Pressable>
       <Controls video={video} onHangUp={onHangUp} visible={showControls} />
       <ConnectionBanner selfText="Reconnecting… your internet is slow" />
@@ -146,7 +149,7 @@ function cornerXY(c: Corner, w: number, h: number) {
 // Big picture + small picture, like WhatsApp:
 //  • drag the small picture: it snaps to the nearest corner
 //  • tap the small picture: the two pictures swap places
-function Views({ video, contactName }: { video: boolean; contactName: string }) {
+function Views({ video, contactName, pip }: { video: boolean; contactName: string; pip: boolean }) {
   const tracks = useTracks([Track.Source.Camera], { onlySubscribed: false });
   // Everyone else's camera; the student (kiosk) first.
   const remotes = tracks
@@ -263,9 +266,13 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
 
       {/* Small picture: drag to move, tap to swap. zOrder 1 = drawn on top
           (without it, Android hides it behind the big one). */}
-      <Animated.View style={[styles.self, { transform: pos.getTranslateTransform() }]} {...pan.panHandlers}>
-        {swapped && remotes.length < 2 ? family(true) : me(true)}
-      </Animated.View>
+      {/* Left out in the small floating window (too small for two pictures; a video
+          can't just be made see-through on Android). */}
+      {pip ? null : (
+        <Animated.View style={[styles.self, { transform: pos.getTranslateTransform() }]} {...pan.panHandlers}>
+          {swapped && remotes.length < 2 ? family(true) : me(true)}
+        </Animated.View>
+      )}
     </View>
   );
 }

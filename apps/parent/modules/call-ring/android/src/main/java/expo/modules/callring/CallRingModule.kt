@@ -21,6 +21,16 @@ class CallRingModule : Module() {
     fun emitAnswer(callId: String) {
       instance?.get()?.sendEvent("onAnswer", mapOf("callId" to callId))
     }
+
+    // "End call" in the ongoing-call notification, or the app swiped away.
+    fun emitEndCall(callId: String) {
+      instance?.get()?.sendEvent("onEndCall", mapOf("callId" to callId))
+    }
+
+    // The app went into (or out of) the small floating video window.
+    fun emitPip(inPip: Boolean) {
+      instance?.get()?.sendEvent("onPipChange", mapOf("inPip" to inPip))
+    }
   }
 
   private val context: Context
@@ -28,7 +38,7 @@ class CallRingModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("CallRing")
-    Events("onAnswer")
+    Events("onAnswer", "onEndCall", "onPipChange")
     OnCreate { instance = WeakReference(this@CallRingModule) }
 
     Function("showIncoming") { callId: String, name: String, video: Boolean ->
@@ -40,6 +50,16 @@ class CallRingModule : Module() {
     Function("takePendingAnswer") { Ringer.takePendingAnswer(context) }
     Function("takePendingDecline") { Ringer.takePendingDecline(context) }
     Function("leaveLockScreen") { CallRingActivityListener.leaveLockScreen() }
+
+    // During a call (builds from 2026-12-01): keep the microphone/camera working
+    // outside the app (OngoingCallService.kt), and on video calls shrink into a
+    // small floating window on Home (picture-in-picture).
+    Function("startOngoingCall") { callId: String, name: String, video: Boolean ->
+      OngoingCallService.start(context, callId, name, video)
+    }
+    Function("stopOngoingCall") { OngoingCallService.stop(context) }
+    Function("setPictureInPicture") { on: Boolean -> CallRingActivityListener.setPip(on) }
+    Function("isInPictureInPicture") { CallRingActivityListener.isInPip() }
 
     // Android 14+: may the ringing screen open over the lock screen?
     Function("canUseFullScreen") {

@@ -17,6 +17,13 @@ type CallRingModule = {
   isBatteryUnrestricted(): boolean;
   openAppSettings(): void;
   addListener(event: 'onAnswer', fn: (e: { callId: string }) => void): { remove(): void };
+  // Android (builds from 2026-12-01): call keeps going outside the app.
+  startOngoingCall?(callId: string, name: string, video: boolean): boolean;
+  stopOngoingCall?(): void;
+  setPictureInPicture?(on: boolean): void;
+  isInPictureInPicture?(): boolean;
+  addListener(event: 'onEndCall', fn: (e: { callId: string }) => void): { remove(): void };
+  addListener(event: 'onPipChange', fn: (e: { inPip: boolean }) => void): { remove(): void };
   // iPhone only (ios/ part):
   mediaPermission?(): 'granted' | 'denied' | 'undetermined';
   requestMedia?(): Promise<boolean>;
@@ -81,6 +88,21 @@ export function onHangUp(fn: (callId: string) => void) {
 export const takePendingBusy = () => mod?.takePendingBusy?.() ?? [];
 export function onBusy(fn: () => void) {
   return mod?.takePendingBusy ? mod.addListener('onBusy', () => fn()) : undefined;
+}
+// Android (builds from 2026-12-01): "Ongoing call" notification, so the microphone
+// and camera keep working when the parent goes to Home or another app.
+export const startOngoingCall = (callId: string, name: string, video: boolean) =>
+  mod?.startOngoingCall?.(callId, name, video) ?? false;
+export const stopOngoingCall = () => mod?.stopOngoingCall?.();
+// Android: video call shrinks into a small floating window on Home.
+export const setPictureInPicture = (on: boolean) => mod?.setPictureInPicture?.(on);
+export const isInPictureInPicture = () => mod?.isInPictureInPicture?.() ?? false;
+export function onPictureInPicture(fn: (inPip: boolean) => void) {
+  return mod?.setPictureInPicture ? mod.addListener('onPipChange', (e) => fn(e.inPip)) : undefined;
+}
+// Android: "End call" in the ongoing-call notification, or the app swiped away.
+export function onEndCallOutside(fn: (callId: string) => void) {
+  return mod?.startOngoingCall ? mod.addListener('onEndCall', (e) => fn(e.callId)) : undefined;
 }
 export function onAnswer(fn: (callId: string) => void) {
   return mod?.addListener('onAnswer', (e) => fn(e.callId));

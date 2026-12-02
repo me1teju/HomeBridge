@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import CallMedia from '@/components/CallMedia';
 import { endCallScreen, markCallActive, setCallScreenOpen, whenHungUpOutside } from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
+import * as Ring from '../../modules/call-ring';
 
 // The parent's side of a call. Parents are never charged; the student's
 // tokens are counted by the server from the moment this phone joins.
@@ -127,6 +128,41 @@ export default function CallScreen() {
 
   inCall.current = !!call && !ended && !error;
 
+  // Android (builds from 2026-12-01): while the call runs, an "Ongoing call"
+  // notification keeps the microphone and camera working when the parent goes to
+  // Home or another app, and a video call shrinks into a small floating window.
+  // Older builds, iPhone and the browser: these do nothing.
+  const live = !!call && !ended && !error;
+  const isVideo = call?.call_type === 'video';
+  useEffect(() => {
+    if (!live || !id || !call) return;
+    Ring.startOngoingCall(id, call.student_name, isVideo);
+    if (isVideo) Ring.setPictureInPicture(true);
+    return () => {
+      Ring.setPictureInPicture(false); // also closes the small window if it's open
+      Ring.stopOngoingCall();
+    };
+  }, [live, id, call, isVideo]);
+
+  // "End call" in that notification (or the app swiped away) = the End button.
+  useEffect(() => {
+    const sub = Ring.onEndCallOutside((callId) => {
+      if (callId === id) hangUp();
+    });
+    return () => sub?.remove();
+  }, [id, hangUp]);
+
+  // In the small floating window: only the pictures, no buttons or names.
+  // (Also when the screen is very narrow: phones are at least 320 wide, the
+  // small window ~130–250, in case Android's "now small" message is missed.)
+  const [pipEvent, setPipEvent] = useState(false);
+  useEffect(() => {
+    const sub = Ring.onPictureInPicture(setPipEvent);
+    return () => sub?.remove();
+  }, []);
+  const { width } = useWindowDimensions();
+  const pip = Platform.OS === 'android' && (pipEvent || width < 300);
+
   // Keep the screen on while the call is running (it used to dim and lock
   // mid-call). Back to normal when the call ends or this screen closes.
   const keepOn = !!call && !ended && !error;
@@ -170,11 +206,12 @@ export default function CallScreen() {
         contactName={call.student_name}
         onDisconnected={hangUp}
         onHangUp={hangUp}
-        showControls={showControls}
+        showControls={showControls && !pip}
+        pip={pip}
         onTap={() => setShowControls((v) => !v)}
       />
       <SafeAreaView
-        style={[styles.top, !showControls && { opacity: 0 }]}
+        style={[styles.top, (!showControls || pip) && { opacity: 0 }]}
         edges={['top']}
         pointerEvents="none">
         <Text style={styles.name}>{call.student_name}</Text>
