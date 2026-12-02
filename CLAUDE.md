@@ -11,6 +11,20 @@ The owner is a **complete beginner** building this with Claude Code. We test on 
 
 ---
 
+## Active work: NFC cards (feature/nfc-cards)
+
+RFID/NFC student cards (13.56 MHz MIFARE Classic 1K, read by phone NFC or a plug-in USB reader) for the Zone (admin) and Super apps. Branch started from `main` at commit `1de9a97`. Follow these ground rules in every step of this feature:
+
+- Work only on `feature/nfc-cards`. Never commit to `main`, merge, rebase or force-push without asking the owner.
+- Change only what each prompt asks. Don't refactor, rename, restyle or "improve" other screens, files or shared components. If a shared component must change, tell the owner why before changing it.
+- Existing flows must keep working exactly as before: login, recharge by search, edit parents, the student list, calls, and the other apps in this repo. Run the existing tests after every step.
+- Don't add, remove or upgrade any package except the ones a prompt names. If installing one wants to change other packages, stop and ask.
+- Database changes are additive only: new tables, functions, triggers, indexes and policies. Never alter or drop existing tables, columns, policies or functions, and never change existing data. The live app must keep working while these changes are applied.
+- Never run `eas build` or `eas update`, and never apply a migration to any Supabase project, without asking the owner first.
+- Commit after every step with a clear message.
+
+---
+
 ## 1. Rules for Claude (read these first)
 
 1. **Explain every change in simple words.** No jargon without a one-line explanation. Say what changed, why, and how to check it.
