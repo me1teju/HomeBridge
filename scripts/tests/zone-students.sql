@@ -94,7 +94,8 @@ begin
   r := r || format(E'\n%s  super user adds a student to zone B', case when v_st2.zone_id = v_zb then 'PASS' else 'FAIL' end);
   v_st2 := public.super_set_student_zone(v_st.id, v_zb);
   r := r || format(E'\n%s  super user moves the student to zone B, balance kept (%s)',
-    case when v_st2.zone_id = v_zb and v_st2.balance = 50 then 'PASS' else 'FAIL' end, v_st2.balance);
+    -- 100 recharged; the contact is free since 2026-12-02 (was 100 − 50 fee = 50)
+    case when v_st2.zone_id = v_zb and v_st2.balance = 100 then 'PASS' else 'FAIL' end, v_st2.balance);
   select count(*) into v_n from public.kiosk_sessions where student_id = v_st.id and ended_at is null;
   r := r || format(E'\n%s  the move logs the student out of the zone A kiosk', case when v_n = 0 then 'PASS' else 'FAIL' end);
   perform set_config('request.jwt.claims', json_build_object('sub', v_kb, 'role', 'authenticated')::text, true);

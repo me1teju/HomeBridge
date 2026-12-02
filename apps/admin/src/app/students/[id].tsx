@@ -7,28 +7,16 @@ import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import {
-  CONTACT_FEE,
-  feeReversal,
-  prettyPhone,
-  prettyTokens,
-  type Contact,
-  type ContactFee,
-  type Student,
-} from '@/lib/types';
-
-const FEE_UNDO_MINUTES = 5; // must match revert_contact_fee() and set_student_contact() (undo + free number fix)
+import { prettyPhone, prettyTokens, type Contact, type Student } from '@/lib/types';
 
 export default function StudentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [student, setStudent] = useState<Student | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [fees, setFees] = useState<ContactFee[]>([]);
   const [notFound, setNotFound] = useState(false);
 
   const load = useCallback(async () => {
-    const since = new Date(Date.now() - FEE_UNDO_MINUTES * 60 * 1000).toISOString();
-    const [s, c, f] = await Promise.all([
+    const [s, c] = await Promise.all([
       supabase
         .from('students')
         .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
@@ -36,19 +24,10 @@ export default function StudentScreen() {
         .is('deleted_at', null)
         .maybeSingle(),
       supabase.from('student_contacts').select('*').eq('student_id', id).order('slot'),
-      // Contact fees from the last 5 minutes (they can still be undone).
-      // Operators get only their own back; super users get everyone's.
-      supabase
-        .from('contact_fees')
-        .select('*, contact_fee_reversals(id, staff_name, created_at)')
-        .eq('student_id', id)
-        .gte('created_at', since)
-        .order('created_at', { ascending: false }),
     ]);
     if (!s.data) return setNotFound(true);
     setStudent(s.data as Student);
     setContacts((c.data ?? []) as Contact[]);
-    setFees((f.data ?? []) as ContactFee[]);
   }, [id]);
 
   // Reload whenever the page is shown again (e.g. back from Give card / Replace card).
@@ -105,18 +84,14 @@ export default function StudentScreen() {
 
       <Card title="Contacts (up to 5)">
         <Text style={styles.help}>
-          These are the only numbers this student can call. Adding a contact costs {CONTACT_FEE} tokens (changing a
-          contact's number counts as a new contact; changing only the name is free).
+          These are the only numbers this student can call. Adding or changing a contact is free.
         </Text>
-        <RecentFees fees={fees} onUndone={load} />
         {([1, 2, 3, 4, 5] as const).map((slot) => (
           <ContactSlot
             key={slot}
             studentId={student.id}
             slot={slot}
             contact={contacts.find((c) => c.slot === slot)}
-            balance={Number(student.balance)}
-            openFee={openFees(fees).find((f) => f.slot === slot)}
             onSaved={load}
           />
         ))}
@@ -172,15 +147,11 @@ function ContactSlot({
   studentId,
   slot,
   contact,
-  balance,
-  openFee,
   onSaved,
 }: {
   studentId: string;
   slot: 1 | 2 | 3 | 4 | 5;
   contact?: Contact;
-  balance: number;
-  openFee?: ContactFee; // this slot's fee that can still be undone: fixing the number is free
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -204,25 +175,6 @@ function ContactSlot({
   async function onSave() {
     if (!canSave || busy) return; // Enter on the keyboard can't skip the check either
     setError(null);
-    // A new contact (empty slot or a different number) costs the fee. The server
-    // decides and charges; this only warns first.
-    const digits = phone.replace(/\D/g, '').slice(-10);
-    const isNew = !contact || contact.phone !== `+91${digits}`;
-    const freeFix = isNew && !!contact && !!openFee; // fixing a number within 5 minutes is free
-    if (isNew && !freeFix) {
-      if (balance < CONTACT_FEE) {
-        return setError(
-          `Not enough tokens. Please recharge before adding a contact (adding a contact costs ${CONTACT_FEE} tokens; the balance is ${prettyTokens(balance)}).`,
-        );
-      }
-      const ok = await confirm(
-        contact ? 'Change the number?' : 'Add contact?',
-        `${contact ? 'A new number counts as a new contact and costs' : 'Adding a contact costs'} ${CONTACT_FEE} tokens. ` +
-          `Balance: ${prettyTokens(balance)} → ${prettyTokens(balance - CONTACT_FEE)} tokens.`,
-        `Yes, charge ${CONTACT_FEE} tokens`,
-      );
-      if (!ok) return;
-    }
     setBusy(true);
     const { error } = await supabase.rpc('set_student_contact', {
       p_student_id: studentId,
@@ -274,16 +226,6 @@ function ContactSlot({
               {phone.length} of 10 digits. Enter all 10 digits to save.
             </Text>
           ) : null}
-          {contact && openFee ? (
-            <Text style={styles.freeFix}>
-              Fixing the number is free until{' '}
-              {new Date(new Date(openFee.created_at).getTime() + FEE_UNDO_MINUTES * 60 * 1000).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-              .
-            </Text>
-          ) : null}
           <Message text={error} />
           <View style={styles.rowButtons}>
             <View style={{ flex: 1 }}>
@@ -314,83 +256,6 @@ function ContactSlot({
           <Button title={`+ Add contact ${slot}`} variant="secondary" onPress={startEdit} />
         </>
       )}
-    </View>
-  );
-}
-
-// ---- Contact fees that can still be undone (last 5 minutes) ------------
-// Paid fees only (free number fixes belong to their fee), not undone, under 5 minutes old.
-function openFees(fees: ContactFee[], now = Date.now()) {
-  return fees.filter(
-    (f) =>
-      f.corrects_fee_id === null &&
-      !feeReversal(f) &&
-      now - new Date(f.created_at).getTime() < FEE_UNDO_MINUTES * 60 * 1000,
-  );
-}
-
-function RecentFees({ fees, onUndone }: { fees: ContactFee[]; onUndone: () => void }) {
-  const [now, setNow] = useState(Date.now());
-  const [busyId, setBusyId] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  // Tick so a fee disappears once its 5 minutes are over.
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-
-  const open = openFees(fees, now);
-  if (open.length === 0) return null;
-
-  // The contact as it is now: the latest free number fix of this fee, or the fee itself.
-  const current = (f: ContactFee) => fees.find((c) => c.corrects_fee_id === f.id) ?? f;
-
-  async function onUndo(f: ContactFee) {
-    const now = current(f);
-    const before = f.previous_phone
-      ? `${f.previous_contact_name} (${prettyPhone(f.previous_phone)}) is put back as contact ${f.slot}`
-      : `contact ${f.slot} becomes empty`;
-    const ok = await confirm(
-      'Undo contact fee?',
-      `${f.amount} tokens go back to the student. ${now.contact_name} (${prettyPhone(now.phone)}) is removed and ${before}.`,
-      'Undo',
-    );
-    if (!ok) return;
-    setBusyId(f.id);
-    setError(null);
-    const { error } = await supabase.rpc('revert_contact_fee', { p_fee_id: f.id });
-    setBusyId(null);
-    if (error) return setError(error.message);
-    onUndone();
-  }
-
-  return (
-    <View style={styles.fees}>
-      <Text style={styles.feesTitle}>Contact fees you can still undo</Text>
-      {open.map((f) => {
-        const minsLeft = Math.min(FEE_UNDO_MINUTES, Math.max(
-          1,
-          Math.ceil((new Date(f.created_at).getTime() + FEE_UNDO_MINUTES * 60 * 1000 - now) / 60000),
-        ));
-        return (
-          <View key={f.id} style={styles.feeRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.feeText}>
-                Contact {f.slot}: {current(f).contact_name} · {f.amount} tokens
-              </Text>
-              {current(f) !== f ? <Text style={styles.feeSub}>Number fixed for free</Text> : null}
-              <Text style={styles.feeSub}>
-                by {f.staff_name} · undo possible for {minsLeft} more min
-              </Text>
-            </View>
-            <View style={{ width: 90 }}>
-              <Button title="Undo" variant="secondary" onPress={() => onUndo(f)} busy={busyId === f.id} />
-            </View>
-          </View>
-        );
-      })}
-      <Message text={error} />
     </View>
   );
 }
