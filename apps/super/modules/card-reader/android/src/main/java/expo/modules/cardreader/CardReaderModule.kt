@@ -20,6 +20,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 //    signal, NfcAdapter.ignore). `watching` is false if this phone can't report that.
 //  * Reader mode is on only while the app is on screen (Android requires that); start()/stop()
 //    say whether the app wants it at all.
+private const val REMOVED_AFTER_MS = 1000
+
 class CardReaderModule : Module() {
   private var wanted = false
   private val main = Handler(Looper.getMainLooper())
@@ -35,8 +37,12 @@ class CardReaderModule : Module() {
     val uid = hex(id)
     // Ask Android to tell us when this card leaves the phone. While it stays, Android also
     // stops reporting it again and again.
+    // 1000 ms, not less: with MIFARE Classic cards some NFC chips (seen on a OnePlus with an
+    // NXP PN54x, 2026-12-02) fail Android's presence check a few ms after each read, "lose" the
+    // card and find it again ~340 ms later, over and over while it is held. The removal signal
+    // must only come after the card has been away longer than that.
     val watching = try {
-      adapter()?.ignore(tag, 300, { sendEvent("onCardRemoved", mapOf("uid" to uid)) }, main) == true
+      adapter()?.ignore(tag, REMOVED_AFTER_MS, { sendEvent("onCardRemoved", mapOf("uid" to uid)) }, main) == true
     } catch (e: Exception) {
       false
     }

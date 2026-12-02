@@ -56,6 +56,11 @@ function handleCard(raw: string, watching: boolean) {
       toast('This card can’t be used. Please use a student card.');
       return;
     }
+    // Found (again): a "removed" signal still waiting for this card was a false alarm.
+    if (removalTimer && onPhone === uid) {
+      clearTimeout(removalTimer);
+      removalTimer = null;
+    }
     onPhone = uid;
     onPhoneWatched = watching;
     const now = Date.now();
@@ -73,16 +78,27 @@ function handleCard(raw: string, watching: boolean) {
   }
 }
 
-// A card left the phone.
+// A card left the phone, says the reader. Some phones report a held MIFARE Classic card as
+// "removed" and find it again a moment later (their presence check fails, seen on a OnePlus,
+// 2026-12-02). So a removal only counts if the same card isn't found again within
+// REMOVAL_GRACE_MS; until then it still counts as on the phone.
+const REMOVAL_GRACE_MS = 800;
+let removalTimer: ReturnType<typeof setTimeout> | null = null;
+
 function handleRemoved(raw: string) {
   const uid = normalizeUid(raw);
   if (onPhone !== uid) return;
-  onPhone = null;
-  removalListeners.forEach((fn) => {
-    try {
-      fn(uid);
-    } catch {}
-  });
+  if (removalTimer) clearTimeout(removalTimer);
+  removalTimer = setTimeout(() => {
+    removalTimer = null;
+    if (onPhone !== uid) return;
+    onPhone = null;
+    removalListeners.forEach((fn) => {
+      try {
+        fn(uid);
+      } catch {}
+    });
+  }, REMOVAL_GRACE_MS);
 }
 
 /** Get every card tap until the returned function is called. The newest subscriber wins. */
