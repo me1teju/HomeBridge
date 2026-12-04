@@ -47,7 +47,9 @@ export default function CallMedia({
   onTap,
   pip = false,
 }: CallMediaProps) {
-  // Use the phone's loudspeaker by default, like a kiosk should.
+  // Where the sound starts (owner, 2026-12-04): video calls on the loudspeaker
+  // (the phone is held away to see the picture), audio calls on the earpiece
+  // (held to the ear), like a normal phone call. Earphones / Bluetooth win if connected.
   useEffect(() => {
     (async () => {
       // Android 12+: allow HomeBridge to see Bluetooth earphones (asked once).
@@ -65,20 +67,20 @@ export default function CallMedia({
         } catch {}
       }
       await AudioSession.configureAudio({
-        // Bluetooth earphones (or wired ones) if connected, otherwise the loudspeaker.
+        // Bluetooth earphones (or wired ones) if connected, otherwise the start output.
         android: {
-          preferredOutputList: ['bluetooth', 'headset', 'speaker'],
+          preferredOutputList: ['bluetooth', 'headset', startOutput(video)],
           audioTypeOptions: AndroidAudioTypePresets.communication,
         },
         // iPhone builds from 2026-11-30: the normal phone-call setting ('earpiece'),
         // with the loudspeaker switched on separately just below. LiveKit's 'speaker'
         // setting keeps forcing the loudspeaker, so Apple's call screen couldn't
         // move the sound to the earpiece or Bluetooth.
-        ios: { defaultOutput: Ring.canChooseAudioRoute() ? 'earpiece' : 'speaker' },
+        ios: { defaultOutput: Ring.canChooseAudioRoute() ? 'earpiece' : startOutput(video) },
       });
       await AudioSession.startAudioSession();
-      // Loudspeaker by default, unless earphones (Bluetooth or wired) are connected.
-      if (Platform.OS === 'ios' && Ring.audioRoute() === 'earpiece') Ring.setAudioRoute('speaker');
+      // Video calls: loudspeaker, unless earphones (Bluetooth or wired) are connected.
+      if (video && Platform.OS === 'ios' && Ring.audioRoute() === 'earpiece') Ring.setAudioRoute('speaker');
     })();
     return () => {
       AudioSession.stopAudioSession();
@@ -340,6 +342,8 @@ function Avatar({ letter, small }: { letter: string; small?: boolean }) {
 
 // Where the sound comes out (Android's names). "headset" = wired earphones.
 type Output = 'speaker' | 'earpiece' | 'headset' | 'bluetooth';
+// Where a call's sound starts (without earphones): video = loudspeaker, audio = earpiece.
+const startOutput = (video: boolean): 'speaker' | 'earpiece' => (video ? 'speaker' : 'earpiece');
 const OUTPUT_LOOK: Record<Output, { icon: keyof typeof MaterialIcons.glyphMap; label: string }> = {
   speaker: { icon: 'volume-up', label: 'Speaker' },
   earpiece: { icon: 'hearing', label: 'Phone' },
@@ -351,8 +355,8 @@ const OUTPUT_LOOK: Record<Output, { icon: keyof typeof MaterialIcons.glyphMap; l
 // When hidden they stay in place (invisible), so they remember their settings.
 function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () => void; visible: boolean }) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
-  const [output, setOutput] = useState<Output>('speaker');
-  const outputRef = useRef<Output>('speaker');
+  const [output, setOutput] = useState<Output>(startOutput(video));
+  const outputRef = useRef<Output>(startOutput(video));
   const [front, setFront] = useState(true);
 
   // iPhone: Mute on Apple's call screen (or the earphones' button) mutes the app too.
@@ -380,7 +384,8 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
   // Android: which outputs are there right now? (Bluetooth earphones come and go.)
   //  • Bluetooth connected (already at the start, or in the middle of the call):
   //    the sound moves to Bluetooth by itself. The button can still move it away.
-  //  • The chosen one went away (e.g. Bluetooth switched off): back to the loudspeaker.
+  //  • The chosen one went away (e.g. Bluetooth switched off): back to the start output
+  //    (loudspeaker for video calls, earpiece for audio calls).
   const [available, setAvailable] = useState<string[]>([]);
   const hadBluetooth = useRef(false);
   useEffect(() => {
@@ -398,16 +403,17 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
           setOutput('bluetooth');
           await AudioSession.selectAudioOutput('bluetooth');
         } else if ((cur === 'bluetooth' || cur === 'headset') && !list.includes(cur)) {
-          outputRef.current = 'speaker';
-          setOutput('speaker');
-          await AudioSession.selectAudioOutput('speaker');
+          const back = startOutput(video);
+          outputRef.current = back;
+          setOutput(back);
+          await AudioSession.selectAudioOutput(back);
         }
       } catch {}
     };
     check();
     const t = setInterval(check, 1500);
     return () => clearInterval(t);
-  }, []);
+  }, [video]);
 
   // iPhone (builds from 2026-11-30): same idea, but iPhone moves the sound itself
   // (Bluetooth connected → Bluetooth), so the button just shows where it is now.
