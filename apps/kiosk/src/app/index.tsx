@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+// Moves the card up above the on-screen keyboard (Android and iPhone).
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SecretTap } from '@/components/Lockdown';
 import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
@@ -26,7 +28,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding">
       <View style={styles.card}>
         {/* 5 quick taps on the title: operator unlock PIN pad */}
         <SecretTap>

@@ -3,28 +3,31 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
   type TextInputProps,
 } from 'react-native';
+// Scrolls the tapped text box above the on-screen keyboard (Android and iPhone).
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { colors, radius } from '@/lib/theme';
+
+// Space kept between the tapped text box and the top of the keyboard, so the
+// next thing below it (often the Save or Login button) can be seen too.
+const KEYBOARD_GAP = 60;
 
 // A centred white card, used for login-style screens.
 export function CardScreen({ children }: { children: ReactNode }) {
   return (
-    <KeyboardAvoidingView
+    <KeyboardAwareScrollView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.center} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>{children}</View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      contentContainerStyle={styles.center}
+      keyboardShouldPersistTaps="handled"
+      bottomOffset={KEYBOARD_GAP}>
+      <View style={styles.card}>{children}</View>
+    </KeyboardAwareScrollView>
   );
 }
 
@@ -105,13 +108,13 @@ export function Button({
 // A normal scrolling page with a max width (looks good on phone and computer).
 export function Page({ children }: { children: ReactNode }) {
   return (
-    <KeyboardAvoidingView
+    <KeyboardAwareScrollView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        {children}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      contentContainerStyle={styles.page}
+      keyboardShouldPersistTaps="handled"
+      bottomOffset={KEYBOARD_GAP}>
+      {children}
+    </KeyboardAwareScrollView>
   );
 }
 

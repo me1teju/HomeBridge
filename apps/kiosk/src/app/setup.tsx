@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+// Moves the card up above the on-screen keyboard (Android and iPhone).
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
 import { colors, radius } from '@/lib/theme';
@@ -23,7 +25,7 @@ export default function SetupScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding">
       <View style={styles.card}>
         <Text style={styles.title}>Set up this kiosk</Text>
         <Text style={styles.help}>
