@@ -11,6 +11,7 @@ import {
   useSpeakingParticipants,
   useTracks,
   VideoTrack,
+  type TrackReferenceOrPlaceholder,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ConnectionState, LocalVideoTrack, RoomEvent, Track } from 'livekit-client';
@@ -151,14 +152,21 @@ function cornerXY(c: Corner, w: number, h: number) {
 // Big picture + small picture, like WhatsApp:
 //  • drag the small picture: it snaps to the nearest corner
 //  • tap the small picture: the two pictures swap places
+// A camera that is switched on (a person with their camera off has no picture to show).
+const hasVideo = (t: TrackReferenceOrPlaceholder) => isTrackReference(t) && !t.publication.isMuted;
+
 function Views({ video, contactName, pip }: { video: boolean; contactName: string; pip: boolean }) {
-  const tracks = useTracks([Track.Source.Camera], { onlySubscribed: false });
-  // Everyone else's camera; the student (kiosk) first.
-  const remotes = tracks
-    .filter((t) => !t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted)
+  // withPlaceholder: everyone in the call is listed, also people with their camera off.
+  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
+  // Everyone else in the call; the student (kiosk) first.
+  const people = tracks
+    .filter((t) => !t.participant.isLocal)
     .sort((a, b) => Number(b.participant.identity === 'kiosk') - Number(a.participant.identity === 'kiosk'));
+  const remotes = people.filter(hasVideo); // ...with their camera on
   const remote = remotes[0];
-  const local = tracks.find((t) => t.participant.isLocal && isTrackReference(t) && !t.publication.isMuted);
+  const local = tracks.find((t) => t.participant.isLocal && hasVideo(t));
+  // Conference (2+ other people): everyone gets a square, camera on or off.
+  const conference = people.length >= 2;
 
   const [swapped, setSwapped] = useState(false); // false = family big, student small
 
@@ -258,10 +266,10 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
       {/* Big picture. zOrder 0 = underneath. Other people's videos are always drawn by the
           same Grid (one person = one full-size cell), so when someone leaves a conference
           the student's picture stays where it is instead of being rebuilt (it went black). */}
-      {swapped && remotes.length < 2 ? (
+      {swapped && !conference ? (
         me(false)
-      ) : remotes.length > 0 ? (
-        <Grid tracks={remotes} resumeKey={resumeKey} />
+      ) : conference || remotes.length > 0 ? (
+        <Grid tracks={conference ? people : remotes} resumeKey={resumeKey} />
       ) : (
         family(false)
       )}
@@ -272,7 +280,7 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
           can't just be made see-through on Android). */}
       {pip ? null : (
         <Animated.View style={[styles.self, { transform: pos.getTranslateTransform() }]} {...pan.panHandlers}>
-          {swapped && remotes.length < 2 ? family(true) : me(true)}
+          {swapped && !conference ? family(true) : me(true)}
         </Animated.View>
       )}
     </View>
@@ -281,7 +289,7 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
 
 // Other people's video: one full-size picture, 1 column for 2 people, 2 columns for more.
 // Names are shown only when there is more than one person.
-function Grid({ tracks, resumeKey }: { tracks: ReturnType<typeof useTracks>; resumeKey: number }) {
+function Grid({ tracks, resumeKey }: { tracks: TrackReferenceOrPlaceholder[]; resumeKey: number }) {
   const cols = tracks.length <= 2 ? 1 : 2;
   const rows: (typeof tracks)[] = [];
   for (let i = 0; i < tracks.length; i += cols) rows.push(tracks.slice(i, i + cols));
@@ -289,16 +297,32 @@ function Grid({ tracks, resumeKey }: { tracks: ReturnType<typeof useTracks>; res
     <View style={styles.fill}>
       {rows.map((row, r) => (
         <View key={r} style={styles.gridRow}>
-          {row.map((t) =>
-            isTrackReference(t) ? (
+          {row.map((t) => (
               <View key={`${t.participant.identity}-${resumeKey}`} style={styles.gridCell}>
-                <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
+                {hasVideo(t) && isTrackReference(t) ? (
+                  <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
+                ) : (
+                  // Camera off: their first letter in a circle instead of the picture.
+                  <CameraOff name={t.participant.name || 'Family'} />
+                )}
                 {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
               </View>
-            ) : null,
-          )}
+            ))}
         </View>
       ))}
+    </View>
+  );
+}
+
+// A grid square for someone whose camera is off: first letter in a circle, and a
+// camera-off sign (their name is shown at the bottom of the square as usual).
+function CameraOff({ name }: { name: string }) {
+  return (
+    <View style={[styles.fill, styles.center]}>
+      <View style={[styles.avatar, styles.avatarMid]}>
+        <Text style={[styles.avatarText, { fontSize: 38 }]}>{name.slice(0, 1).toUpperCase()}</Text>
+      </View>
+      <MaterialIcons name="videocam-off" size={24} color="#dfe7ff" style={{ marginTop: 8 }} />
     </View>
   );
 }
