@@ -14,7 +14,7 @@ import {
   type TrackReferenceOrPlaceholder,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { ConnectionQuality, ConnectionState, RoomEvent, Track } from 'livekit-client';
+import { ConnectionQuality, ConnectionState, ParticipantEvent, RoomEvent, Track, type Participant } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -99,6 +99,22 @@ function cornerXY(c: Corner, w: number, h: number) {
 // A camera that is switched on (a person with their camera off has no picture to show).
 const hasVideo = (t: TrackReferenceOrPlaceholder) => isTrackReference(t) && !t.publication.isMuted;
 
+// True while that person's phone says its video is paused (their screen is off):
+// parents' phones set the label "video_paused" on themselves (2026-12-05).
+function useVideoPaused(p: Participant | undefined) {
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (!p) return setPaused(false);
+    const update = () => setPaused(p.attributes?.video_paused === '1');
+    update();
+    p.on(ParticipantEvent.AttributesChanged, update);
+    return () => {
+      p.off(ParticipantEvent.AttributesChanged, update);
+    };
+  }, [p]);
+  return paused;
+}
+
 function Views({ video, contactName }: { video: boolean; contactName: string }) {
   // withPlaceholder: everyone in the call is listed, also people with their camera off.
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
@@ -108,6 +124,8 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
   const local = tracks.find((t) => t.participant.isLocal && hasVideo(t));
   // Conference (2+ family members): everyone gets a square, camera on or off.
   const conference = people.length >= 2;
+  // 1-to-1: the parent's screen is off, so their video is paused.
+  const firstPaused = useVideoPaused(people[0]?.participant);
 
   const [swapped, setSwapped] = useState(false); // false = family big, student small
   const box = useRef({ w: 0, h: 0 });
@@ -153,7 +171,7 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
         zOrder={small ? 1 : 0}
       />
     ) : (
-      <Avatar letter={contactName} small={small} />
+      <Avatar letter={contactName} small={small} paused={firstPaused} />
     );
   const me = (small: boolean) =>
     local && isTrackReference(local) ? (
@@ -216,7 +234,7 @@ function Grid({ tracks }: { tracks: TrackReferenceOrPlaceholder[] }) {
                   <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
                 ) : (
                   // Camera off: their first letter in a circle instead of the picture.
-                  <CameraOff name={t.participant.name || 'Family'} />
+                  <CameraOff name={t.participant.name || 'Family'} participant={t.participant} />
                 )}
                 {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
               </View>
@@ -229,13 +247,16 @@ function Grid({ tracks }: { tracks: TrackReferenceOrPlaceholder[] }) {
 
 // A grid square for someone whose camera is off: first letter in a circle, and a
 // camera-off sign (their name is shown at the bottom of the square as usual).
-function CameraOff({ name }: { name: string }) {
+// Their screen is off: a pause sign and "Video paused" instead.
+function CameraOff({ name, participant }: { name: string; participant: Participant }) {
+  const paused = useVideoPaused(participant);
   return (
     <View style={[styles.fill, styles.center]}>
       <View style={[styles.avatar, styles.avatarMid]}>
         <Text style={[styles.avatarText, { fontSize: 38 }]}>{name.slice(0, 1).toUpperCase()}</Text>
       </View>
-      <MaterialIcons name="videocam-off" size={24} color="#dfe7ff" style={{ marginTop: 8 }} />
+      <MaterialIcons name={paused ? 'pause-circle-outline' : 'videocam-off'} size={24} color="#dfe7ff" style={{ marginTop: 8 }} />
+      {paused ? <Text style={styles.pausedText}>Video paused</Text> : null}
     </View>
   );
 }
@@ -266,12 +287,19 @@ function AudioPeople({ contactName }: { contactName: string }) {
   );
 }
 
-function Avatar({ letter, small }: { letter: string; small?: boolean }) {
+function Avatar({ letter, small, paused }: { letter: string; small?: boolean; paused?: boolean }) {
   return (
     <View style={[styles.fill, styles.center]}>
       <View style={[styles.avatar, small && styles.avatarSmall]}>
         <Text style={[styles.avatarText, small && { fontSize: 28 }]}>{letter.slice(0, 1).toUpperCase()}</Text>
       </View>
+      {/* Their screen is off: "Video paused" (not in the small picture, too little room) */}
+      {paused && !small ? (
+        <View style={[styles.center, { marginTop: 10 }]}>
+          <MaterialIcons name="pause-circle-outline" size={28} color="#dfe7ff" />
+          <Text style={styles.pausedText}>Video paused</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -473,6 +501,7 @@ const styles = StyleSheet.create({
   avatarSmall: { width: 60, height: 60, borderRadius: 30 },
   avatarMid: { width: 88, height: 88, borderRadius: 44 },
   avatarSpeaking: { borderWidth: 4, borderColor: '#4ade80' },
+  pausedText: { color: '#dfe7ff', fontSize: 16, fontWeight: '600', marginTop: 4 },
   people: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', gap: 18, padding: 20 },
   person: { width: 130, alignItems: 'center' },
   personName: { color: '#fff', fontSize: 17, fontWeight: '700', marginTop: 10, textAlign: 'center' },

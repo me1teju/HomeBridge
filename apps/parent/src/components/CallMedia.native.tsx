@@ -14,10 +14,11 @@ import {
   type TrackReferenceOrPlaceholder,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { ConnectionState, LocalVideoTrack, RoomEvent, Track } from 'livekit-client';
+import { ConnectionState, LocalVideoTrack, ParticipantEvent, RoomEvent, Track, type Participant } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useT } from '@/lib/language';
 import { colors } from '@/lib/theme';
 import * as Ring from '../../modules/call-ring';
 import { AudioDeviceModule, AudioEngineMuteMode } from '@livekit/react-native-webrtc';
@@ -155,6 +156,22 @@ function cornerXY(c: Corner, w: number, h: number) {
 // A camera that is switched on (a person with their camera off has no picture to show).
 const hasVideo = (t: TrackReferenceOrPlaceholder) => isTrackReference(t) && !t.publication.isMuted;
 
+// True while that person's phone says its video is paused (their screen is off):
+// parents' phones set the label "video_paused" on themselves (2026-12-05).
+function useVideoPaused(p: Participant | undefined) {
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (!p) return setPaused(false);
+    const update = () => setPaused(p.attributes?.video_paused === '1');
+    update();
+    p.on(ParticipantEvent.AttributesChanged, update);
+    return () => {
+      p.off(ParticipantEvent.AttributesChanged, update);
+    };
+  }, [p]);
+  return paused;
+}
+
 function Views({ video, contactName, pip }: { video: boolean; contactName: string; pip: boolean }) {
   // withPlaceholder: everyone in the call is listed, also people with their camera off.
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
@@ -174,6 +191,7 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
   // away, and the video pictures can stay black. Restart the camera and redraw them.
   const { localParticipant } = useLocalParticipant();
   const [resumeKey, setResumeKey] = useState(0);
+  const pausedByUs = useRef(false); // our camera is paused because the screen is off
   // Wait a moment first: Android rebuilds the video surfaces itself when the app
   // comes back, and rebuilding ours at the same instant left one picture black
   // for good (seen on a OnePlus in a conference, 2026-11-18).
@@ -181,10 +199,33 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
     let timer: ReturnType<typeof setTimeout> | null = null;
     const sub = AppState.addEventListener('change', (s) => {
       if (timer) clearTimeout(timer);
+      if (s === 'background') {
+        // Screen off (or the app hidden) in a video call: pause our camera and tell
+        // the others, who see "Video paused" (owner, 2026-12-05). Wait a moment first:
+        // the small floating window also reports "hidden" for an instant, then "active".
+        // A camera the parent switched off themselves is left alone.
+        if (video) {
+          timer = setTimeout(() => {
+            if (AppState.currentState === 'active' || !localParticipant.isCameraEnabled) return;
+            pausedByUs.current = true;
+            localParticipant.setAttributes({ video_paused: '1' }).catch(() => {});
+            localParticipant.setCameraEnabled(false).catch(() => {});
+          }, 1500);
+        }
+        return;
+      }
       if (s !== 'active') return;
+      // Back on screen after a pause: camera on again (a fresh start, so no restart
+      // below) and the "paused" label off.
+      const resumed = pausedByUs.current;
+      if (resumed) {
+        pausedByUs.current = false;
+        localParticipant.setCameraEnabled(true).catch(() => {});
+        localParticipant.setAttributes({ video_paused: '' }).catch(() => {});
+      }
       timer = setTimeout(() => {
         const pub = localParticipant.getTrackPublication(Track.Source.Camera);
-        if (pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
+        if (!resumed && pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
         setResumeKey((k) => k + 1);
       }, 800);
     });
@@ -192,7 +233,7 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
       if (timer) clearTimeout(timer);
       sub.remove();
     };
-  }, [localParticipant]);
+  }, [localParticipant, video]);
 
   const box = useRef({ w: 0, h: 0 });
   const corner = useRef<Corner>('br');
@@ -303,7 +344,7 @@ function Grid({ tracks, resumeKey }: { tracks: TrackReferenceOrPlaceholder[]; re
                   <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
                 ) : (
                   // Camera off: their first letter in a circle instead of the picture.
-                  <CameraOff name={t.participant.name || 'Family'} />
+                  <CameraOff name={t.participant.name || 'Family'} participant={t.participant} />
                 )}
                 {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
               </View>
@@ -316,13 +357,17 @@ function Grid({ tracks, resumeKey }: { tracks: TrackReferenceOrPlaceholder[]; re
 
 // A grid square for someone whose camera is off: first letter in a circle, and a
 // camera-off sign (their name is shown at the bottom of the square as usual).
-function CameraOff({ name }: { name: string }) {
+// Their screen is off: a pause sign and "Video paused" instead.
+function CameraOff({ name, participant }: { name: string; participant: Participant }) {
+  const t = useT();
+  const paused = useVideoPaused(participant);
   return (
     <View style={[styles.fill, styles.center]}>
       <View style={[styles.avatar, styles.avatarMid]}>
         <Text style={[styles.avatarText, { fontSize: 38 }]}>{name.slice(0, 1).toUpperCase()}</Text>
       </View>
-      <MaterialIcons name="videocam-off" size={24} color="#dfe7ff" style={{ marginTop: 8 }} />
+      <MaterialIcons name={paused ? 'pause-circle-outline' : 'videocam-off'} size={24} color="#dfe7ff" style={{ marginTop: 8 }} />
+      {paused ? <Text style={styles.pausedText}>{t('call.videoPaused')}</Text> : null}
     </View>
   );
 }
@@ -589,6 +634,7 @@ const styles = StyleSheet.create({
   avatarSmall: { width: 60, height: 60, borderRadius: 30 },
   avatarMid: { width: 88, height: 88, borderRadius: 44 },
   avatarSpeaking: { borderWidth: 4, borderColor: '#4ade80' },
+  pausedText: { color: '#dfe7ff', fontSize: 16, fontWeight: '600', marginTop: 4 },
   people: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', gap: 18, padding: 20 },
   person: { width: 120, alignItems: 'center' },
   personName: { color: '#fff', fontSize: 16, fontWeight: '700', marginTop: 10, textAlign: 'center' },
