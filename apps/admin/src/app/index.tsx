@@ -1,7 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+// Scrolls the search box above the on-screen keyboard (Android and iPhone).
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeCardTaps, NfcOffStrip, NoCardButton } from '@/components/HomeCards';
 import { Badge, Button } from '@/components/ui';
@@ -61,7 +63,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardAwareScrollView contentContainerStyle={styles.content} bottomOffset={60}>
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.hello}>Hello, {staff.full_name}</Text>
@@ -112,7 +114,7 @@ export default function HomeScreen() {
           </Pressable>
         ))}
         <Text style={styles.version}>{versionText()}</Text>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 }

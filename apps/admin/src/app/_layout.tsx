@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { CardReaderHost } from '@/components/CardReaderHost';
 import { Loading } from '@/components/ui';
 import { AuthProvider, useAuth } from '@/lib/auth';
@@ -50,9 +51,12 @@ function Screens() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <Screens />
-      <StatusBar style="dark" />
-    </AuthProvider>
+    // KeyboardProvider: lets screens scroll the tapped text box above the keyboard.
+    <KeyboardProvider>
+      <AuthProvider>
+        <Screens />
+        <StatusBar style="dark" />
+      </AuthProvider>
+    </KeyboardProvider>
   );
 }
