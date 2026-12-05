@@ -89,6 +89,10 @@ export default function CallMedia({
     };
   }, []);
 
+  // Height of the call buttons bar, so names and mute signs on the bottom row of
+  // pictures sit above it instead of under it.
+  const [barHeight, setBarHeight] = useState(0);
+
   return (
     <LiveKitRoom
       serverUrl={serverUrl}
@@ -105,9 +109,9 @@ export default function CallMedia({
       onDisconnected={onDisconnected}>
       {/* Tap anywhere on the picture to hide or show the buttons */}
       <Pressable style={styles.fill} onPress={onTap}>
-        <Views video={video} contactName={contactName} pip={pip} />
+        <Views video={video} contactName={contactName} pip={pip} labelBottom={(showControls && !pip ? barHeight : 0) + 8} />
       </Pressable>
-      <Controls video={video} onHangUp={onHangUp} visible={showControls} />
+      <Controls video={video} onHangUp={onHangUp} visible={showControls} onHeight={setBarHeight} />
       <ConnectionBanner selfText="Reconnecting… your internet is slow" />
     </LiveKitRoom>
   );
@@ -213,7 +217,17 @@ function useVideoPaused(p: Participant | undefined) {
   return paused;
 }
 
-function Views({ video, contactName, pip }: { video: boolean; contactName: string; pip: boolean }) {
+function Views({
+  video,
+  contactName,
+  pip,
+  labelBottom,
+}: {
+  video: boolean;
+  contactName: string;
+  pip: boolean;
+  labelBottom: number;
+}) {
   // withPlaceholder: everyone in the call is listed, also people with their camera off.
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
   // Everyone else in the call; the student (kiosk) first.
@@ -356,7 +370,7 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
       {swapped && !conference ? (
         me(false)
       ) : conference || remotes.length > 0 ? (
-        <Grid tracks={conference ? people : remotes} resumeKey={resumeKey} />
+        <Grid tracks={conference ? people : remotes} resumeKey={resumeKey} labelBottom={labelBottom} />
       ) : (
         family(false)
       )}
@@ -376,7 +390,15 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
 
 // Other people's video: one full-size picture, 1 column for 2 people, 2 columns for more.
 // Names are shown only when there is more than one person.
-function Grid({ tracks, resumeKey }: { tracks: TrackReferenceOrPlaceholder[]; resumeKey: number }) {
+function Grid({
+  tracks,
+  resumeKey,
+  labelBottom,
+}: {
+  tracks: TrackReferenceOrPlaceholder[];
+  resumeKey: number;
+  labelBottom: number;
+}) {
   const cols = tracks.length <= 2 ? 1 : 2;
   const rows: (typeof tracks)[] = [];
   for (let i = 0; i < tracks.length; i += cols) rows.push(tracks.slice(i, i + cols));
@@ -392,7 +414,7 @@ function Grid({ tracks, resumeKey }: { tracks: TrackReferenceOrPlaceholder[]; re
                   // Camera off: their first letter in a circle instead of the picture.
                   <CameraOff name={t.participant.name || 'Family'} participant={t.participant} />
                 )}
-                <View style={styles.gridLabel} pointerEvents="none">
+                <View style={[styles.gridLabel, r === rows.length - 1 && { bottom: labelBottom }]} pointerEvents="none">
                   {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
                   <MicOff participant={t.participant} />
                 </View>
@@ -479,7 +501,17 @@ const OUTPUT_LOOK: Record<Output, { icon: keyof typeof MaterialIcons.glyphMap; l
 
 // The buttons at the bottom: mute, camera, end, flip (parents' phones), sound output.
 // When hidden they stay in place (invisible), so they remember their settings.
-function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () => void; visible: boolean }) {
+function Controls({
+  video,
+  onHangUp,
+  visible,
+  onHeight,
+}: {
+  video: boolean;
+  onHangUp: () => void;
+  visible: boolean;
+  onHeight: (h: number) => void;
+}) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const [output, setOutput] = useState<Output>(startOutput(video));
   const outputRef = useRef<Output>(startOutput(video));
@@ -593,6 +625,7 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
   return (
     <SafeAreaView
       edges={['bottom']}
+      onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
       style={[styles.bar, !visible && { opacity: 0 }]}
       pointerEvents={visible ? 'auto' : 'none'}>
       <View style={styles.row}>

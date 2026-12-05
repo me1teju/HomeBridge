@@ -59,6 +59,10 @@ export default function CallMedia({
     };
   }, []);
 
+  // Height of the call buttons bar, so names and mute signs on the bottom row of
+  // pictures sit above it instead of under it.
+  const [barHeight, setBarHeight] = useState(0);
+
   return (
     <LiveKitRoom
       serverUrl={serverUrl}
@@ -75,9 +79,9 @@ export default function CallMedia({
       onDisconnected={onDisconnected}>
       {/* Tap anywhere on the picture to hide or show the buttons */}
       <Pressable style={styles.fill} onPress={onTap}>
-        <Views video={video} contactName={contactName} />
+        <Views video={video} contactName={contactName} labelBottom={(showControls ? barHeight : 0) + 8} />
       </Pressable>
-      <Controls video={video} onHangUp={onHangUp} visible={showControls} />
+      <Controls video={video} onHangUp={onHangUp} visible={showControls} onHeight={setBarHeight} />
       <ConnectionBanner />
     </LiveKitRoom>
   );
@@ -156,7 +160,7 @@ function useVideoPaused(p: Participant | undefined) {
   return paused;
 }
 
-function Views({ video, contactName }: { video: boolean; contactName: string }) {
+function Views({ video, contactName, labelBottom }: { video: boolean; contactName: string; labelBottom: number }) {
   // withPlaceholder: everyone in the call is listed, also people with their camera off.
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
   const people = tracks.filter((t) => !t.participant.isLocal); // the family members in the call
@@ -251,7 +255,7 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
       {swapped && !conference ? (
         me(false)
       ) : conference || remotes.length > 0 ? (
-        <Grid tracks={conference ? people : remotes} />
+        <Grid tracks={conference ? people : remotes} labelBottom={labelBottom} />
       ) : (
         family(false)
       )}
@@ -267,7 +271,7 @@ function Views({ video, contactName }: { video: boolean; contactName: string }) 
 
 // Conference: every family member (video, or a letter when their camera is off),
 // 1 column for 2 people, 2 columns for more.
-function Grid({ tracks }: { tracks: TrackReferenceOrPlaceholder[] }) {
+function Grid({ tracks, labelBottom }: { tracks: TrackReferenceOrPlaceholder[]; labelBottom: number }) {
   const cols = tracks.length <= 2 ? 1 : 2;
   const rows: (typeof tracks)[] = [];
   for (let i = 0; i < tracks.length; i += cols) rows.push(tracks.slice(i, i + cols));
@@ -283,7 +287,7 @@ function Grid({ tracks }: { tracks: TrackReferenceOrPlaceholder[] }) {
                   // Camera off: their first letter in a circle instead of the picture.
                   <CameraOff name={t.participant.name || 'Family'} participant={t.participant} />
                 )}
-                <View style={styles.gridLabel} pointerEvents="none">
+                <View style={[styles.gridLabel, r === rows.length - 1 && { bottom: labelBottom }]} pointerEvents="none">
                   {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
                   <MicOff participant={t.participant} />
                 </View>
@@ -416,7 +420,17 @@ function useHandset() {
 // The buttons at the bottom: mute, end, camera, and Handset/Speaker (only while
 // a handset is plugged in; without one the loudspeaker is the only choice).
 // Hidden = slid down below the screen edge (they stay in place, so they keep their state).
-function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () => void; visible: boolean }) {
+function Controls({
+  video,
+  onHangUp,
+  visible,
+  onHeight,
+}: {
+  video: boolean;
+  onHangUp: () => void;
+  visible: boolean;
+  onHeight: (h: number) => void;
+}) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
   const handset = useHandset();
   const slide = useRef(new Animated.Value(0)).current; // 0 = shown, 1 = hidden
@@ -429,7 +443,7 @@ function Controls({ video, onHangUp, visible }: { video: boolean; onHangUp: () =
     <Animated.View
       style={[styles.barWrap, { transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [0, 220] }) }] }]}
       pointerEvents={visible ? 'box-none' : 'none'}>
-    <SafeAreaView edges={['bottom']} style={styles.bar}>
+    <SafeAreaView edges={['bottom']} style={styles.bar} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
       <View style={styles.row}>
         <Round
           icon={isMicrophoneEnabled ? 'mic' : 'mic-off'}
