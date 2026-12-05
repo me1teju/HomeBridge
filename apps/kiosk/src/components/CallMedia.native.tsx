@@ -66,7 +66,12 @@ export default function CallMedia({
       connect
       audio
       video={video}
-      options={{ adaptiveStream: { pixelDensity: 'screen' } }}
+      // singlePeerConnection off (2026-12-05): with LiveKit's newer one-connection mode,
+      // when a second family member joined, the first one's video kept arriving and
+      // decoding but never reached the screen again (frozen or black square; kiosk
+      // OnePlus, also with software decoding). Known React Native issues: livekit
+      // client-sdk-js #2113 / #2194. Two connections (send + receive) as before 2.19.
+      options={{ adaptiveStream: { pixelDensity: 'screen' }, singlePeerConnection: false }}
       onDisconnected={onDisconnected}>
       {/* Tap anywhere on the picture to hide or show the buttons */}
       <Pressable style={styles.fill} onPress={onTap}>

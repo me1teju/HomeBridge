@@ -96,7 +96,12 @@ export default function CallMedia({
       connect
       audio
       video={video}
-      options={{ adaptiveStream: { pixelDensity: 'screen' } }}
+      // singlePeerConnection off (2026-12-05): with LiveKit's newer one-connection mode,
+      // when a second family member joined, the first one's video kept arriving and
+      // decoding but never reached the screen again (frozen or black square; kiosk
+      // OnePlus, also with software decoding). Known React Native issues: livekit
+      // client-sdk-js #2113 / #2194. Two connections (send + receive) as before 2.19.
+      options={{ adaptiveStream: { pixelDensity: 'screen' }, singlePeerConnection: false }}
       onDisconnected={onDisconnected}>
       {/* Tap anywhere on the picture to hide or show the buttons */}
       <Pressable style={styles.fill} onPress={onTap}>
@@ -201,16 +206,15 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
       if (timer) clearTimeout(timer);
       if (s === 'background') {
         // Screen off (or the app hidden) in a video call: pause our camera and tell
-        // the others, who see "Video paused" (owner, 2026-12-05). Wait a moment first:
-        // the small floating window also reports "hidden" for an instant, then "active".
+        // the others, who see "Video paused" (owner, 2026-12-05). Not when the call
+        // has just gone into the small floating window (it reports "hidden" too).
+        // Done at once: Android stops the app's timers while it's hidden, so a
+        // "wait a moment" timer never ran (tested on a vivo, 2026-12-05).
         // A camera the parent switched off themselves is left alone.
-        if (video) {
-          timer = setTimeout(() => {
-            if (AppState.currentState === 'active' || !localParticipant.isCameraEnabled) return;
-            pausedByUs.current = true;
-            localParticipant.setAttributes({ video_paused: '1' }).catch(() => {});
-            localParticipant.setCameraEnabled(false).catch(() => {});
-          }, 1500);
+        if (video && !Ring.isInPictureInPicture() && localParticipant.isCameraEnabled) {
+          pausedByUs.current = true;
+          localParticipant.setAttributes({ video_paused: '1' }).catch(() => {});
+          localParticipant.setCameraEnabled(false).catch(() => {});
         }
         return;
       }
