@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-// Moves the card up above the on-screen keyboard (Android and iPhone).
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+// Scrolls the tapped text box above the on-screen keyboard (Android and iPhone),
+// the same as the parent app's screens.
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SecretTap } from '@/components/Lockdown';
 import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
@@ -28,7 +29,11 @@ export default function LoginScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding">
+    <KeyboardAwareScrollView
+      style={styles.outer}
+      contentContainerStyle={styles.screen}
+      keyboardShouldPersistTaps="handled"
+      bottomOffset={60}>
       <View style={styles.card}>
         {/* 5 quick taps on the title: operator unlock PIN pad */}
         <SecretTap>
@@ -52,12 +57,13 @@ export default function LoginScreen() {
       </View>
       {status.state === 'ready' ? <Text style={styles.kiosk}>{status.kioskName}</Text> : null}
       <Text style={styles.version}>{versionText()}</Text>
-    </KeyboardAvoidingView>
+    </KeyboardAwareScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: colors.background },
+  outer: { flex: 1, backgroundColor: colors.background },
+  screen: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
   card: {
     width: '100%',
     maxWidth: 460,

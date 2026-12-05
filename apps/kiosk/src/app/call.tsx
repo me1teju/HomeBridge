@@ -1,5 +1,6 @@
 import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { router, useLocalSearchParams } from 'expo-router';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -122,6 +123,15 @@ export default function CallScreen() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => inCall.current);
     return () => sub.remove();
+  }, []);
+
+  // Keep the screen on while this call screen is open (ringing and talking): it
+  // used to go to sleep mid-call (owner, 2026-12-05). Same as the parent app.
+  useEffect(() => {
+    activateKeepAwakeAsync('homebridge-call').catch(() => {});
+    return () => {
+      deactivateKeepAwake('homebridge-call').catch(() => {});
+    };
   }, []);
 
   // 1. Start the call (the server checks tokens, contact, kiosk, session).

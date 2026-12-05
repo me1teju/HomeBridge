@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-// Moves the card up above the on-screen keyboard (Android and iPhone).
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+// Scrolls the tapped text box above the on-screen keyboard (Android and iPhone),
+// the same as the parent app's screens.
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
 import { colors, radius } from '@/lib/theme';
@@ -25,7 +26,11 @@ export default function SetupScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior="padding">
+    <KeyboardAwareScrollView
+      style={styles.outer}
+      contentContainerStyle={styles.screen}
+      keyboardShouldPersistTaps="handled"
+      bottomOffset={60}>
       <View style={styles.card}>
         <Text style={styles.title}>Set up this kiosk</Text>
         <Text style={styles.help}>
@@ -48,12 +53,13 @@ export default function SetupScreen() {
         <Message text={error} />
         <Button title="Register this kiosk" onPress={onRegister} disabled={code.length !== 8} busy={busy} />
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardAwareScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: colors.background },
+  outer: { flex: 1, backgroundColor: colors.background },
+  screen: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
   card: {
     width: '100%',
     maxWidth: 460,

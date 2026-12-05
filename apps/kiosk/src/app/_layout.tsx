@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { LockdownOverlays, SecretTap } from '@/components/Lockdown';
+import { NoticeBanner } from '@/components/NoticeBanner';
 import { Button } from '@/components/ui';
 import { KioskProvider, useKiosk } from '@/lib/kiosk';
 import { LockdownProvider, useLockdown } from '@/lib/lockdown';
@@ -122,6 +123,8 @@ export default function RootLayout() {
         <KioskProvider>
           <SessionProvider>
             <Screens />
+            {/* A parent's "Call me": banner on every screen, also during a call */}
+            <NoticeBanner />
             <LockdownOverlays />
             <StatusBar style="dark" />
           </SessionProvider>
