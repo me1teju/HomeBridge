@@ -10,7 +10,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.Process
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -98,10 +101,18 @@ class OngoingCallService : Service() {
   }
 
   // The app was swiped away from the recent apps: end the call, as before.
+  // Then close the app fully after 1.5 s (time for the app to tell the server it
+  // left). Without that, Android could keep the swiped-away app, and with it the
+  // call's connection, alive in the background, so the call went on for a long
+  // time (owner, 2026-12-05). Closing it cuts the connection at once.
   override fun onTaskRemoved(rootIntent: Intent?) {
-    callId?.let { CallRingModule.emitEndCall(it) }
+    val id = callId
+    id?.let { CallRingModule.emitEndCall(it) }
     stopSelf()
     super.onTaskRemoved(rootIntent)
+    if (id != null) {
+      Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 1500)
+    }
   }
 
   private fun notification(name: String, video: Boolean): android.app.Notification {

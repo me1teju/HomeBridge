@@ -38,6 +38,8 @@ type SessionState = {
   touched: () => void; // call on every touch to reset the 2-minute timer
   setInCall: (on: boolean) => void; // no automatic logout while a call is running
   endedMessage: string | null; // why the last session ended, if not by the student
+  alert: Notice | null; // a "Call me" that just arrived: shown as a banner on every screen
+  dismissAlert: () => void;
 };
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -171,8 +173,51 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [session, logout, refresh]);
 
+  // A new "Call me" reaches the kiosk at once (2026-12-05): the server sends a
+  // tiny "ping" on this login's own channel when a message is saved (migration
+  // kiosk_notice_ping), and the kiosk then fetches its messages. The 15-second
+  // check above stays as a backup.
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    if (!sessionId) return;
+    const channel = supabase
+      .channel(`kiosk-session-${sessionId}`)
+      .on('broadcast', { event: 'notice' }, () => {
+        refreshRef.current();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [sessionId]);
+
+  // Banner: a "Call me" that wasn't there before. Messages already waiting at
+  // login don't pop up (the home screen counts them).
+  const [alert, setAlert] = useState<Notice | null>(null);
+  const seen = useRef<{ session: string | null; ids: Set<number> }>({ session: null, ids: new Set() });
+  useEffect(() => {
+    if (!session) {
+      seen.current = { session: null, ids: new Set() };
+      setAlert(null);
+      return;
+    }
+    const notices = session.notifications ?? [];
+    if (seen.current.session !== session.id) {
+      seen.current = { session: session.id, ids: new Set(notices.map((n) => n.id)) };
+      return;
+    }
+    const fresh = notices.filter((n) => n.kind === 'call_me' && !n.read && !seen.current.ids.has(n.id));
+    fresh.forEach((n) => seen.current.ids.add(n.id));
+    if (fresh.length > 0) {
+      setAlert(fresh.reduce((a, b) => (a.created_at > b.created_at ? a : b)));
+    }
+  }, [session]);
+  const dismissAlert = useCallback(() => setAlert(null), []);
+
   return (
-    <SessionContext.Provider value={{ session, restoring, secondsLeft, login, logout, refresh, touched, setInCall, endedMessage }}>
+    <SessionContext.Provider
+      value={{ session, restoring, secondsLeft, login, logout, refresh, touched, setInCall, endedMessage, alert, dismissAlert }}>
       {children}
     </SessionContext.Provider>
   );

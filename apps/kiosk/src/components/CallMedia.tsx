@@ -30,6 +30,8 @@ export type CallMediaProps = {
   showControls?: boolean;
   /** Tapping the picture (not a button). */
   onTap?: () => void;
+  /** Phones only: height of the top bar, for the small self picture (ignored in the browser). */
+  topBarHeight?: number;
 };
 
 type Tile = { id: string; name: string; track: RemoteTrack | LocalVideoTrack };

@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
           .eq('slot', data.slot)
           .maybeSingle()
       : { data: null };
-    const token = await joinToken(data.room, `parent-${data.slot}`, contact?.contact_name || 'Parent');
+    const token = await joinToken(data.room, `parent-${data.slot}`, contact?.contact_name || 'Parent', 2, true);
     return json({ ...data, call_id, livekit_url: LIVEKIT_URL, token });
   } catch (e) {
     console.error('answer-call failed', e);

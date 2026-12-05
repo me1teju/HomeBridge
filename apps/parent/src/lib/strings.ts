@@ -121,6 +121,8 @@ const en = {
   'forgot.resent': 'New code sent to {email}. Older codes no longer work, so use the newest email.',
   'forgot.errCode': 'Enter the code from the email.',
   'forgot.errPassword': 'New password must be at least {n} characters.',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'Video paused',
 };
 
 export type StringKey = keyof typeof en;
@@ -228,6 +230,8 @@ const hi: Partial<Record<StringKey, string>> = {
   'forgot.resent': '{email} पर नया कोड भेजा गया। पुराने कोड अब काम नहीं करेंगे, इसलिए सबसे नया ईमेल इस्तेमाल करें।',
   'forgot.errCode': 'ईमेल में आया कोड डालें।',
   'forgot.errPassword': 'नया पासवर्ड कम से कम {n} अक्षर का होना चाहिए।',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'वीडियो रुका हुआ है',
 };
 
 const te: Partial<Record<StringKey, string>> = {
@@ -332,6 +336,8 @@ const te: Partial<Record<StringKey, string>> = {
   'forgot.resent': '{email} కి కొత్త కోడ్ పంపాము. పాత కోడ్‌లు ఇక పనిచేయవు, కాబట్టి అన్నిటికంటే కొత్త ఈమెయిల్‌ని వాడండి.',
   'forgot.errCode': 'ఈమెయిల్‌లో వచ్చిన కోడ్ ఇవ్వండి.',
   'forgot.errPassword': 'కొత్త పాస్‌వర్డ్ కనీసం {n} అక్షరాలు ఉండాలి.',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'వీడియో ఆపబడింది',
 };
 
 const kn: Partial<Record<StringKey, string>> = {
@@ -436,6 +442,8 @@ const kn: Partial<Record<StringKey, string>> = {
   'forgot.resent': '{email} ಗೆ ಹೊಸ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ. ಹಳೆಯ ಕೋಡ್‌ಗಳು ಇನ್ನು ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಅತ್ಯಂತ ಹೊಸ ಇಮೇಲ್ ಬಳಸಿ.',
   'forgot.errCode': 'ಇಮೇಲ್‌ನಲ್ಲಿ ಬಂದ ಕೋಡ್ ನಮೂದಿಸಿ.',
   'forgot.errPassword': 'ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ಕನಿಷ್ಠ {n} ಅಕ್ಷರಗಳಿರಬೇಕು.',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'ವೀಡಿಯೊ ವಿರಾಮದಲ್ಲಿದೆ',
 };
 
 const ta: Partial<Record<StringKey, string>> = {
@@ -540,6 +548,8 @@ const ta: Partial<Record<StringKey, string>> = {
   'forgot.resent': '{email} க்கு புதிய குறியீடு அனுப்பப்பட்டது. பழைய குறியீடுகள் இனி வேலை செய்யாது, எனவே மிகப் புதிய மின்னஞ்சலைப் பயன்படுத்துங்கள்.',
   'forgot.errCode': 'மின்னஞ்சலில் வந்த குறியீட்டை உள்ளிடுங்கள்.',
   'forgot.errPassword': 'புதிய கடவுச்சொல் குறைந்தது {n} எழுத்துகள் இருக்க வேண்டும்.',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'வீடியோ இடைநிறுத்தப்பட்டது',
 };
 
 const ml: Partial<Record<StringKey, string>> = {
@@ -644,6 +654,8 @@ const ml: Partial<Record<StringKey, string>> = {
   'forgot.resent': '{email} ലേക്ക് പുതിയ കോഡ് അയച്ചു. പഴയ കോഡുകൾ ഇനി പ്രവർത്തിക്കില്ല, അതിനാൽ ഏറ്റവും പുതിയ ഇമെയിൽ ഉപയോഗിക്കുക.',
   'forgot.errCode': 'ഇമെയിലിൽ വന്ന കോഡ് നൽകുക.',
   'forgot.errPassword': 'പുതിയ പാസ്‌വേഡിൽ കുറഞ്ഞത് {n} അക്ഷരങ്ങൾ വേണം.',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'വീഡിയോ താൽക്കാലികമായി നിർത്തി',
 };
 
 const pa: Partial<Record<StringKey, string>> = {
@@ -748,6 +760,8 @@ const pa: Partial<Record<StringKey, string>> = {
   'forgot.resent': "{email} 'ਤੇ ਨਵਾਂ ਕੋਡ ਭੇਜਿਆ ਗਿਆ। ਪੁਰਾਣੇ ਕੋਡ ਹੁਣ ਕੰਮ ਨਹੀਂ ਕਰਨਗੇ, ਇਸ ਲਈ ਸਭ ਤੋਂ ਨਵੀਂ ਈਮੇਲ ਵਰਤੋ।",
   'forgot.errCode': 'ਈਮੇਲ ਵਿੱਚ ਆਇਆ ਕੋਡ ਪਾਓ।',
   'forgot.errPassword': 'ਨਵਾਂ ਪਾਸਵਰਡ ਘੱਟੋ-ਘੱਟ {n} ਅੱਖਰਾਂ ਦਾ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ।',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'ਵੀਡੀਓ ਰੁਕੀ ਹੋਈ ਹੈ',
 };
 
 const gu: Partial<Record<StringKey, string>> = {
@@ -852,6 +866,8 @@ const gu: Partial<Record<StringKey, string>> = {
   'forgot.resent': '{email} પર નવો કોડ મોકલ્યો. જૂના કોડ હવે કામ નહીં કરે, તેથી સૌથી નવો ઈમેલ વાપરો.',
   'forgot.errCode': 'ઈમેલમાં આવેલો કોડ નાખો.',
   'forgot.errPassword': 'નવો પાસવર્ડ ઓછામાં ઓછો {n} અક્ષરનો હોવો જોઈએ.',
+  // Call screen: someone's screen is off, so their camera is paused (2026-12-05)
+  'call.videoPaused': 'વીડિયો થોભાવેલ છે',
 };
 
 export const STRINGS: Record<Lang, Partial<Record<StringKey, string>>> & { en: Record<StringKey, string> } = {

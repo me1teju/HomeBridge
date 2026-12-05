@@ -8,9 +8,11 @@ const API_KEY = Deno.env.get('LIVEKIT_API_KEY')!;
 const API_SECRET = Deno.env.get('LIVEKIT_API_SECRET')!;
 
 // A pass for one person to join one room.
-export async function joinToken(room: string, identity: string, name: string, hours = 2) {
+// canUpdateOwnMetadata: the person may set labels on themselves in the call
+// (parents' phones set "video_paused" while their screen is off, 2026-12-05).
+export async function joinToken(room: string, identity: string, name: string, hours = 2, canUpdateOwnMetadata = false) {
   const at = new AccessToken(API_KEY, API_SECRET, { identity, name, ttl: hours * 3600 });
-  at.addGrant({ roomJoin: true, room, canPublish: true, canSubscribe: true, canPublishData: false });
+  at.addGrant({ roomJoin: true, room, canPublish: true, canSubscribe: true, canPublishData: false, canUpdateOwnMetadata });
   return await at.toJwt();
 }
 

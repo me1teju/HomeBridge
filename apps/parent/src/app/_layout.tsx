@@ -2,6 +2,7 @@ import '@/lib/livekit-setup'; // phones: switch on the calling engine first
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { ActivityIndicator, View } from 'react-native';
 import { AlertBanner } from '@/components/AlertBanner';
 import { AuthProvider, useAuth } from '@/lib/auth';
@@ -143,11 +144,14 @@ function Screens() {
 
 export default function RootLayout() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <Screens />
-        <StatusBar style="dark" />
-      </AuthProvider>
-    </LanguageProvider>
+    // KeyboardProvider: lets screens scroll the tapped text box above the keyboard.
+    <KeyboardProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <Screens />
+          <StatusBar style="dark" />
+        </AuthProvider>
+      </LanguageProvider>
+    </KeyboardProvider>
   );
 }
