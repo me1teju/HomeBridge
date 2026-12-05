@@ -39,6 +39,7 @@ export default function CallScreen() {
   const [ended, setEnded] = useState(false);
   // Tap the picture to hide the buttons (to see the video better); tap again to show them.
   const [showControls, setShowControls] = useState(true);
+  const [topBarHeight, setTopBarHeight] = useState(0); // the small self picture stays below it
 
   // Android's Back button does nothing while a call is running: only the red End
   // button ends a call. (Still works on "Connecting…", so nobody gets stuck there.)
@@ -208,9 +209,11 @@ export default function CallScreen() {
         onHangUp={hangUp}
         showControls={showControls && !pip}
         pip={pip}
+        topBarHeight={showControls && !pip ? topBarHeight : 0}
         onTap={() => setShowControls((v) => !v)}
       />
       <SafeAreaView
+        onLayout={(e) => setTopBarHeight(e.nativeEvent.layout.height)}
         style={[styles.top, (!showControls || pip) && { opacity: 0 }]}
         edges={['top']}
         pointerEvents="none">

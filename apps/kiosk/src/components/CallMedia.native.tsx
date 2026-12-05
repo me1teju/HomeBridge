@@ -17,7 +17,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ConnectionQuality, ConnectionState, ParticipantEvent, RoomEvent, Track, type Participant } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 
 export type CallMediaProps = {
@@ -29,6 +29,8 @@ export type CallMediaProps = {
   onHangUp: () => void;
   /** false = the buttons slide down out of sight (tap the picture to bring them back). */
   showControls?: boolean;
+  /** Height of the call screen's top bar while it shows (0 when hidden). */
+  topBarHeight?: number;
   /** Tapping the picture (not a button). */
   onTap?: () => void;
 };
@@ -42,6 +44,7 @@ export default function CallMedia({
   onHangUp,
   showControls = true,
   onTap,
+  topBarHeight = 0,
 }: CallMediaProps) {
   // Sound goes to the plugged-in handset (3.5 mm or USB-C) if there is one,
   // otherwise to the loudspeaker. Never to the phone's small ear speaker
@@ -62,6 +65,11 @@ export default function CallMedia({
   // Height of the call buttons bar, so names and mute signs on the bottom row of
   // pictures sit above it instead of under it.
   const [barHeight, setBarHeight] = useState(0);
+  // Free space for the small self picture: below the top bar and above the
+  // buttons, or the screen's safe edges when they're hidden.
+  const insets = useSafeAreaInsets();
+  const selfTop = Math.max(topBarHeight, insets.top) + MARGIN;
+  const selfBottom = (showControls ? barHeight : insets.bottom) + MARGIN;
 
   return (
     <LiveKitRoom
@@ -79,7 +87,12 @@ export default function CallMedia({
       onDisconnected={onDisconnected}>
       {/* Tap anywhere on the picture to hide or show the buttons */}
       <Pressable style={styles.fill} onPress={onTap}>
-        <Views video={video} contactName={contactName} labelBottom={(showControls ? barHeight : 0) + 8} />
+        <Views
+          video={video}
+          contactName={contactName}
+          selfTop={selfTop}
+          selfBottom={selfBottom}
+          labelBottom={(showControls ? barHeight : 0) + 8} />
       </Pressable>
       <Controls video={video} onHangUp={onHangUp} visible={showControls} onHeight={setBarHeight} />
       <ConnectionBanner />
@@ -95,10 +108,13 @@ const TOP_SAFE = 150;
 const BOTTOM_SAFE = 150;
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 
-function cornerXY(c: Corner, w: number, h: number) {
+// Where the small self picture sits in a corner. top / bottom = the free space
+// between the bars (owner, 2026-12-05): with the bars hidden it goes right to the
+// screen's edges, like WhatsApp; with the bars showing it stays clear of them.
+function cornerXY(c: Corner, w: number, h: number, top = TOP_SAFE, bottom = BOTTOM_SAFE) {
   return {
     x: c.endsWith('l') ? MARGIN : w - TILE_W - MARGIN,
-    y: c.startsWith('t') ? TOP_SAFE : h - TILE_H - BOTTOM_SAFE,
+    y: c.startsWith('t') ? top : h - TILE_H - bottom,
   };
 }
 
@@ -160,7 +176,19 @@ function useVideoPaused(p: Participant | undefined) {
   return paused;
 }
 
-function Views({ video, contactName, labelBottom }: { video: boolean; contactName: string; labelBottom: number }) {
+function Views({
+  video,
+  contactName,
+  labelBottom,
+  selfTop,
+  selfBottom,
+}: {
+  video: boolean;
+  contactName: string;
+  labelBottom: number;
+  selfTop: number;
+  selfBottom: number;
+}) {
   // withPlaceholder: everyone in the call is listed, also people with their camera off.
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }], { onlySubscribed: false });
   const people = tracks.filter((t) => !t.participant.isLocal); // the family members in the call
@@ -182,17 +210,28 @@ function Views({ video, contactName, labelBottom }: { video: boolean; contactNam
   const box = useRef({ w: 0, h: 0 });
   const corner = useRef<Corner>('br');
   const pos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const limits = useRef({ top: selfTop, bottom: selfBottom });
+  limits.current = { top: selfTop, bottom: selfBottom };
+  // The bars appeared or went away: glide the small picture to its new spot.
+  useEffect(() => {
+    const { w, h } = box.current;
+    if (!w) return;
+    Animated.spring(pos, {
+      toValue: cornerXY(corner.current, w, h, selfTop, selfBottom),
+      useNativeDriver: false,
+    }).start();
+  }, [selfTop, selfBottom, pos]);
 
   const pan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onPanResponderMove: (_e, g) => {
-        const start = cornerXY(corner.current, box.current.w, box.current.h);
+        const start = cornerXY(corner.current, box.current.w, box.current.h, limits.current.top, limits.current.bottom);
         pos.setValue({ x: start.x + g.dx, y: start.y + g.dy });
       },
       onPanResponderRelease: (_e, g) => {
         const { w, h } = box.current;
-        const start = cornerXY(corner.current, w, h);
+        const start = cornerXY(corner.current, w, h, limits.current.top, limits.current.bottom);
         if (Math.abs(g.dx) < 6 && Math.abs(g.dy) < 6) {
           setSwapped((v) => !v); // a tap, not a drag
         } else {
@@ -201,7 +240,7 @@ function Views({ video, contactName, labelBottom }: { video: boolean; contactNam
           const cy = start.y + g.dy + TILE_H / 2;
           corner.current = `${cy < h / 2 ? 't' : 'b'}${cx < w / 2 ? 'l' : 'r'}` as Corner;
         }
-        Animated.spring(pos, { toValue: cornerXY(corner.current, w, h), useNativeDriver: false }).start();
+        Animated.spring(pos, { toValue: cornerXY(corner.current, w, h, limits.current.top, limits.current.bottom), useNativeDriver: false }).start();
       },
     }),
   ).current;
@@ -246,7 +285,7 @@ function Views({ video, contactName, labelBottom }: { video: boolean; contactNam
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
         box.current = { w: width, h: height };
-        pos.setValue(cornerXY(corner.current, width, height));
+        pos.setValue(cornerXY(corner.current, width, height, limits.current.top, limits.current.bottom));
       }}>
       {/* Big picture. zOrder 0 = underneath. Conference (2+ family videos): all of them in a grid. */}
       {/* Other people's videos are always drawn by the same Grid (one person = one

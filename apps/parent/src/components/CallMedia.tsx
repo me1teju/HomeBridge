@@ -28,6 +28,8 @@ export type CallMediaProps = {
   showControls?: boolean;
   /** Parent app: tapping the picture (not a button). */
   onTap?: () => void;
+  /** Phones only: height of the top bar, for the small self picture (ignored in the browser). */
+  topBarHeight?: number;
   /** Android phones only (small floating window); ignored in the browser. */
   pip?: boolean;
 };

@@ -111,6 +111,7 @@ export default function CallScreen() {
   const [addError, setAddError] = useState<string | null>(null);
   // Tap the picture to slide the buttons away (to see the video better); tap again to bring them back.
   const [showControls, setShowControls] = useState(true);
+  const [topBarHeight, setTopBarHeight] = useState(0); // the small self picture stays below it
   // Ringing tone while the call rings, like a normal phone call.
   const ringTone = useAudioPlayer(require('../../assets/sounds/ringback.wav'));
 
@@ -346,10 +347,11 @@ export default function CallScreen() {
         onHangUp={() => hangUp('hung_up')}
         showControls={showControls}
         onTap={() => setShowControls((v) => !v)}
+        topBarHeight={topBarHeight}
       />
 
       {/* Top bar: who, time, balance */}
-      <SafeAreaView style={styles.top} edges={['top']}>
+      <SafeAreaView style={styles.top} edges={['top']} onLayout={(e) => setTopBarHeight(e.nativeEvent.layout.height)}>
         <View style={styles.nameRow}>
           <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
             {conference ? 'Conference call' : call.contact_name}
