@@ -13,7 +13,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.lang.ref.WeakReference
@@ -98,40 +99,95 @@ class IncomingCallActivity : Activity() {
     if (bold) setTypeface(typeface, Typeface.BOLD)
   }
 
-  private fun roundButton(label: String, color: Int, onTap: () -> Unit) = Button(this).apply {
-    text = label
-    isAllCaps = false
-    setTextColor(Color.WHITE)
-    setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-    setTypeface(typeface, Typeface.BOLD)
-    background = GradientDrawable().apply {
-      shape = GradientDrawable.OVAL
-      setColor(color)
+  // A round icon button with its label underneath (Decline / Answer). `glow`: a
+  // soft ring around it (the Answer button), drawn as a wide see-through edge.
+  private fun callButton(label: String, color: Int, icon: Int, glow: Boolean, onTap: () -> Unit): LinearLayout {
+    val size = if (glow) dp(100) else dp(80)
+    val button = ImageButton(this).apply {
+      setImageResource(icon)
+      scaleType = ImageView.ScaleType.CENTER
+      contentDescription = label
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+        if (glow) setStroke(dp(10), Color.argb(56, 34, 163, 90))
+      }
+      setOnClickListener { onTap() }
+      layoutParams = LinearLayout.LayoutParams(size, size)
     }
-    setOnClickListener { onTap() }
-    layoutParams = LinearLayout.LayoutParams(dp(110), dp(110)).apply { setMargins(dp(28), 0, dp(28), 0) }
+    return LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+      addView(button)
+      addView(text(label, 16f, true, Color.WHITE).apply { setPadding(0, dp(10), 0, 0) })
+    }
   }
 
+  // Option C (owner, 2026-12-05): an orange band with the Hello Bheta logo on top,
+  // then on navy the call type, the student's name and the two buttons.
   private fun layout(name: String, video: Boolean): ViewGroup {
+    val navy = Color.parseColor("#1B2A41")
+    val orange = Color.parseColor("#FFB02E")
+    @Suppress("DEPRECATION")
+    window.statusBarColor = orange
+    @Suppress("DEPRECATION")
+    window.navigationBarColor = navy
+
     val root = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      gravity = Gravity.CENTER_HORIZONTAL
-      setBackgroundColor(Color.parseColor("#1B2A41"))
-      setPadding(dp(24), dp(96), dp(24), dp(72))
+      setBackgroundColor(navy)
     }
-    root.addView(text("Hello Bheta", 18f, false, Color.parseColor("#DFE7FF")))
-    root.addView(text(name, 36f, true, Color.WHITE).apply { setPadding(0, dp(24), 0, dp(8)) })
-    root.addView(text(if (video) "Video call" else "Audio call", 20f, false, Color.parseColor("#DFE7FF")))
-    root.addView(LinearLayout(this).apply {
+
+    // The orange band: rounded at the bottom, with the logo (its own orange background blends in).
+    val r = dp(40).toFloat()
+    val band = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+      background = GradientDrawable().apply {
+        setColor(orange)
+        cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+      }
+      setPadding(0, dp(48), 0, dp(20))
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.05f)
+    }
+    band.addView(text("Hello Bheta", 16f, true, navy))
+    band.addView(ImageView(this).apply {
+      setImageResource(R.drawable.hb_ring_logo)
+      scaleType = ImageView.ScaleType.FIT_CENTER
+      adjustViewBounds = true
+      contentDescription = "Hello Bheta"
+      layoutParams = LinearLayout.LayoutParams(dp(250), 0, 1f).apply { topMargin = dp(8) }
+    })
+    root.addView(band)
+
+    // The caller and the buttons, on navy.
+    val bottom = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER_HORIZONTAL
+      setPadding(dp(28), dp(28), dp(28), dp(48))
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+    }
+    bottom.addView(text(if (video) "VIDEO CALL" else "AUDIO CALL", 15f, true, orange).apply { letterSpacing = 0.08f })
+    bottom.addView(text(name, 40f, true, Color.WHITE).apply { setPadding(0, dp(8), 0, dp(4)) })
+    bottom.addView(text("is calling you", 17f, false, Color.parseColor("#B9C6E4")))
+    bottom.addView(LinearLayout(this).apply {
       layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
     })
     val row = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER
+      gravity = Gravity.BOTTOM
     }
-    row.addView(roundButton("Decline", Color.parseColor("#D93025")) { decline() })
-    row.addView(roundButton("Answer", Color.parseColor("#1E9E4A")) { answer() })
-    root.addView(row)
+    val decline = callButton("Decline", Color.parseColor("#E5484D"), R.drawable.hb_ic_call_end, false) { decline() }
+    val answer = callButton(
+      "Answer",
+      Color.parseColor("#22A35A"),
+      if (video) R.drawable.hb_ic_videocam else R.drawable.hb_ic_call,
+      true,
+    ) { answer() }
+    row.addView(decline, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    row.addView(answer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    bottom.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    root.addView(bottom)
     return root
   }
 }
