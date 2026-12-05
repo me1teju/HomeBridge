@@ -161,7 +161,20 @@ export default function CallScreen() {
     const sub = Ring.onPictureInPicture(setPipEvent);
     return () => sub?.remove();
   }, []);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  // Also ask Android directly when the app comes back or the window changes size:
+  // the "left the small window" message can be missed (vivo, 2026-12-05: back from
+  // the Camera app the call stayed in the small-window look, with no buttons, or
+  // fully black).
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sync = () => setPipEvent(Ring.isInPictureInPicture());
+    sync();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') sync();
+    });
+    return () => sub.remove();
+  }, [width, height]);
   const pip = Platform.OS === 'android' && (pipEvent || width < 300);
 
   // Keep the screen on while the call is running (it used to dim and lock
