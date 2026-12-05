@@ -161,6 +161,42 @@ function cornerXY(c: Corner, w: number, h: number) {
 // A camera that is switched on (a person with their camera off has no picture to show).
 const hasVideo = (t: TrackReferenceOrPlaceholder) => isTrackReference(t) && !t.publication.isMuted;
 
+// True while that person's microphone is muted (owner, 2026-12-05: show it like
+// WhatsApp, a muted-microphone sign under their picture).
+function useMicMuted(p: Participant | undefined) {
+  const [muted, setMuted] = useState(false);
+  useEffect(() => {
+    if (!p) return setMuted(false);
+    const update = () => {
+      const pub = p.getTrackPublication(Track.Source.Microphone);
+      setMuted(!!pub && pub.isMuted);
+    };
+    update();
+    p.on(ParticipantEvent.TrackMuted, update);
+    p.on(ParticipantEvent.TrackUnmuted, update);
+    p.on(ParticipantEvent.TrackPublished, update);
+    p.on(ParticipantEvent.TrackUnpublished, update);
+    return () => {
+      p.off(ParticipantEvent.TrackMuted, update);
+      p.off(ParticipantEvent.TrackUnmuted, update);
+      p.off(ParticipantEvent.TrackPublished, update);
+      p.off(ParticipantEvent.TrackUnpublished, update);
+    };
+  }, [p]);
+  return muted;
+}
+
+// The muted-microphone sign (shown only while that person is muted).
+function MicOff({ participant, size = 18 }: { participant: Participant | undefined; size?: number }) {
+  const muted = useMicMuted(participant);
+  if (!muted) return null;
+  return (
+    <View style={styles.micOff} accessibilityLabel="Muted">
+      <MaterialIcons name="mic-off" size={size} color="#fff" />
+    </View>
+  );
+}
+
 // True while that person's phone says its video is paused (their screen is off):
 // parents' phones set the label "video_paused" on themselves (2026-12-05).
 function useVideoPaused(p: Participant | undefined) {
@@ -189,6 +225,12 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
   const local = tracks.find((t) => t.participant.isLocal && hasVideo(t));
   // Conference (2+ other people): everyone gets a square, camera on or off.
   const conference = people.length >= 2;
+  // 1-to-1 with the camera off: their mute sign under the letter.
+  const firstParticipant = people[0]?.participant;
+  // The small self picture is rebuilt whenever the videos behind it change: when a
+  // square switched between video and "camera off / Video paused", the small
+  // picture on top of it could stay black (kiosk OnePlus, 2026-12-05).
+  const videoKey = remotes.map((t) => (isTrackReference(t) ? t.publication.trackSid : '')).join(',');
 
   const [swapped, setSwapped] = useState(false); // false = family big, student small
 
@@ -282,12 +324,12 @@ function Views({ video, contactName, pip }: { video: boolean; contactName: strin
         zOrder={small ? 1 : 0}
       />
     ) : (
-      <Avatar letter={contactName} small={small} />
+      <Avatar letter={contactName} small={small} participant={firstParticipant} />
     );
   const me = (small: boolean) =>
     local && isTrackReference(local) ? (
       <VideoTrack
-        key={`me-${small}-${resumeKey}`}
+        key={`me-${small}-${resumeKey}-${videoKey}`}
         trackRef={local}
         style={styles.fill}
         objectFit="cover"
@@ -350,7 +392,10 @@ function Grid({ tracks, resumeKey }: { tracks: TrackReferenceOrPlaceholder[]; re
                   // Camera off: their first letter in a circle instead of the picture.
                   <CameraOff name={t.participant.name || 'Family'} participant={t.participant} />
                 )}
-                {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
+                <View style={styles.gridLabel} pointerEvents="none">
+                  {tracks.length > 1 ? <Text style={styles.gridName}>{t.participant.name || 'Family'}</Text> : null}
+                  <MicOff participant={t.participant} />
+                </View>
               </View>
             ))}
         </View>
@@ -396,6 +441,9 @@ function AudioPeople({ contactName }: { contactName: string }) {
             <Text style={[styles.personName, big && { fontSize: 22 }]} numberOfLines={1}>
               {name}
             </Text>
+            <View style={{ marginTop: 6, minHeight: 26 }}>
+              <MicOff participant={p} size={big ? 22 : 18} />
+            </View>
           </View>
         );
       })}
@@ -403,12 +451,17 @@ function AudioPeople({ contactName }: { contactName: string }) {
   );
 }
 
-function Avatar({ letter, small }: { letter: string; small?: boolean }) {
+function Avatar({ letter, small, participant }: { letter: string; small?: boolean; participant?: Participant }) {
   return (
     <View style={[styles.fill, styles.center]}>
       <View style={[styles.avatar, small && styles.avatarSmall]}>
         <Text style={[styles.avatarText, small && { fontSize: 28 }]}>{letter.slice(0, 1).toUpperCase()}</Text>
       </View>
+      {small ? null : (
+        <View style={{ marginTop: 10 }}>
+          <MicOff participant={participant} size={24} />
+        </View>
+      )}
     </View>
   );
 }
@@ -644,10 +697,9 @@ const styles = StyleSheet.create({
   personName: { color: '#fff', fontSize: 16, fontWeight: '700', marginTop: 10, textAlign: 'center' },
   gridRow: { flex: 1, flexDirection: 'row' },
   gridCell: { flex: 1, borderWidth: 1, borderColor: '#1b2a41', backgroundColor: '#1b2a41' },
+  gridLabel: { position: 'absolute', left: 8, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  micOff: { backgroundColor: colors.danger, borderRadius: 999, padding: 5, alignSelf: 'center' },
   gridName: {
-    position: 'absolute',
-    left: 8,
-    bottom: 8,
     color: '#fff',
     fontWeight: '700',
     backgroundColor: 'rgba(0,0,0,0.45)',
