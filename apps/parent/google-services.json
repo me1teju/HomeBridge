@@ -7,6 +7,25 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:1039147014684:android:ab076614b635fe17ed5dd9",
+        "android_client_info": {
+          "package_name": "com.hellobheta.parent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDkrQ2XsdK-n16Z3laeDP-MB25XjHGxsj8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:1039147014684:android:1dd2b189adad68a9ed5dd9",
         "android_client_info": {
           "package_name": "com.homebridge.parent"

@@ -4,6 +4,7 @@
 // The browser version is setup.ts (nothing to set up there).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getMessaging, getToken } from '@react-native-firebase/messaging';
+import * as Application from 'expo-application';
 import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
@@ -65,7 +66,7 @@ async function openXiaomiLockScreenSettings() {
   try {
     // Xiaomi's own "Other permissions" page for HomeBridge.
     await IntentLauncher.startActivityAsync('miui.intent.action.APP_PERM_EDITOR', {
-      extra: { extra_pkgname: 'com.homebridge.parent' },
+      extra: { extra_pkgname: Application.applicationId },
     });
   } catch {
     Ring.openAppSettings(); // older/newer Xiaomi without that page: App info instead
