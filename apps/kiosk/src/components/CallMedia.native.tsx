@@ -14,9 +14,17 @@ import {
   type TrackReferenceOrPlaceholder,
 } from '@livekit/react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { ConnectionQuality, ConnectionState, ParticipantEvent, RoomEvent, Track, type Participant } from 'livekit-client';
+import {
+  ConnectionQuality,
+  ConnectionState,
+  LocalVideoTrack,
+  ParticipantEvent,
+  RoomEvent,
+  Track,
+  type Participant,
+} from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '@/lib/theme';
 
@@ -207,6 +215,30 @@ function Views({
   const firstPaused = useVideoPaused(people[0]?.participant);
 
   const [swapped, setSwapped] = useState(false); // false = family big, student small
+
+  // Back on screen (or after another app, e.g. the phone's Camera app, took the
+  // camera during the call): restart our camera and redraw the pictures. Without
+  // this the kiosk's own picture, and what the family saw, stayed black for the
+  // rest of the call (OnePlus, 2026-12-05). Same as the parent app. Wait a moment
+  // first: Android rebuilds the video surfaces itself when the app comes back.
+  const { localParticipant } = useLocalParticipant();
+  const [resumeKey, setResumeKey] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const sub = AppState.addEventListener('change', (s) => {
+      if (timer) clearTimeout(timer);
+      if (s !== 'active') return;
+      timer = setTimeout(() => {
+        const pub = localParticipant.getTrackPublication(Track.Source.Camera);
+        if (pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
+        setResumeKey((k) => k + 1);
+      }, 800);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      sub.remove();
+    };
+  }, [localParticipant]);
   const box = useRef({ w: 0, h: 0 });
   const corner = useRef<Corner>('br');
   const pos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
@@ -254,7 +286,7 @@ function Views({
   const family = (small: boolean) =>
     remote && isTrackReference(remote) ? (
       <VideoTrack
-        key={`family-${small}`}
+        key={`family-${small}-${resumeKey}`}
         trackRef={remote}
         style={styles.fill}
         objectFit="cover"
@@ -266,7 +298,7 @@ function Views({
   const me = (small: boolean) =>
     local && isTrackReference(local) ? (
       <VideoTrack
-        key={`me-${small}-${videoKey}`}
+        key={`me-${small}-${resumeKey}-${videoKey}`}
         trackRef={local}
         style={styles.fill}
         objectFit="cover"
@@ -294,7 +326,7 @@ function Views({
       {swapped && !conference ? (
         me(false)
       ) : conference || remotes.length > 0 ? (
-        <Grid tracks={conference ? people : remotes} labelBottom={labelBottom} />
+        <Grid tracks={conference ? people : remotes} labelBottom={labelBottom} resumeKey={resumeKey} />
       ) : (
         family(false)
       )}
@@ -310,7 +342,15 @@ function Views({
 
 // Conference: every family member (video, or a letter when their camera is off),
 // 1 column for 2 people, 2 columns for more.
-function Grid({ tracks, labelBottom }: { tracks: TrackReferenceOrPlaceholder[]; labelBottom: number }) {
+function Grid({
+  tracks,
+  labelBottom,
+  resumeKey,
+}: {
+  tracks: TrackReferenceOrPlaceholder[];
+  labelBottom: number;
+  resumeKey: number;
+}) {
   const cols = tracks.length <= 2 ? 1 : 2;
   const rows: (typeof tracks)[] = [];
   for (let i = 0; i < tracks.length; i += cols) rows.push(tracks.slice(i, i + cols));
@@ -319,7 +359,7 @@ function Grid({ tracks, labelBottom }: { tracks: TrackReferenceOrPlaceholder[]; 
       {rows.map((row, r) => (
         <View key={r} style={styles.gridRow}>
           {row.map((t) => (
-              <View key={t.participant.identity} style={styles.gridCell}>
+              <View key={`${t.participant.identity}-${resumeKey}`} style={styles.gridCell}>
                 {hasVideo(t) && isTrackReference(t) ? (
                   <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
                 ) : (
