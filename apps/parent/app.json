@@ -32,7 +32,7 @@
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.homebridge.parent",
+      "package": "com.hellobheta.parent",
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.CAMERA",

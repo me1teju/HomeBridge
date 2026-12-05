@@ -298,17 +298,37 @@ function Views({
         localParticipant.setCameraEnabled(true).catch(() => {});
         localParticipant.setAttributes({ video_paused: '' }).catch(() => {});
       }
+      // Restart the camera a moment later in every case: another app (e.g. the
+      // phone's Camera app) may have taken it while we were away, and switching it
+      // back on at once can fail while that app is still letting go (vivo,
+      // 2026-12-05: the parent's picture stayed black for the rest of the call).
       timer = setTimeout(() => {
         const pub = localParticipant.getTrackPublication(Track.Source.Camera);
-        if (!resumed && pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
+        if (pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
         setResumeKey((k) => k + 1);
-      }, 800);
+      }, resumed ? 1200 : 800);
     });
     return () => {
       if (timer) clearTimeout(timer);
       sub.remove();
     };
   }, [localParticipant, video]);
+
+  // Back to full screen from the small floating window: restart the camera too.
+  // The app counts as "on screen" while in the small window, so the restart above
+  // ran while another app (opened from the window) still held the camera.
+  const wasPip = useRef(pip);
+  useEffect(() => {
+    const leftPip = wasPip.current && !pip;
+    wasPip.current = pip;
+    if (!leftPip) return;
+    const t = setTimeout(() => {
+      const pub = localParticipant.getTrackPublication(Track.Source.Camera);
+      if (pub?.track instanceof LocalVideoTrack && !pub.isMuted) pub.track.restartTrack().catch(() => {});
+      setResumeKey((k) => k + 1);
+    }, 800);
+    return () => clearTimeout(t);
+  }, [pip, localParticipant]);
 
   const box = useRef({ w: 0, h: 0 });
   const corner = useRef<Corner>('br');

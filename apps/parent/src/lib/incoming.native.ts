@@ -19,6 +19,7 @@ import {
   onTokenRefresh,
   requestPermission,
 } from '@react-native-firebase/messaging';
+import * as Application from 'expo-application';
 import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, Platform } from 'react-native';
@@ -275,7 +276,7 @@ export async function openNotificationSettings() {
   }
   if (!(await areNotificationsOn())) {
     await IntentLauncher.startActivityAsync('android.settings.APP_NOTIFICATION_SETTINGS', {
-      extra: { 'android.provider.extra.APP_PACKAGE': 'com.homebridge.parent' },
+      extra: { 'android.provider.extra.APP_PACKAGE': Application.applicationId },
     });
   }
 }

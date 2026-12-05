@@ -38,3 +38,5 @@ Thumbs.db
 
 # Browser test tool scratch files (screenshots, page logs)
 /.playwright-mcp/
+# Gradle output of our own native modules (local compile checks)
+/apps/*/modules/*/android/build/
