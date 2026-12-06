@@ -1,5 +1,5 @@
 import '@/lib/livekit-setup'; // phones: switch on the calling engine first
-import { router, Stack } from 'expo-router';
+import { router, Stack, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -10,6 +10,7 @@ import { LanguageProvider, useLanguage, useT } from '@/lib/language';
 import {
   isCallScreenOpen,
   isTestCall,
+  leaveLockScreen,
   registerForPush,
   setCallScreenOpen,
   setupCalls,
@@ -78,21 +79,43 @@ function Screens() {
   // Never open a second call screen for a call that's already open.
   // (It checks the call screen that is open right now: a remembered "opened once"
   //  blocked the Answer to a conference re-invite after hanging up.)
+  // 2026-12-06: open it AT ONCE, not after a timer. Android pauses the app's timers while it
+  // is in the background, and right after Answer on a locked phone (or a closed app) it still
+  // counts as background, so the timer never fired and the call was never answered.
+  // The 50 ms timer is only the fallback if the screens aren't ready yet.
   useEffect(() => {
     if (!ready || !loggedIn || !answeredCall) return;
-    const t = setTimeout(() => {
+    const open = () => {
       // The setup screen's test call: show "All set!" (open the setup screen if it was closed).
       if (isTestCall(answeredCall)) {
         if (!testAnswered(answeredCall)) router.push({ pathname: '/setup', params: { only: 'test', tested: '1' } });
         return setAnsweredCall(null);
       }
       if (isCallScreenOpen(answeredCall)) return setAnsweredCall(null);
-      setCallScreenOpen(answeredCall); // at once, so a double Answer can't open two screens
+      console.log('HB-answer opening call screen', answeredCall);
       router.push({ pathname: '/call', params: { id: answeredCall } });
+      setCallScreenOpen(answeredCall); // so a double Answer can't open two screens
       setAnsweredCall(null);
-    }, 50);
-    return () => clearTimeout(t);
+    };
+    try {
+      open();
+    } catch (e) {
+      console.log('HB-answer screens not ready, trying again', String(e));
+      const t = setTimeout(open, 50);
+      return () => clearTimeout(t);
+    }
   }, [ready, loggedIn, answeredCall]);
+
+  // Safety net (security audit 2026-12-06): Answer on a locked phone lets the app show over
+  // the lock screen. Only the call and setup screens may stay there: on any other screen for
+  // a few seconds (e.g. the call screen never opened), the app goes back behind the lock
+  // screen. (Timers only run while the app is on screen, which is exactly when it matters.)
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname === '/call' || pathname === '/setup' || answeredCall) return;
+    const t = setTimeout(leaveLockScreen, 8000);
+    return () => clearTimeout(t);
+  }, [pathname, answeredCall]);
 
   if (!ready) {
     return (

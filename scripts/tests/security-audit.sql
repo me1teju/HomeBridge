@@ -26,12 +26,12 @@ begin
   r := r || format(E'\n%s  old tries fall out of the window',
     case when public.throttle_ok('zz-test:a', 1, interval '1 hour') then 'PASS' else 'FAIL' end);
 
-  -- ---- 2. request_ip: Cloudflare's header first, else the first X-Forwarded-For entry ----
+  -- ---- 2. request_ip: only Cloudflare's header counts; X-Forwarded-For is ignored (2026-12-06) ----
   perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.7","x-forwarded-for":"198.51.100.1, 10.0.0.1"}', true);
   v_txt := public.request_ip();
   perform set_config('request.headers', '{"x-forwarded-for":"198.51.100.1, 10.0.0.1"}', true);
-  r := r || format(E'\n%s  request_ip picks cf-connecting-ip, then first forwarded address',
-    case when v_txt = '203.0.113.7' and public.request_ip() = '198.51.100.1' then 'PASS' else 'FAIL' end);
+  r := r || format(E'\n%s  request_ip picks cf-connecting-ip, and ignores a caller''s X-Forwarded-For (null without Cloudflare''s header)',
+    case when v_txt = '203.0.113.7' and public.request_ip() is null then 'PASS' else 'FAIL' end);
 
   -- ---- 3. The three logged-out checks: 60 per hour per network, then refused ----
   perform set_config('role', 'anon', true);

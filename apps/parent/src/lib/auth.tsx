@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { checkEmail } from './email';
+import { forgetThisPhone } from './incoming';
 import { supabase } from './supabase';
 
 // Parent login: phone number + password (owner's decision; no SMS).
@@ -72,6 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const busyAuth = useRef(false); // ignore "signed out" events while we're in the middle of logging in
 
   const signOut = useCallback(async (message?: string) => {
+    // This phone stops getting this parent's calls (only if it is still this phone's address).
+    await forgetThisPhone();
     await supabase.auth.signOut({ scope: 'local' });
     setHome(null);
     setNeedsProfile(false);

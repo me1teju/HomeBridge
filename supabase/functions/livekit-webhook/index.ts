@@ -8,7 +8,7 @@
 //   room finished → call ends
 // Anyone joining a call that is already over is thrown out (room deleted).
 import { WebhookReceiver } from 'npm:livekit-server-sdk@2.20.1';
-import { adminClient, API_KEY, API_SECRET, deleteRoom, json } from '../_shared/livekit.ts';
+import { adminClient, API_KEY, API_SECRET, deleteRoom, json, removeParticipant } from '../_shared/livekit.ts';
 
 const receiver = new WebhookReceiver(API_KEY, API_SECRET);
 
@@ -45,6 +45,11 @@ Deno.serve(async (req) => {
         if (slot !== null) {
           const { error } = await db.rpc('call_parent_joined', { p_room: room, p_slot: slot, p_sid: sid });
           if (error) throw error;
+          // Only someone who answered a ring may stay. A family member who declined, was
+          // missed or hung up and came back with an old room pass is removed (2026-12-06).
+          const { data: allowed, error: allowedError } = await db.rpc('call_parent_allowed', { p_room: room, p_slot: slot });
+          if (allowedError) throw allowedError;
+          if (allowed === false && identity) await removeParticipant(room, identity);
         } else if (identity === 'kiosk') {
           // The kiosk (re)joined: cancels a "kiosk left" still in its 15-second grace.
           const { error } = await db.rpc('call_kiosk_joined', { p_room: room, p_sid: sid });

@@ -4,7 +4,7 @@ import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleShe
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import CallMedia from '@/components/CallMedia';
-import { endCallScreen, markCallActive, setCallScreenOpen, whenHungUpOutside } from '@/lib/incoming';
+import { endCallScreen, leaveLockScreen, markCallActive, setCallScreenOpen, whenHungUpOutside } from '@/lib/incoming';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 import * as Ring from '../../modules/call-ring';
@@ -66,10 +66,18 @@ export default function CallScreen() {
 
   // This call's screen is open while this screen exists (a re-invite after it
   // closes must be able to open it again).
+  // Leaving this screen in any way (Back on "Connecting…", hang-up, error) puts the app
+  // back behind the lock screen (security audit 2026-12-06). During a call the screen stays.
+  const mounted = useRef(true);
   useEffect(() => {
     if (!id) return;
+    mounted.current = true;
     setCallScreenOpen(id);
-    return () => setCallScreenOpen(null);
+    return () => {
+      mounted.current = false;
+      setCallScreenOpen(null);
+      if (!inCall.current) leaveLockScreen();
+    };
   }, [id]);
 
   // Answer: the server checks we were invited and the call is still on.
@@ -88,6 +96,12 @@ export default function CallScreen() {
         } catch {}
         endCallScreen(id);
         return setError(msg);
+      }
+      // The parent left "Connecting…" (Back) before the answer came: don't join.
+      if (!mounted.current) {
+        console.log('HB-answer screen closed before joining', id);
+        endCallScreen(id);
+        return;
       }
       joinedAt.current = Date.now();
       markCallActive(id);
