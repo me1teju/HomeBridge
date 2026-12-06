@@ -2,8 +2,16 @@
 // Supabase logins work by email, so we look up the email that belongs to the
 // phone number here on the server (apps never see anyone's email), then log in
 // with it and hand the app its session.
-import { createClient } from 'npm:@supabase/supabase-js@2';
-import { adminClient, cors, json } from '../_shared/livekit.ts';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
+import { adminClient, clientIp, cors, json } from '../_shared/livekit.ts';
+
+// Rate limits (security audit 2026-12-05), counted in the database (login_attempts):
+// per network: 60 tries in 15 minutes (many phones on mobile data share one address);
+// per phone number: 10 FAILED tries in 15 minutes (stops password guessing on one account).
+const WINDOW = '15 minutes';
+const MAX_PER_IP = 60;
+const MAX_FAILED_PER_PHONE = 10;
+const TOO_MANY = 'Too many tries. Please wait 15 minutes and try again.';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -13,9 +21,26 @@ Deno.serve(async (req) => {
     const { phone, password } = await req.json();
     if (!phone || !password) return json({ error: 'Enter your phone number and password.' }, 400);
 
-    const { data: email, error } = await adminClient().rpc('parent_login_email', { p_phone: String(phone) });
+    const admin = adminClient();
+    const ipKey = `parent-ip:${clientIp(req)}`;
+    const phoneKey = `parent-phone:${String(phone).replace(/\D/g, '').slice(-10)}`;
+    const [{ data: ipOk }, { data: phoneOk }] = await Promise.all([
+      admin.rpc('throttle_ok', { p_key: ipKey, p_max: MAX_PER_IP, p_window: WINDOW }),
+      admin.rpc('throttle_ok', { p_key: phoneKey, p_max: MAX_FAILED_PER_PHONE, p_window: WINDOW, p_failures_only: true }),
+    ]);
+    if (ipOk !== true || phoneOk !== true) return json({ error: TOO_MANY }, 429);
+    const note = (ok: boolean) =>
+      Promise.all([
+        admin.rpc('throttle_note', { p_key: ipKey, p_ok: ok }),
+        admin.rpc('throttle_note', { p_key: phoneKey, p_ok: ok }),
+      ]);
+
+    const { data: email, error } = await admin.rpc('parent_login_email', { p_phone: String(phone) });
     if (error) throw error;
-    if (!email) return json({ error: 'No account found with this phone number.', code: 'no_account' }, 404);
+    if (!email) {
+      await note(false);
+      return json({ error: 'No account found with this phone number.', code: 'no_account' }, 404);
+    }
 
     const apikey =
       req.headers.get('apikey') ??
@@ -24,6 +49,7 @@ Deno.serve(async (req) => {
     const auth = createClient(Deno.env.get('SUPABASE_URL')!, apikey!, { auth: { persistSession: false } });
     const { data, error: loginError } = await auth.auth.signInWithPassword({ email, password: String(password) });
 
+    await note(!loginError && !!data.session);
     if (loginError || !data.session) {
       if (loginError?.code === 'invalid_credentials') return json({ error: 'Wrong password entered.' }, 401);
       if (loginError?.code === 'email_not_confirmed')

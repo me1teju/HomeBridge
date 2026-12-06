@@ -46,26 +46,26 @@ begin
   perform set_config('role', 'anon', true);
   perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
   begin
-    perform public.parent_signup_check('0000099901');
-    v_msg := 'ok';
+    v_msg := coalesce(public.parent_signup_status('0000099901') ->> 'error', 'ok');  -- returns, doesn't raise (2026-12-05)
+    null;
   exception when others then v_msg := sqlerrm;
   end;
   r := r || format(E'\n%s check, not a contact: %s', case when v_msg like 'This number isn''t added%' then 'PASS' else 'FAIL' end, left(v_msg, 40));
   begin
-    perform public.parent_signup_check('0000099902');
-    v_msg := 'ok';
+    v_msg := coalesce(public.parent_signup_status('0000099902') ->> 'error', 'ok');  -- returns, doesn't raise (2026-12-05)
+    null;
   exception when others then v_msg := sqlerrm;
   end;
   r := r || format(E'\n%s check, deleted student only: %s', case when v_msg like 'This number isn''t added%' then 'PASS' else 'FAIL' end, left(v_msg, 40));
   begin
-    perform public.parent_signup_check('+91 00000 99903');
-    v_msg := 'ok';
+    v_msg := coalesce(public.parent_signup_status('+91 00000 99903') ->> 'error', 'ok');  -- returns, doesn't raise (2026-12-05)
+    null;
   exception when others then v_msg := sqlerrm;
   end;
   r := r || format(E'\n%s check, live contact: %s', case when v_msg = 'ok' then 'PASS' else 'FAIL' end, left(v_msg, 40));
   begin
-    perform public.parent_signup_check('12345');
-    v_msg := 'ok';
+    v_msg := coalesce(public.parent_signup_status('12345') ->> 'error', 'ok');  -- returns, doesn't raise (2026-12-05)
+    null;
   exception when others then v_msg := sqlerrm;
   end;
   r := r || format(E'\n%s check, bad number: %s', case when v_msg like 'Please enter a 10-digit%' then 'PASS' else 'FAIL' end, v_msg);
@@ -85,8 +85,8 @@ begin
   perform set_config('role', 'anon', true);
   perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
   begin
-    perform public.parent_signup_check('0000099903');
-    v_msg := 'ok';
+    v_msg := coalesce(public.parent_signup_status('0000099903') ->> 'error', 'ok');  -- returns, doesn't raise (2026-12-05)
+    null;
   exception when others then v_msg := sqlerrm;
   end;
   reset role;

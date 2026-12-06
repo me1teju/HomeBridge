@@ -7,7 +7,7 @@
 // (call_participants keeps the phone number; parent_id becomes empty), and the
 // student's contact list is the college's, so it doesn't change. Signing up
 // again with the same phone links the parent to the student again.
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { adminClient, callerClient, cors, json } from '../_shared/livekit.ts';
 
 Deno.serve(async (req) => {

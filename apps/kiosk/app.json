@@ -12,6 +12,7 @@
       "bitcode": false
     },
     "android": {
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#3E9FF0",
         "foregroundImage": "./assets/images/android-icon-foreground.png"

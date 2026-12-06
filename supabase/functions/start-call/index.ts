@@ -3,7 +3,7 @@
 //    (registered kiosk, open session, contact exists, enough tokens) and
 //    creates the call.
 // 2. We give the kiosk a pass (token) for the call's LiveKit room.
-import { adminClient, callerClient, cors, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
+import { adminClient, callerClient, cors, dbErrorMessage, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -21,7 +21,7 @@ Deno.serve(async (req) => {
       p_slot: slot,
       p_call_type: call_type,
     });
-    if (error) return json({ error: error.message }, 400);
+    if (error) return json({ error: dbErrorMessage(error, 'kiosk_start_call') }, 400);
 
     // The student's real name, so the family sees it under the video (not "Student").
     const { data: who } = await adminClient()

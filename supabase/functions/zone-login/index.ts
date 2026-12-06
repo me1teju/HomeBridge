@@ -4,8 +4,16 @@
 // 2. Each zone has a hidden Supabase login (an email nobody types). We make a
 //    one-time login code for it here on the server and swap it for a session,
 //    which we hand to the app. Apps never see the hidden email.
-import { createClient } from 'npm:@supabase/supabase-js@2';
-import { adminClient, cors, json } from '../_shared/livekit.ts';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
+import { adminClient, clientIp, cors, json } from '../_shared/livekit.ts';
+
+// Rate limits (security audit 2026-12-05), on top of each campus's own lock after 5 wrong PINs:
+// per network: 20 tries in 15 minutes;
+// all campuses together: 60 FAILED tries in 15 minutes, so nobody can try one PIN on
+// every campus at once (the per-campus lock alone allowed that).
+const WINDOW = '15 minutes';
+const MAX_PER_IP = 20;
+const MAX_FAILED_ALL = 60;
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -16,11 +24,25 @@ Deno.serve(async (req) => {
     if (!zone_id || !pin) return json({ error: 'Enter your Campus ID and PIN.' }, 400);
 
     const admin = adminClient();
+    const ipKey = `zone-ip:${clientIp(req)}`;
+    const allKey = 'zone-all';
+    const [{ data: ipOk }, { data: allOk }] = await Promise.all([
+      admin.rpc('throttle_ok', { p_key: ipKey, p_max: MAX_PER_IP, p_window: WINDOW }),
+      admin.rpc('throttle_ok', { p_key: allKey, p_max: MAX_FAILED_ALL, p_window: WINDOW, p_failures_only: true }),
+    ]);
+    if (ipOk !== true) return json({ error: 'Too many tries. Please wait 15 minutes and try again.' }, 429);
+    if (allOk !== true)
+      return json({ error: 'Too many wrong Campus logins right now. Please wait 15 minutes and try again.' }, 429);
+
     const { data: check, error } = await admin.rpc('zone_login_check', {
       p_login_id: String(zone_id),
       p_pin: String(pin),
     });
     if (error) throw error;
+    await Promise.all([
+      admin.rpc('throttle_note', { p_key: ipKey, p_ok: !!check?.ok }),
+      admin.rpc('throttle_note', { p_key: allKey, p_ok: !!check?.ok }),
+    ]);
     if (!check?.ok) return json({ error: check?.error ?? 'Could not log in.' }, 401);
 
     const { data: u, error: userError } = await admin.auth.admin.getUserById(check.user_id);

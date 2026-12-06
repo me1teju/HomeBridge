@@ -1,7 +1,8 @@
 // Shared helpers for our LiveKit Edge Functions.
 // LiveKit keys come from Supabase secrets (never from an app).
-import { createClient } from 'npm:@supabase/supabase-js@2';
-import { AccessToken, RoomServiceClient } from 'npm:livekit-server-sdk@2';
+// Exact versions (security audit 2026-12-05): a deploy never pulls in a newer, untested release.
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
+import { AccessToken, RoomServiceClient } from 'npm:livekit-server-sdk@2.20.1';
 
 export const LIVEKIT_URL = Deno.env.get('LIVEKIT_URL')!; // wss://...
 const API_KEY = Deno.env.get('LIVEKIT_API_KEY')!;
@@ -59,4 +60,36 @@ export const cors = {
 
 export function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+}
+
+// The caller's network address. Cloudflare sets cf-connecting-ip and replaces any
+// value a caller sends (tested 2026-12-05), so it can't be faked.
+export function clientIp(req: Request) {
+  return (
+    req.headers.get('cf-connecting-ip') ||
+    (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() ||
+    'unknown'
+  );
+}
+
+// A database error for the app: our own plain-English messages (raise exception,
+// code P0001) are shown as they are; anything else (a bad id, a Postgres detail)
+// becomes a general message and is only logged here.
+export function dbErrorMessage(error: { code?: string; message: string }, where: string) {
+  if (error.code === 'P0001') return error.message;
+  console.error(where, error);
+  return 'Something went wrong. Please try again.';
+}
+
+// push and close-rooms may only be called by our own database: it sends the
+// shared secret from Vault (internal_fn_secret). Read once, then kept.
+let internalSecret: string | null = null;
+export async function isInternalCall(req: Request) {
+  const sent = req.headers.get('x-internal-secret');
+  if (!sent) return false;
+  if (!internalSecret) {
+    const { data } = await adminClient().rpc('internal_fn_secret');
+    internalSecret = typeof data === 'string' && data.length >= 32 ? data : null;
+  }
+  return internalSecret !== null && sent === internalSecret;
 }

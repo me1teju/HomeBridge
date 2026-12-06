@@ -3,7 +3,9 @@
 //    whenever it comes back to the front, unless an operator unlocked it.
 //  • Unlock: tap the Hello Bheta title 5 times → PIN pad. The PIN is checked on
 //    the phone against its scrambled copy (kept from kiosk_status), so it works
-//    without internet. 5 wrong PINs → wait 1 minute.
+//    without internet. 5 wrong PINs → wait 1 minute, then 2, 4, 8… (at most 1 hour).
+//    The count is saved on the phone, so restarting the phone doesn't reset it
+//    (security audit 2026-12-05).
 //  • Unlocked ("maintenance") lasts until "Lock again" or a restart/reboot:
 //    a restart always comes back locked (it's only kept in memory).
 //  • Each unlock is reported to the server (kiosk_unlocks); unlocks made
@@ -18,8 +20,28 @@ import { supabase } from './supabase';
 
 const PIN_HASH_KEY = 'homebridge.unlock_pin_hash';
 const PENDING_KEY = 'homebridge.pending_unlocks';
+const WRONG_KEY = 'homebridge.unlock_wrong_tries';
 const MAX_TRIES = 5;
-const WAIT_SECONDS = 60;
+const WAIT_SECONDS = 60; // first wait; doubles after each lockout
+const MAX_WAIT_SECONDS = 3600;
+
+// Wrong PINs so far: count since the last lockout, waiting until (ms), lockouts in a row.
+type WrongTries = { count: number; until: number; lockouts: number };
+const NO_WRONG: WrongTries = { count: 0, until: 0, lockouts: 0 };
+async function loadWrongTries(): Promise<WrongTries> {
+  try {
+    const saved = JSON.parse((await AsyncStorage.getItem(WRONG_KEY)) ?? 'null');
+    if (saved && typeof saved.count === 'number' && typeof saved.until === 'number') {
+      return { count: saved.count, until: saved.until, lockouts: Number(saved.lockouts) || 0 };
+    }
+  } catch {}
+  return { ...NO_WRONG };
+}
+async function saveWrongTries(w: WrongTries) {
+  try {
+    await AsyncStorage.setItem(WRONG_KEY, JSON.stringify(w));
+  } catch {}
+}
 const TAPS_TO_OPEN = 5;
 const TAP_WINDOW_MS = 3000;
 
@@ -76,7 +98,7 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
   const maintenanceRef = useRef(false);
   maintenanceRef.current = maintenance;
   const taps = useRef<number[]>([]);
-  const wrong = useRef({ count: 0, until: 0 });
+  const wrong = useRef<WrongTries>({ ...NO_WRONG });
 
   // Lock at start-up, and again whenever the app comes back to the front.
   useEffect(() => {
@@ -110,8 +132,10 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
 
   const tryPin = useCallback(async (pin: string) => {
     const now = Date.now();
+    wrong.current = await loadWrongTries(); // saved on the phone: survives a restart
     if (now < wrong.current.until) {
-      return `Too many wrong PINs. Try again in ${Math.ceil((wrong.current.until - now) / 1000)} seconds.`;
+      const left = Math.ceil((wrong.current.until - now) / 1000);
+      return `Too many wrong PINs. Try again in ${left >= 120 ? `${Math.ceil(left / 60)} minutes` : `${left} seconds`}.`;
     }
     let hash: string | null = null;
     try {
@@ -127,12 +151,16 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
     if (!ok) {
       wrong.current.count += 1;
       if (wrong.current.count >= MAX_TRIES) {
-        wrong.current = { count: 0, until: now + WAIT_SECONDS * 1000 };
-        return `Wrong PIN. Too many tries: wait ${WAIT_SECONDS} seconds.`;
+        const wait = Math.min(WAIT_SECONDS * 2 ** wrong.current.lockouts, MAX_WAIT_SECONDS);
+        wrong.current = { count: 0, until: now + wait * 1000, lockouts: wrong.current.lockouts + 1 };
+        await saveWrongTries(wrong.current);
+        return `Wrong PIN. Too many tries: wait ${wait >= 120 ? `${Math.round(wait / 60)} minutes` : `${wait} seconds`}.`;
       }
+      await saveWrongTries(wrong.current);
       return `Wrong PIN (${MAX_TRIES - wrong.current.count} tries left).`;
     }
-    wrong.current = { count: 0, until: 0 };
+    wrong.current = { ...NO_WRONG };
+    await saveWrongTries(wrong.current);
     await KioskLock.unlock();
     setMaintenance(true);
     setPinPadOpen(false);

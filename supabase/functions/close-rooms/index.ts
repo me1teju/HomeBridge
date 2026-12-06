@@ -1,9 +1,12 @@
 // close-rooms: shut the LiveKit rooms of calls the database has already ended
 // (no balance, missed, logged out...). Called by the 5-second billing job.
-// Safe to call by anyone: it only closes rooms of calls that are ALREADY over.
-import { adminClient, deleteRoom, json } from '../_shared/livekit.ts';
+// Only our own database may call it (shared secret, security audit 2026-12-05);
+// it only closes rooms of calls that are ALREADY over.
+import { adminClient, deleteRoom, isInternalCall, json } from '../_shared/livekit.ts';
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (!(await isInternalCall(req))) return json({ error: 'forbidden' }, 403);
   const db = adminClient();
   const { data, error } = await db.rpc('rooms_to_close');
   if (error) {

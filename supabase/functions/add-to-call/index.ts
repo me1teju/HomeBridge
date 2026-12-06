@@ -2,7 +2,7 @@
 // (conference). Only kiosks can do this, and only for the student's own
 // contacts: the database function kiosk_add_to_call checks it AS THE KIOSK.
 // The added parent's phone rings through the usual push. Billing is unchanged.
-import { callerClient, cors, json } from '../_shared/livekit.ts';
+import { callerClient, cors, dbErrorMessage, json } from '../_shared/livekit.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -15,7 +15,7 @@ Deno.serve(async (req) => {
 
     const db = callerClient(req);
     const { data: added, error } = await db.rpc('kiosk_add_to_call', { p_call_id: call_id, p_slot: slot });
-    if (error) return json({ error: error.message }, 400);
+    if (error) return json({ error: dbErrorMessage(error, 'kiosk_add_to_call') }, 400);
 
     return json(added);
   } catch (e) {

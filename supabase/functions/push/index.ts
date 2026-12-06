@@ -10,7 +10,7 @@
 // iPhones (2026-11-20): a parent whose iPhone saved a VoIP address (parent_set_voip_token)
 // rings through Apple's VoIP push instead (APNs → CallKit), once the APNS_* secrets are
 // set. Until then, and always for Android, everything goes through Firebase as before.
-import { adminClient, json } from '../_shared/livekit.ts';
+import { adminClient, isInternalCall, json } from '../_shared/livekit.ts';
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
 
@@ -134,6 +134,8 @@ const IOS_WAKE = {
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  // Only our own database may ask for pushes (it sends the shared secret; security audit 2026-12-05).
+  if (!(await isInternalCall(req))) return json({ error: 'forbidden' }, 403);
   // The Firebase key, stored as a Supabase secret (base64 of the key's JSON).
   const b64 = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_B64');
   if (!b64) return json({ ok: true, skipped: 'Firebase not set up yet' });
