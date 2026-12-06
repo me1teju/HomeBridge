@@ -2,7 +2,7 @@
 // The database (parent_answer_call, run AS THE PARENT) checks this parent was
 // invited and the call is still on. Then we give them a LiveKit pass.
 // Billing starts when they actually join the room (LiveKit webhook).
-import { adminClient, callerClient, cors, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
+import { adminClient, callerClient, cors, dbErrorMessage, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -13,7 +13,7 @@ Deno.serve(async (req) => {
     const { call_id } = await req.json();
 
     const { data, error } = await callerClient(req).rpc('parent_answer_call', { p_call_id: call_id });
-    if (error) return json({ error: error.message }, 400);
+    if (error) return json({ error: dbErrorMessage(error, 'parent_answer_call') }, 400);
 
     // This parent's name as the student saved it (e.g. "Amma"), shown under their video.
     const db = adminClient();

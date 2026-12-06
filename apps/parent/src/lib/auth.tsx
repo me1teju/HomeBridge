@@ -176,10 +176,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Sign up, before any email is sent: may this mobile number sign up?
   // (It must be a student's contact and not have an account yet; the server decides.)
   async function checkSignUpNumber(phone: string) {
-    const { error } = await supabase.rpc('parent_signup_check', { p_phone: phone });
-    if (!error) return null;
-    if (/fetch|network/i.test(error.message)) return 'Could not check the number. Please check your internet and try again.';
-    return error.message;
+    // parent_signup_status answers { ok, error } (the old parent_signup_check is server-only
+    // since 2026-12-05, so every try counts toward the rate limit).
+    const { data, error } = await supabase.rpc('parent_signup_status', { p_phone: phone });
+    if (error) {
+      if (/fetch|network/i.test(error.message)) return 'Could not check the number. Please check your internet and try again.';
+      return error.message; // e.g. "Too many tries from this network…"
+    }
+    const answer = data as { ok: boolean; error?: string } | null;
+    return answer?.ok ? null : answer?.error ?? 'Could not check the number. Please try again.';
   }
 
   // Sign up, last step: the code from the email → logged in → save the mobile number
@@ -218,7 +223,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const problem = await checkEmail(email);
     if (problem) return problem;
     const { data: exists, error: checkError } = await supabase.rpc('parent_email_exists', { p_email: email });
-    if (checkError) return 'Could not check the email. Please check your internet and try again.';
+    if (checkError) {
+      if (/too many tries/i.test(checkError.message)) return checkError.message;
+      return 'Could not check the email. Please check your internet and try again.';
+    }
     if (!exists) return 'No account found with this email.';
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
     return error ? friendly(error) : null;

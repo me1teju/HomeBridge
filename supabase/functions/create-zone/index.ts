@@ -5,7 +5,7 @@
 //    zones log in through zone-login with their PIN),
 // 3. save the zone with super_create_zone AS THE CALLER (the database checks
 //    everything again). If that fails, the hidden login is deleted again.
-import { adminClient, callerClient, cors, json } from '../_shared/livekit.ts';
+import { adminClient, callerClient, cors, dbErrorMessage, json } from '../_shared/livekit.ts';
 
 function randomSecret() {
   const b = new Uint8Array(32);
@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
     });
     if (dbError) {
       await admin.auth.admin.deleteUser(created.user.id);
-      return json({ error: dbError.message }, 400);
+      return json({ error: dbErrorMessage(dbError, 'super_create_zone') }, 400);
     }
     return json({ id: created.user.id });
   } catch (e) {

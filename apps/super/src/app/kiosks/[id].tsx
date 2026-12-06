@@ -243,7 +243,7 @@ function PinCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void }) {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const valid = /^[0-9]{4,8}$/.test(pin);
+  const valid = /^[0-9]{6,8}$/.test(pin); // same rule as set_kiosk_pin (6 to 8 since 2026-12-05)
   const mismatch = pin2.length > 0 && pin2 !== pin;
 
   async function onSave() {
@@ -268,7 +268,7 @@ function PinCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void }) {
       </Text>
       {!kiosk.pin_set_at ? <Badge text="No PIN" tone="danger" /> : null}
       <Field
-        label="New PIN (4 to 8 digits)"
+        label="New PIN (6 to 8 digits)"
         value={pin}
         onChangeText={(t) => setPin(t.replace(/[^0-9]/g, ''))}
         keyboardType="number-pad"

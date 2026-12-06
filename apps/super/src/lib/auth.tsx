@@ -21,8 +21,10 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-async function isStaffEmail(email: string) {
-  const { data } = await supabase.rpc('staff_email_exists', { p_email: email.trim() });
+// true / false, or the server's message when this network asked too often (60 an hour).
+async function isStaffEmail(email: string): Promise<boolean | string> {
+  const { data, error } = await supabase.rpc('staff_email_exists', { p_email: email.trim() });
+  if (error && /too many tries/i.test(error.message)) return error.message;
   return data === true;
 }
 
@@ -83,9 +85,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (error || !data.user) {
       if (error?.code === 'invalid_credentials') {
-        return (await isStaffEmail(email))
-          ? 'Wrong password entered.'
-          : 'No account found with this email.';
+        const known = await isStaffEmail(email);
+        if (typeof known === 'string') return known;
+        return known ? 'Wrong password entered.' : 'No account found with this email.';
       }
       return error?.message ?? 'Could not sign in. Please try again.';
     }
@@ -99,7 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Forgot password, step 1: email a 6-digit code.
   async function sendResetCode(email: string) {
-    if (!(await isStaffEmail(email))) return 'No account found with this email.';
+    const known = await isStaffEmail(email);
+    if (typeof known === 'string') return known;
+    if (!known) return 'No account found with this email.';
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
     if (error) {
       return error.code === 'over_email_send_rate_limit'

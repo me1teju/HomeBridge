@@ -11,6 +11,7 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#5A3DC8",
         "foregroundImage": "./assets/images/android-icon-foreground.png"

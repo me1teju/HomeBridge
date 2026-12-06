@@ -5,7 +5,9 @@ settings, notifications, Wi-Fi or the power menu, and it starts HomeBridge by it
 
 You do this **once per phone**. It takes about 15 minutes.
 
-## Easiest way: QR code (from kiosk build 0373d8bc, 2026-12-01)
+## Easiest way: QR code (from kiosk build 0373d8bc, 2026-12-01; APK link updated to build 8518eb01, 2026-12-06)
+
+**The printed/shown QR picture must be made again from the text below** (the APK link changed with the security-audit build 8518eb01). An old picture installs the older kiosk app.
 
 No laptop or cable needed, and it works on Xiaomi phones, which refuse the laptop method. Android 9 or newer.
 
@@ -25,7 +27,7 @@ The QR code holds this text (component, APK link, the SHA-256 of the app's signi
 
 ```
 {"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":"com.homebridge.kiosk/expo.modules.kiosklock.KioskAdminReceiver",
- "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION":"https://api.expo.dev/v2/artifacts/eas/i0IjZcg2Ng-MovoKDgB94vXYIZppx6jQU0cCuk0gn_k",
+ "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION":"https://api.expo.dev/v2/artifacts/eas/N19xMyPmhx16GtxfPAQ-WbR1YkuwsuiBXBtXJYUKCg0",
  "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM":"FUpgpkL5DrovUvvCPH81aKk8u8KYIeJrCu8kPs1SJeY",
  "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED":true}
 ```

@@ -7,7 +7,7 @@
 //   (the grace and the endings are done by the database, bill_all_calls)
 //   room finished → call ends
 // Anyone joining a call that is already over is thrown out (room deleted).
-import { WebhookReceiver } from 'npm:livekit-server-sdk@2';
+import { WebhookReceiver } from 'npm:livekit-server-sdk@2.20.1';
 import { adminClient, API_KEY, API_SECRET, deleteRoom, json } from '../_shared/livekit.ts';
 
 const receiver = new WebhookReceiver(API_KEY, API_SECRET);
