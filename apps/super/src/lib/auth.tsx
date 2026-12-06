@@ -9,10 +9,22 @@ export type Staff = {
   role: 'super_user';
 };
 
+// Two-step login (security audit 2026-12-06): after the password, a super user types the
+// 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator…).
+// The first time, they set one up. The SERVER enforces it: once a super user has an
+// authenticator, a password-only login has no super-user rights (staff_mfa_ok()).
+//   enroll: first time; show the setup key, then check one code
+//   verify: authenticator already set up; ask for the code
+export type MfaStep =
+  | { kind: 'enroll'; factorId: string; secret: string; uri: string }
+  | { kind: 'verify'; factorId: string };
+
 // Every function returns an error message to show, or null if it worked.
 type AuthState = {
   ready: boolean; // false while we check for a saved login at start-up
   staff: Staff | null;
+  mfa: MfaStep | null; // password done, authenticator code still needed
+  verifyCode: (code: string) => Promise<string | null>;
   signIn: (email: string, password: string) => Promise<string | null>;
   signOut: () => Promise<void>;
   sendResetCode: (email: string) => Promise<string | null>;
@@ -39,9 +51,39 @@ async function loadStaff(userId: string): Promise<Staff | null> {
   return { id: data.id, full_name: data.full_name, role: 'super_user' };
 }
 
+// After the password: is the authenticator code still needed? Returns the step, or
+// null when this login already used a code. If the server can't set up an authenticator
+// (switched off in Supabase), the login goes ahead: the server then doesn't require one.
+async function nextMfaStep(): Promise<MfaStep | null> {
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.currentLevel === 'aal2') return null;
+
+  const { data: factors, error } = await supabase.auth.mfa.listFactors();
+  if (error) throw error;
+  const verified = factors.totp[0];
+  if (verified) return { kind: 'verify', factorId: verified.id };
+
+  // Left over from a setup that was never finished: remove, then start again.
+  for (const f of factors.all) {
+    if (f.status === 'unverified') await supabase.auth.mfa.unenroll({ factorId: f.id });
+  }
+  const { data: enrolled, error: enrollError } = await supabase.auth.mfa.enroll({
+    factorType: 'totp',
+    friendlyName: 'Hello Bheta Super',
+    issuer: 'Hello Bheta', // the name the authenticator app shows for this entry
+  });
+  if (enrollError || !enrolled) {
+    console.warn('Authenticator setup not available:', enrollError?.message);
+    return null;
+  }
+  return { kind: 'enroll', factorId: enrolled.id, secret: enrolled.totp.secret, uri: enrolled.totp.uri };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [staff, setStaff] = useState<Staff | null>(null);
+  const [mfa, setMfa] = useState<MfaStep | null>(null);
+  const pendingStaff = useRef<Staff | null>(null); // checked super user, waiting for the code
   const resetting = useRef(false);
 
   // At start-up: is there a saved login on this device?
@@ -52,15 +94,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const user = data.session?.user;
       if (user) {
         const s = await loadStaff(user.id);
-        if (!s) await supabase.auth.signOut();
-        if (!cancelled) setStaff(s);
+        if (!s) {
+          await supabase.auth.signOut();
+        } else {
+          try {
+            const step = await nextMfaStep();
+            if (!cancelled) {
+              if (step) {
+                pendingStaff.current = s;
+                setMfa(step);
+              } else {
+                setStaff(s);
+              }
+            }
+          } catch {
+            await supabase.auth.signOut(); // can't check: log in again
+          }
+        }
       }
       if (!cancelled) setReady(true);
     })();
 
     // If the saved login expires or is removed, go back to the login screen.
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT' && !resetting.current) setStaff(null);
+      if (event === 'SIGNED_OUT' && !resetting.current) {
+        setStaff(null);
+        setMfa(null);
+        pendingStaff.current = null;
+      }
     });
     return () => {
       cancelled = true;
@@ -74,6 +135,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut();
       return 'This app is for super users only. Campus teams use the Hello Bheta Campus app.';
     }
+    try {
+      const step = await nextMfaStep();
+      if (step) {
+        pendingStaff.current = s;
+        setMfa(step);
+        return null; // the layout shows the authenticator screen
+      }
+    } catch {
+      await supabase.auth.signOut();
+      return 'Could not check your authenticator. Please try again.';
+    }
+    setStaff(s);
+    return null;
+  }
+
+  // The 6-digit code from the authenticator app. Right → logged in (the login is upgraded
+  // to "with code", aal2, which the server needs for super-user rights).
+  async function verifyCode(code: string) {
+    if (!mfa) return 'Please sign in again.';
+    const clean = code.replace(/\D/g, '');
+    if (clean.length !== 6) return 'Enter the 6-digit code from your authenticator app.';
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: mfa.factorId, code: clean });
+    if (error) {
+      return error.code === 'mfa_verification_failed' || /invalid/i.test(error.message)
+        ? 'That code is wrong or too old. Type the code your app shows now.'
+        : error.code === 'over_request_rate_limit'
+          ? 'Too many tries. Please wait a few minutes and try again.'
+          : 'Could not check the code. Please try again.';
+    }
+    const s = pendingStaff.current;
+    pendingStaff.current = null;
+    setMfa(null);
     setStaff(s);
     return null;
   }
@@ -97,6 +190,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signOut() {
     await supabase.auth.signOut();
     setStaff(null);
+    setMfa(null);
+    pendingStaff.current = null;
   }
 
   // Forgot password, step 1: email a 6-digit code.
@@ -141,7 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ ready, staff, signIn, signOut, sendResetCode, resetPassword }}>
+    <AuthContext.Provider value={{ ready, staff, mfa, verifyCode, signIn, signOut, sendResetCode, resetPassword }}>
       {children}
     </AuthContext.Provider>
   );

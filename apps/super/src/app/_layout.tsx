@@ -7,7 +7,7 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import { colors } from '@/lib/theme';
 
 function Screens() {
-  const { ready, staff } = useAuth();
+  const { ready, staff, mfa } = useAuth();
 
   // Checking for a saved login at start-up: show a spinner, not the login form.
   if (!ready) return <Loading />;
@@ -25,9 +25,14 @@ function Screens() {
         contentStyle: { backgroundColor: colors.background },
       }}>
       {/* Only reachable when logged OUT */}
-      <Stack.Protected guard={!loggedIn}>
+      <Stack.Protected guard={!loggedIn && !mfa}>
         <Stack.Screen name="login" />
         <Stack.Screen name="forgot-password" />
+      </Stack.Protected>
+
+      {/* Password done, authenticator code still needed (or first-time setup) */}
+      <Stack.Protected guard={!loggedIn && !!mfa}>
+        <Stack.Screen name="mfa" />
       </Stack.Protected>
 
       {/* Logged in (super users) */}
