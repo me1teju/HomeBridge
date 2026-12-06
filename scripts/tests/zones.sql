@@ -59,7 +59,7 @@ begin
 
   -- 4. Super user changes the PIN -> zone logged out everywhere, lock cleared, new PIN works.
   perform set_config('role', 'authenticated', true);
-  perform set_config('request.jwt.claims', json_build_object('sub', v_super, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_super, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   perform public.super_set_zone_pin(v_zone, '654321');
   v_txt := public.super_view_zone_pin(v_zone);
   reset role;
@@ -73,7 +73,7 @@ begin
 
   -- 5. Bad PIN formats are refused.
   perform set_config('role', 'authenticated', true);
-  perform set_config('request.jwt.claims', json_build_object('sub', v_super, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_super, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   begin
     perform public.super_set_zone_pin(v_zone, '12ab56');
     r := r || E'\nFAIL  PIN "12ab56" was accepted';

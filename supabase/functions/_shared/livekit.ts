@@ -17,6 +17,18 @@ export async function joinToken(room: string, identity: string, name: string, ho
   return await at.toJwt();
 }
 
+// Throw one person out of a room (e.g. a family member who declined or hung up and
+// came back with an old room pass, 2026-12-06). "Not found" is fine: already gone.
+export async function removeParticipant(room: string, identity: string) {
+  const host = LIVEKIT_URL.replace(/^wss:/, 'https:');
+  const svc = new RoomServiceClient(host, API_KEY, API_SECRET);
+  try {
+    await svc.removeParticipant(room, identity);
+  } catch (e) {
+    if (!/not.?found/i.test(String(e))) throw e;
+  }
+}
+
 // Shut a room (everyone in it is disconnected). "Not found" is fine: already gone.
 export async function deleteRoom(room: string) {
   const host = LIVEKIT_URL.replace(/^wss:/, 'https:');
@@ -63,13 +75,12 @@ export function json(body: unknown, status = 200) {
 }
 
 // The caller's network address. Cloudflare sets cf-connecting-ip and replaces any
-// value a caller sends (tested 2026-12-05), so it can't be faked.
+// value a caller sends (tested 2026-12-05), so it can't be faked. X-Forwarded-For is
+// NOT used as a fallback (security audit 2026-12-06): a caller can write anything
+// there. Without cf-connecting-ip every request shares the 'unknown' bucket, so the
+// limits fail safe instead of open.
 export function clientIp(req: Request) {
-  return (
-    req.headers.get('cf-connecting-ip') ||
-    (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() ||
-    'unknown'
-  );
+  return req.headers.get('cf-connecting-ip') || 'unknown';
 }
 
 // A database error for the app: our own plain-English messages (raise exception,

@@ -82,7 +82,11 @@ export async function setupCalls() {
   Ring.onAnswer(async (callId) => {
     Ring.takePendingAnswer(); // handled here, so the app's start-up doesn't open it again
     // Android sometimes reports the same Answer twice: open the call only once.
-    if (await isInCall(callId)) return;
+    const already = await isInCall(callId);
+    // (2026-12-06: Answer from the notification sometimes didn't open the call; these lines
+    //  show where it stops, in `adb logcat | grep HB-answer`.)
+    console.log('HB-answer event', callId, 'alreadyInCall', already, 'screensReady', !!onAnswered);
+    if (already) return;
     if (onAnswered) onAnswered(callId);
     else await AsyncStorage.setItem(ANSWERED_KEY, callId);
   });
@@ -125,6 +129,7 @@ export async function takeAnsweredCall(): Promise<string | null> {
   const fromRing = Ring.takePendingAnswer();
   const saved = await AsyncStorage.getItem(ANSWERED_KEY);
   if (saved) await AsyncStorage.removeItem(ANSWERED_KEY);
+  console.log('HB-answer at start-up: from ringing', fromRing, 'saved', saved);
   return fromRing ?? saved;
 }
 
@@ -156,10 +161,37 @@ export function isCallScreenOpen(callId: string) {
   return openCallScreen === callId;
 }
 
+// The app shows over the lock screen only while a call screen is open (set by Answer).
+// Every other way out of a call clears it (security audit 2026-12-06: after Answer on a
+// locked phone the home screen could stay usable without unlocking).
+export function leaveLockScreen() {
+  Ring.leaveLockScreen();
+}
+
+// Logout: this phone stops getting this parent's calls (security audit 2026-12-06).
+// The server forgets the address only if it is still THIS phone's (after logging in
+// on another phone, the new phone's address must stay). Best effort: offline is fine,
+// a later login by anyone on this phone takes the address over anyway.
+export async function forgetThisPhone() {
+  try {
+    const token = await getToken(getMessaging());
+    if (token) await supabase.rpc('parent_clear_push_token', { p_token: token });
+  } catch (e) {
+    console.warn('forget push address failed', e);
+  }
+  Ring.takePendingAnswer();
+  await AsyncStorage.removeItem(ANSWERED_KEY).catch(() => {});
+  Ring.leaveLockScreen();
+}
+
 // Every push message (app open, in the background, or closed) comes here.
 export async function handlePush(msg: RemoteMessage) {
   const d = (msg.data ?? {}) as Record<string, string>;
   if (d.type === 'incoming_call' && d.call_id) {
+    // Nobody is logged in on this phone: don't ring (an old address could still be on the
+    // server, e.g. logged out while offline).
+    const { data: s } = await supabase.auth.getSession();
+    if (!s.session) return;
     // The same "ringing" message delivered again for a call we're already in: don't ring.
     if (await isInCall(d.call_id)) return;
     // Already on a phone or WhatsApp call: the ringing is quiet (call-waiting

@@ -23,6 +23,8 @@ export function isCallScreenOpen(callId: string) {
   return openCallScreen === callId;
 }
 export async function handlePush(_msg: unknown) {}
+export function leaveLockScreen() {}
+export async function forgetThisPhone() {}
 export async function whenAlertTapped(_handler: () => void) {}
 export type Alert = { title: string; body: string };
 export function onAlertWhileOpen(_handler: (a: Alert) => void) {}

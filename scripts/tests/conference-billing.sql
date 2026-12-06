@@ -82,8 +82,11 @@ begin
       case when v_total = 7 * v_rate and v_n = 5 and v_m = 2 then 'PASS' else 'FAIL' end, t, v_total, v_n, v_m);
   end loop;
 
-  -- Rejoining = a new meter (minute 1 charged again); a repeated "joined"
-  -- message from LiveKit charges nothing extra. Uses the real webhook function.
+  -- Rejoining after the kiosk added them again = a new meter (minute 1 charged again); a repeated
+  -- "joined" message from LiveKit charges nothing extra. Uses the real webhook function.
+  -- (Since 2026-12-06 a person who left can only come back when the kiosk re-invites them, so Dad's
+  -- row is 'ringing' here: he left, then "Add person" rang him again. Without the re-invite he is
+  -- not let back in: scripts/tests/call-join-rules.sql.)
   update public.calls set status = 'ended', ended_at = now()
    where (student_id = v_student or kiosk_id = v_kiosk.id) and status in ('ringing', 'connected');
   v_room := 'hb-test-' || gen_random_uuid();
@@ -94,7 +97,7 @@ begin
   select v_call, v_slot1, phone, 'joined', now() - interval '200 seconds', now() - interval '210 seconds', now() - interval '20 seconds', 1
     from public.student_contacts where student_id = v_student and slot = v_slot1;
   insert into public.call_participants (call_id, contact_slot, phone, outcome, joined_at, left_at, invited_at, meter_started_at, meter_minutes, is_added)
-  select v_call, v_slot2, phone, 'joined', now() - interval '150 seconds', now() - interval '60 seconds', now() - interval '160 seconds',
+  select v_call, v_slot2, phone, 'ringing', now() - interval '150 seconds', now() - interval '60 seconds', now() - interval '20 seconds',
          now() - interval '150 seconds', 2, true
     from public.student_contacts where student_id = v_student and slot = v_slot2
   returning id into v_dad;
