@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { secureStorage } from './secureStorage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
@@ -12,8 +12,8 @@ if (!url || !key) {
 
 export const supabase = createClient(url, key, {
   auth: {
-    // Remember the login on this device until "Log out" is pressed.
-    storage: AsyncStorage,
+    // Remember the login on this device until "Log out" is pressed (encrypted storage).
+    storage: secureStorage,
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: false,

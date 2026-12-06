@@ -7,10 +7,14 @@ import { adminClient, clientIp, cors, json } from '../_shared/livekit.ts';
 
 // Rate limits (security audit 2026-12-05), counted in the database (login_attempts):
 // per network: 60 tries in 15 minutes (many phones on mobile data share one address);
-// per phone number: 10 FAILED tries in 15 minutes (stops password guessing on one account).
+// per phone number from one network: 10 FAILED tries in 15 minutes (stops password guessing);
+// per phone number from all networks together: 50 FAILED tries in 15 minutes.
+// (Second audit, 2026-12-06: the old "10 per phone number from anywhere" let a stranger
+// lock a parent out with 10 wrong passwords; now that needs 5 different networks.)
 const WINDOW = '15 minutes';
 const MAX_PER_IP = 60;
-const MAX_FAILED_PER_PHONE = 10;
+const MAX_FAILED_PER_PHONE_IP = 10;
+const MAX_FAILED_PER_PHONE = 50;
 const TOO_MANY = 'Too many tries. Please wait 15 minutes and try again.';
 
 Deno.serve(async (req) => {
@@ -23,15 +27,19 @@ Deno.serve(async (req) => {
 
     const admin = adminClient();
     const ipKey = `parent-ip:${clientIp(req)}`;
-    const phoneKey = `parent-phone:${String(phone).replace(/\D/g, '').slice(-10)}`;
-    const [{ data: ipOk }, { data: phoneOk }] = await Promise.all([
+    const digits = String(phone).replace(/\D/g, '').slice(-10);
+    const phoneKey = `parent-phone:${digits}`;
+    const phoneIpKey = `parent-phone-ip:${digits}:${clientIp(req)}`;
+    const [{ data: ipOk }, { data: phoneIpOk }, { data: phoneOk }] = await Promise.all([
       admin.rpc('throttle_ok', { p_key: ipKey, p_max: MAX_PER_IP, p_window: WINDOW }),
+      admin.rpc('throttle_ok', { p_key: phoneIpKey, p_max: MAX_FAILED_PER_PHONE_IP, p_window: WINDOW, p_failures_only: true }),
       admin.rpc('throttle_ok', { p_key: phoneKey, p_max: MAX_FAILED_PER_PHONE, p_window: WINDOW, p_failures_only: true }),
     ]);
-    if (ipOk !== true || phoneOk !== true) return json({ error: TOO_MANY }, 429);
+    if (ipOk !== true || phoneIpOk !== true || phoneOk !== true) return json({ error: TOO_MANY }, 429);
     const note = (ok: boolean) =>
       Promise.all([
         admin.rpc('throttle_note', { p_key: ipKey, p_ok: ok }),
+        admin.rpc('throttle_note', { p_key: phoneIpKey, p_ok: ok }),
         admin.rpc('throttle_note', { p_key: phoneKey, p_ok: ok }),
       ]);
 
@@ -54,7 +62,9 @@ Deno.serve(async (req) => {
       if (loginError?.code === 'invalid_credentials') return json({ error: 'Wrong password entered.' }, 401);
       if (loginError?.code === 'email_not_confirmed')
         return json({ error: 'Please confirm your email first (check your inbox for the code).' }, 401);
-      return json({ error: loginError?.message ?? 'Could not log in. Please try again.' }, 401);
+      // Anything else (e.g. Supabase's own rate limit): logged here, a plain message for the app.
+      console.warn('parent-login refused', loginError?.code, loginError?.message);
+      return json({ error: 'Could not log in. Please try again.' }, 401);
     }
 
     return json({
