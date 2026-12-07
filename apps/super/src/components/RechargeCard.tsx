@@ -12,7 +12,7 @@ import { goHomeCardRemoved } from '@/services/useCardHeld';
 // button while the 15-minute window is open.
 // A recharge needs the student's card (cards, 2026-12-02): the buttons only work when the
 // card was tapped (`cardUid`, from Home's card tap → Recharge screen). The server checks it
-// is this student's active card (recharge_student_by_card). Without a card (e.g. the student
+// is this student's active card (campus_recharge_by_card → recharge_student_by_card). Without a card (e.g. the student
 // page opened by search) the buttons are off; Undo still works.
 
 const AMOUNTS = [50, 100, 200] as const;
@@ -96,18 +96,21 @@ export function RechargeCard({
 
     setBusy(true);
     setMsg(null);
-    // The server checks the card is this student's, checks the amount, adds the tokens and
-    // saves the log entry.
-    const { data, error } = await supabase.rpc('recharge_student_by_card', {
+    // The server checks the card is this student's, checks the amount and the campus's daily
+    // limit, adds the tokens and saves the log entry. At the daily limit it answers ok: false
+    // (instead of an error) so the alert for super users is kept (campus_recharge_by_card).
+    const { data, error } = await supabase.rpc('campus_recharge_by_card', {
       p_student_id: student.id,
       p_uid: cardUid,
       p_amount: amount,
     });
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
+    const res = data as { ok: boolean; message?: string; recharge?: { amount: number; new_balance: number } };
+    if (!res.ok || !res.recharge) return setMsg({ text: res.message ?? 'Recharge refused.', ok: false });
 
     setMsg({
-      text: `✓ Recharged ${data.amount} tokens. New balance: ${prettyTokens(Number(data.new_balance))}.`,
+      text: `✓ Recharged ${res.recharge.amount} tokens. New balance: ${prettyTokens(Number(res.recharge.new_balance))}.`,
       ok: true,
     });
     loadRecent();

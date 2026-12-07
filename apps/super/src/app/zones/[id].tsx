@@ -6,6 +6,7 @@ import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
+import { loadCampusToday, tokens, unlockCampus, type CampusToday } from '@/lib/rechargeLimits';
 import { cleanZoneId, listZones, randomPin, when, type Zone } from '@/lib/zones';
 
 type Msg = { text: string; ok: boolean } | null;
@@ -52,11 +53,75 @@ export default function ZoneScreen() {
         {zone.name} · {zone.kiosks} kiosk{zone.kiosks === 1 ? '' : 's'}
       </Text>
 
+      <RechargeTodayCard zone={zone} />
       <DetailsCard zone={zone} onSaved={load} />
       <PinCard zone={zone} onSaved={load} />
       <BlockCard zone={zone} onSaved={load} />
       <RemoveCard zone={zone} />
     </Page>
+  );
+}
+
+// ---- Recharges today vs the daily limits (2026-12-07) -------------------------
+function RechargeTodayCard({ zone }: { zone: Zone }) {
+  const [today, setToday] = useState<CampusToday | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+
+  const load = useCallback(async () => {
+    const r = await loadCampusToday(zone.id);
+    if (r.error) return setMsg({ text: r.error, ok: false });
+    setToday(r.today);
+  }, [zone.id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  if (!today) return msg ? <Message text={msg.text} /> : null;
+  const alert = today.stopped_alert;
+  const paused = alert !== null && alert.unlocked_at === null;
+
+  async function onUnlock() {
+    if (!alert || busy) return;
+    const ok = await confirm(
+      'Allow more recharges?',
+      `${zone.login_id} can recharge with no limit for the rest of today. From midnight the normal limit applies again.`,
+      'Allow',
+    );
+    if (!ok) return;
+    setBusy(true);
+    setMsg(null);
+    const err = await unlockCampus(alert.id);
+    setBusy(false);
+    setMsg(err ? { text: err, ok: false } : { text: 'This campus can recharge again today.', ok: true });
+    load();
+  }
+
+  return (
+    <Card title="Recharges today">
+      <Text style={styles.todayTotal}>
+        {tokens(today.total)} <Text style={styles.todayOf}>of {tokens(today.stop_at)} tokens</Text>
+      </Text>
+      <Text style={styles.help}>
+        Alert at {tokens(today.notify_at)}. Undone recharges and super users' recharges don't count.
+      </Text>
+      {paused ? (
+        <>
+          <Text style={styles.paused}>
+            Paused: {alert.refused_count} recharge{alert.refused_count === 1 ? ' was' : 's were'} refused today.
+          </Text>
+          <Button title="Allow more today" onPress={onUnlock} busy={busy} />
+        </>
+      ) : alert?.unlocked_at ? (
+        <Text style={styles.help}>
+          No limit for the rest of today (allowed by {alert.unlocked_by_name}, {when(alert.unlocked_at)}).
+        </Text>
+      ) : null}
+      {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
+    </Card>
   );
 }
 
@@ -309,6 +374,9 @@ function RemoveCard({ zone }: { zone: Zone }) {
 }
 
 const styles = StyleSheet.create({
+  todayTotal: { fontSize: 26, fontWeight: '800', color: colors.text },
+  todayOf: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  paused: { fontSize: 14, fontWeight: '700', color: colors.danger, marginVertical: 8 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   zoneId: { fontSize: 26, fontWeight: '800', color: colors.primary, letterSpacing: 0.5 },
   help: { fontSize: 14, color: colors.muted, marginTop: 4, marginBottom: 8 },
