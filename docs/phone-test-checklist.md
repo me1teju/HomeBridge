@@ -65,3 +65,10 @@ Old, cheap phones on Android 9–11 are worth one test too (some parents will ha
 ## Bugs found by this checklist
 - 2026-11-19: setup skipped the step after any pop-up or settings page (camera and battery were never asked). Fixed in `app/setup.tsx`, sent by EAS Update the same day.
 - 2026-11-19: Xiaomi shows calls on a locked phone only as a small notification unless "Show on Lock screen" and "Open new windows while running in the background" are on (App info → Other permissions). Setup doesn't ask for them yet. The page opens directly with `adb shell am start -a miui.intent.action.APP_PERM_EDITOR -e extra_pkgname com.homebridge.parent` (tested), so the app can open it too. **Added the same day** as the Xiaomi setup step "Show calls on the lock screen": it sometimes lands one page above ("Other permissions >"), so the text says to tap that; it counts as done only after "I've done it". Retested by hand: switches on → locked phone rang full screen in 6 s. Warning for testers: switches changed from the laptop (`adb shell appops set`) are not shown by Xiaomi's settings page (it showed green ticks while they were off), so change them only by hand on the phone.
+
+## Ringing while the parent app is open (checked 2026-12-07, Xiaomi 11i, parent build 3, Telugu)
+- App open on home: rings as the top notification ("<name> · Audio call · DECLINE / ANSWER") **and** a green in-app ringing banner with red/green buttons; the in-app red button declines (call ends "declined").
+- App open on Call settings → Test call screen: rings as the top notification; DECLINE there declines.
+- Phone locked: full-screen ringing screen (IncomingCallActivity) within ~4 s.
+- Earlier "didn't ring" report was a test mistake (checked only for the full-screen screen / English text), not a bug. Also seen: parent Nikhil has an old iPhone VoIP address saved, but it is not used (it no longer matches his Android address).
+
