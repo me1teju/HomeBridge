@@ -17,7 +17,7 @@ const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
   { title: 'Kiosks', note: 'Add, assign to zones, unlock PINs, on/off', href: '/kiosks' as Href },
   { title: 'Insights', note: 'Money and kiosks: where things slow down', href: '/insights' as Href },
-  { title: 'Recharge limits', note: 'Daily limits per campus, alerts, allow more', href: '/recharge-limits' as Href },
+  { title: 'Token rules', note: 'Recharge limits and alerts, contact fee, call prices', href: '/recharge-limits' as Href },
 ];
 
 type TodayRow = { amount: number; recharge_reversals: { id: number } | { id: number }[] | null };

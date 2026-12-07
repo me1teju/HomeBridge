@@ -58,7 +58,7 @@ function Screens() {
         <Stack.Screen name="staff" options={{ headerShown: true, title: 'Super users' }} />
         <Stack.Screen name="insights" options={{ headerShown: true, title: 'Insights' }} />
         <Stack.Screen name="balance-check" options={{ headerShown: true, title: 'Balance check' }} />
-        <Stack.Screen name="recharge-limits" options={{ headerShown: true, title: 'Recharge limits' }} />
+        <Stack.Screen name="recharge-limits" options={{ headerShown: true, title: 'Token rules' }} />
         {/* Later: trends and analysis screens go here too. */}
       </Stack.Protected>
     </Stack>
