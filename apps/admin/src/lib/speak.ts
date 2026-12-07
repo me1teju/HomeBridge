@@ -21,8 +21,8 @@ function getSpeech(): SpeechModule | null {
 // 560 → "560", 560.5 → "560.5" (the voice reads "560 point 5")
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-// Speed: owner 2026-12-07 asked for 1.5× the first speed (0.95) → 1.4.
-const RATE = 1.4;
+// Speed (owner 2026-12-07): 1.5× was far too fast; 1.2× the first speed (0.95) → 1.15.
+const RATE = 1.15;
 
 // An Indian English voice from the phone's list (owner: Indian accent). Just asking for
 // language 'en-IN' isn't enough: a phone without the downloaded en-IN voice falls back to
@@ -41,16 +41,32 @@ async function indianVoice(s: SpeechModule): Promise<string | null> {
   return voiceId;
 }
 
+// Always say SOMETHING (owner: a British voice is fine, silence is not). The Indian voice can
+// fail (online-only voice without internet, a voice still downloading): then the same words are
+// said again with the phone's normal voice (language only, the engine picks any English voice).
 export async function sayRecharge(amount: number, balance: number) {
   const s = getSpeech();
   if (!s) return;
+  const text = `Recharged ${num(amount)} tokens. Total balance ${num(Number(balance))} tokens.`;
+  const plain = () => {
+    try {
+      s.speak(text, { language: 'en-IN', rate: RATE });
+    } catch {}
+  };
   try {
     const voice = await indianVoice(s);
     s.stop();
-    s.speak(`Recharged ${num(amount)} tokens. Total balance ${num(Number(balance))} tokens.`, {
+    if (!voice) return plain();
+    s.speak(text, {
       language: 'en-IN',
-      ...(voice ? { voice } : {}),
+      voice,
       rate: RATE,
+      onError: () => {
+        voiceId = null; // don't try that voice again this session
+        plain();
+      },
     });
-  } catch {}
+  } catch {
+    plain();
+  }
 }
