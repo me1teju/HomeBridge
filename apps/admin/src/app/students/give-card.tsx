@@ -2,6 +2,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FeeRecharge, feeNeed, useContactFee } from '@/components/ContactFee';
 import { ParentsForm } from '@/components/ParentsForm';
 import { ResetConfirm } from '@/components/ResetConfirm';
 import { Button, Card, Message, Page } from '@/components/ui';
@@ -53,6 +54,9 @@ export default function GiveCardScreen() {
   const [done, setDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<Confirm | null>(null);
   const nfc = useNfcState();
+  // Contact fee (2026-12-07): with no parents yet and the fee on, the recharge is taken here too.
+  const { fee, reload: reloadFee } = useContactFee();
+  const [recharge, setRecharge] = useState<number | null>(null);
 
   // Once a card is chosen (or came from Home) it must stay on the phone until it is given
   // (correction list item 4): taken away → the action stops and the app goes back to Home.
@@ -127,7 +131,14 @@ export default function GiveCardScreen() {
   });
 
   const needsMove = preview?.needs_move === true;
-  const canGive = !!preview && !busy && !done && (hasParents === true || (hasParents === false && parentsValid(parents)));
+  // After a card move this student's tokens become 0 before the fees.
+  const feeBalance = needsMove ? 0 : Number(student?.balance ?? 0);
+  const showFee = hasParents === false && (fee ?? 0) > 0;
+  const missing = showFee ? feeNeed(fee!, parents.length, feeBalance) : 0;
+  const canGive =
+    !!preview && !busy && !done && fee !== null &&
+    (hasParents === true || (hasParents === false && parentsValid(parents))) &&
+    (recharge ?? 0) >= missing;
 
   // Give: a free card is saved straight away; a moving card needs the red confirm first,
   // with the amounts from a fresh preview (balances may have changed since the tap).
@@ -168,6 +179,7 @@ export default function GiveCardScreen() {
       p_uid: uid,
       p_parents: hasParents ? null : parentsForServer(parents),
       p_move: move,
+      p_recharge: showFee ? recharge : null,
     });
     setConfirmBox(null);
     if (error) {
@@ -177,6 +189,7 @@ export default function GiveCardScreen() {
     const r = data as CardResult;
     if (!r.ok) {
       setBusy(false);
+      if (r.error === 'recharge_needed') reloadFee(); // the fee may have changed meanwhile
       if (r.error && CARD_PROBLEM_CODES.includes(r.error)) {
         setPreview(null);
         setUid(null);
@@ -266,7 +279,17 @@ export default function GiveCardScreen() {
         </Card>
       )}
 
-      {hasParents ? null : <ParentsForm parents={parents} onChange={setParents} editable={!busy && !done} />}
+      {hasParents ? null : <ParentsForm parents={parents} onChange={setParents} editable={!busy && !done} fee={fee ?? 0} />}
+      {showFee && preview ? (
+        <FeeRecharge
+          fee={fee!}
+          parentCount={parents.length}
+          balance={feeBalance}
+          value={recharge}
+          onChange={setRecharge}
+          editable={!busy && !done}
+        />
+      ) : null}
 
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
       <Button title="Give card" onPress={onGive} disabled={!canGive} busy={busy && !confirmBox} />
