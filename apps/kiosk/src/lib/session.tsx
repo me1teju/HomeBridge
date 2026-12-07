@@ -21,8 +21,11 @@ export type Notice = {
   created_at: string;
   read: boolean; // the student has opened the Messages screen since it came
 };
+// Call prices right now, set by super users (2026-12-07). 0 = free. Missing on an older server.
+export type Prices = { video: number; audio: number; free: boolean };
 export type StudentView = {
   student: { code: string; name: string; balance: number };
+  prices?: Prices;
   contacts: Contact[];
   notifications: Notice[]; // all of the last 7 days
   unread: number; // shown on the home screen
