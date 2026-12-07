@@ -12,7 +12,7 @@
 //   * remembers which card is on the phone right now, and tells subscribers when it is
 //     taken away (correction list item 4: the card must stay on the phone during an action)
 // It listens only while the app is on screen (AppState), and recovers quietly from errors.
-import { AppState, Platform, ToastAndroid, Vibration, type AppStateStatus } from 'react-native';
+import { AppState, Linking, Platform, ToastAndroid, Vibration, type AppStateStatus } from 'react-native';
 import { isValidUid, normalizeUid } from './cardUid';
 import { getNfcDevice } from './nfcDevice';
 
@@ -142,8 +142,18 @@ export async function isEnabled(): Promise<boolean> {
   return device ? device.isEnabled() : false;
 }
 
-/** Open the phone's NFC settings (so the user can switch NFC on). */
+/**
+ * Let the user switch NFC on. Android 10+ has a small NFC panel with the On/Off switch, shown over
+ * the app (owner 2026-12-07: the full NFC settings page opened a different page on some phones,
+ * where NFC couldn't be switched on). Older phones, or if the panel can't open: the settings page.
+ */
 export async function openNfcSettings(): Promise<void> {
+  if (Platform.OS === 'android' && Number(Platform.Version) >= 29) {
+    try {
+      await Linking.sendIntent('android.settings.panel.action.NFC');
+      return;
+    } catch {}
+  }
   if (device) await device.openSettings();
 }
 
