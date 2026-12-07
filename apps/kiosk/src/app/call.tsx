@@ -324,7 +324,9 @@ export default function CallScreen() {
   const serverNow = now + offset.current;
   const talkSecs = connected && status?.connected_at ? (serverNow - new Date(status.connected_at).getTime()) / 1000 : 0;
   const ringLeft = RING_SECONDS - (Date.now() - startedAt.current) / 1000; // countdown while ringing
-  const low = status ? Number(status.balance) <= LOW_BALANCE : false;
+  // Free call (price 0, fixed when the call started): no balance warnings.
+  const freeCall = status ? Number(status.base_rate ?? status.rate) === 0 : false;
+  const low = status && !freeCall ? Number(status.balance) <= LOW_BALANCE : false;
 
   // Conference: who's invited, and which of the student's contacts can still be added
   // (everyone not ringing or in the call right now).
@@ -380,7 +382,7 @@ export default function CallScreen() {
         ) : null}
         {status ? (
           <Text style={[styles.balance, low && styles.balanceLow]}>
-            {tokens(status.balance)} tokens left · {tokens(status.rate)}/min
+            {freeCall ? 'Free call' : `${tokens(status.balance)} tokens left · ${tokens(status.rate)}/min`}
           </Text>
         ) : null}
         {low && connected ? (
@@ -416,9 +418,9 @@ export default function CallScreen() {
             {/* Each family member has their own meter: base_rate a minute from the moment they join
                 (server: charge_due_minutes). rate = all meters together right now. */}
             <Text style={styles.pickerSub}>
-              Each person costs {tokens(status?.base_rate ?? status?.rate ?? 0)} tokens a minute, counted from the
-              moment they answer. Now the call costs {tokens(status?.rate ?? 0)} tokens a minute; with one more person
-              it costs {tokens((status?.rate ?? 0) + (status?.base_rate ?? status?.rate ?? 0))} tokens a minute.
+              {freeCall
+                ? 'This call is free, also for everyone you add.'
+                : `Each person costs ${tokens(status?.base_rate ?? status?.rate ?? 0)} tokens a minute, counted from the moment they answer. Now the call costs ${tokens(status?.rate ?? 0)} tokens a minute; with one more person it costs ${tokens((status?.rate ?? 0) + (status?.base_rate ?? status?.rate ?? 0))} tokens a minute.`}
             </Text>
             {addable.map((c) => (
               <Pressable

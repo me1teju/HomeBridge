@@ -2,12 +2,25 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useSession, type Contact } from '@/lib/session';
+import { useSession, type Contact, type Prices } from '@/lib/session';
 import { colors, radius } from '@/lib/theme';
 
 const LOW_BALANCE = 20; // same warning level as during calls
 
-// Balances can be x.5 (video costs 2.5 tokens a minute).
+// Balances can be x.5 (prices like 2.5 tokens a minute).
+// Prices come from the server with the student's data (set by super users, refreshed every 15 s);
+// the server checks them again when a call starts, and the price is fixed for that call.
+const FALLBACK_PRICES: Prices = { video: 2.5, audio: 2, free: false }; // only if the server sends none
+
+// "Video call: 2.5 tokens/min · Audio call: free"
+function priceLine(p: Prices) {
+  const video = Number(p.video);
+  const audio = Number(p.audio);
+  if (p.free || (video === 0 && audio === 0)) return 'Calls are free right now';
+  const one = (label: string, n: number) => `${label}: ${n === 0 ? 'free' : `${prettyTokens(n)} tokens/min`}`;
+  return `${one('Video call', video)} · ${one('Audio call', audio)}`;
+}
+
 // "+919876543210" → "98765 43210"
 function prettyPhone(phone: string) {
   const d = phone.replace(/^\+91/, '');
@@ -26,6 +39,10 @@ export default function HomeScreen() {
   const { student, contacts } = session;
   const unread = Number(session.unread ?? 0); // only new messages count on this screen
   const balance = Number(student.balance);
+  const prices = session.prices ?? FALLBACK_PRICES;
+  // No "balance is low" warning while calls are free (nothing to pay).
+  const free = prices.free || (Number(prices.video) === 0 && Number(prices.audio) === 0);
+  const low = balance < LOW_BALANCE && !free;
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -48,13 +65,13 @@ export default function HomeScreen() {
         </View>
 
         {/* Balance */}
-        <View style={[styles.balanceCard, balance < LOW_BALANCE && styles.balanceLow]}>
+        <View style={[styles.balanceCard, low && styles.balanceLow]}>
           <Text style={styles.balanceLabel}>Your balance</Text>
-          <Text style={[styles.balance, balance < LOW_BALANCE && { color: colors.danger }]}>
+          <Text style={[styles.balance, low && { color: colors.danger }]}>
             {prettyTokens(balance)} <Text style={styles.tokens}>tokens</Text>
           </Text>
-          <Text style={styles.rates}>Video call: 2.5 tokens/min · Audio call: 2 tokens/min</Text>
-          {balance < LOW_BALANCE ? (
+          <Text style={styles.rates}>{priceLine(prices)}</Text>
+          {low ? (
             <Text style={styles.lowText}>Balance is low. Please recharge with the operator.</Text>
           ) : null}
         </View>
@@ -83,14 +100,14 @@ export default function HomeScreen() {
         ) : (
           [...contacts]
             .sort((a, b) => a.slot - b.slot)
-            .map((c) => <ContactCard key={c.slot} contact={c} balance={balance} />)
+            .map((c) => <ContactCard key={c.slot} contact={c} balance={balance} prices={prices} />)
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function ContactCard({ contact, balance }: { contact: Contact; balance: number }) {
+function ContactCard({ contact, balance, prices }: { contact: Contact; balance: number; prices: Prices }) {
   const { slot } = contact;
   return (
     <View style={styles.contact}>
@@ -104,8 +121,8 @@ function ContactCard({ contact, balance }: { contact: Contact; balance: number }
       </View>
       {/* Call buttons: greyed out if the balance can't pay the first minute */}
       <View style={styles.callButtons}>
-        <CallButton label="Video" enabled={balance >= 2.5} onPress={() => startCall(slot, 'video')} />
-        <CallButton label="Audio" enabled={balance >= 2} onPress={() => startCall(slot, 'audio')} />
+        <CallButton label="Video" enabled={balance >= Number(prices.video)} onPress={() => startCall(slot, 'video')} />
+        <CallButton label="Audio" enabled={balance >= Number(prices.audio)} onPress={() => startCall(slot, 'audio')} />
       </View>
     </View>
   );
