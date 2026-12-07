@@ -1,10 +1,11 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect, type Href } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeCardTaps, NfcOffStrip, NoCardButton } from '@/components/HomeCards';
 import { useAuth } from '@/lib/auth';
+import { alertText, loadOpenAlerts, type LimitAlert } from '@/lib/rechargeLimits';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { versionText } from '@/lib/version';
@@ -16,6 +17,7 @@ const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
   { title: 'Kiosks', note: 'Add, assign to zones, unlock PINs, on/off', href: '/kiosks' as Href },
   { title: 'Insights', note: 'Money and kiosks: where things slow down', href: '/insights' as Href },
+  { title: 'Recharge limits', note: 'Daily limits per campus, alerts, allow more', href: '/recharge-limits' as Href },
 ];
 
 type TodayRow = { amount: number; recharge_reversals: { id: number } | { id: number }[] | null };
@@ -31,6 +33,20 @@ export default function HomeScreen() {
   const { staff, signOut } = useAuth();
   const [today, setToday] = useState<{ count: number; total: number } | null>(null);
   const [health, setHealth] = useState<BalanceHealth | null>(null);
+  const [limitAlerts, setLimitAlerts] = useState<LimitAlert[]>([]);
+
+  // Recharge-limit alerts (2026-12-07): load now and every minute while the app is open,
+  // so a paused campus shows up without leaving Home.
+  const loadLimitAlerts = useCallback(() => {
+    loadOpenAlerts().then(({ alerts, error }) => {
+      if (!error) setLimitAlerts(alerts);
+    });
+  }, []);
+  useEffect(() => {
+    if (!staff) return;
+    const t = setInterval(loadLimitAlerts, 60_000);
+    return () => clearInterval(t);
+  }, [staff, loadLimitAlerts]);
 
   // All recharges since midnight by every zone and super user, not undone (super users can read them all).
   // Reloads every time Home is shown again, e.g. after a recharge.
@@ -49,13 +65,14 @@ export default function HomeScreen() {
           const counted = ((data ?? []) as TodayRow[]).filter((r) => !isReverted(r));
           setToday({ count: counted.length, total: counted.reduce((sum, r) => sum + r.amount, 0) });
         });
+      loadLimitAlerts();
       supabase.rpc('super_balance_status').then(({ data, error }) => {
         if (!cancelled && !error) setHealth(data as BalanceHealth);
       });
       return () => {
         cancelled = true;
       };
-    }, [staff]),
+    }, [staff, loadLimitAlerts]),
   );
 
   if (!staff) return null;
@@ -92,6 +109,7 @@ export default function HomeScreen() {
         </Pressable>
 
         {health ? <BalanceLine health={health} /> : null}
+        <LimitAlertsBanner alerts={limitAlerts} />
 
         {/* Cards: tap a student's card to recharge (every campus); new cards; students without one */}
         <NfcOffStrip />
@@ -112,6 +130,34 @@ export default function HomeScreen() {
         <Text style={styles.version}>{versionText()}</Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+// Recharge-limit alerts: red box when a campus is paused, plain box for "reached the
+// alert limit". Shows at most 3; tap → Recharge limits screen (allow more / keep paused / OK).
+function LimitAlertsBanner({ alerts }: { alerts: LimitAlert[] }) {
+  if (alerts.length === 0) return null;
+  const paused = alerts.filter((a) => a.kind === 'stopped').length;
+  return (
+    <Pressable
+      onPress={() => router.push('/recharge-limits' as Href)}
+      style={({ pressed }) => [styles.limitBox, paused > 0 && styles.limitBoxPaused, pressed && { opacity: 0.6 }]}
+      accessibilityRole="button">
+      <View style={styles.limitHead}>
+        <MaterialIcons name="warning" size={18} color={paused > 0 ? colors.danger : colors.text} />
+        <Text style={[styles.limitTitle, paused > 0 && { color: colors.danger }]}>
+          {paused > 0
+            ? `${paused} campus${paused === 1 ? '' : 'es'} can't recharge: tap to allow more`
+            : `Recharge alert${alerts.length === 1 ? '' : 's'}: tap to see`}
+        </Text>
+      </View>
+      {alerts.slice(0, 3).map((a) => (
+        <Text key={a.id} style={styles.limitLine}>
+          • {alertText(a)}
+        </Text>
+      ))}
+      {alerts.length > 3 ? <Text style={styles.limitLine}>…and {alerts.length - 3} more</Text> : null}
+    </Pressable>
   );
 }
 
@@ -139,6 +185,18 @@ function BalanceLine({ health }: { health: BalanceHealth }) {
 }
 
 const styles = StyleSheet.create({
+  limitBox: {
+    marginBottom: 16,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  limitBoxPaused: { borderColor: '#f3c4c4', backgroundColor: colors.dangerBg },
+  limitHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+  limitTitle: { flex: 1, fontSize: 14, fontWeight: '700', color: colors.text },
+  limitLine: { fontSize: 13, color: colors.text, marginTop: 2 },
   balance: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -6, marginBottom: 16, paddingHorizontal: 4 },
   balanceBad: {
     marginTop: -4,

@@ -47,6 +47,7 @@ The product description: who uses each app, its features and screens. Moved out 
 - **Campuses:** add a campus (Campus ID + name + 6-digit PIN), edit it, view or change its PIN, block or unblock it, and remove it (its kiosks are moved to another campus or left unassigned). Changing the PIN, blocking or removing logs that campus out everywhere.
 - **Kiosks:** add, rename, assign to a campus, set unlock PINs, make pairing codes, switch off/on (one at a time or all of one campus's).
 - **Super users:** make super users active or inactive.
+- **Recharge limits (2026-12-07):** two daily limits for every campus (alert at / stop above), alerts on Home, "Allow more today" or "Keep paused" for a paused campus, and today's total on each campus page.
 - Trends and analysis (later; the menu tile shows "Coming soon").
 
 **Screens**
