@@ -303,7 +303,8 @@ function ContactSlot({
     setError(null);
     // A new or different number costs the fee (when it's on); only a new name is free.
     const newNumber = !contact || contact.phone !== `+91${phone}`;
-    if (fee && newNumber) {
+    // Too few tokens: no cost pop-up; the server answers (refuses, or a free 5-minute fix).
+    if (fee && newNumber && balance >= fee) {
       const ok = await confirm(
         contact ? 'Change this number?' : 'Add this contact?',
         `This costs ${fee} tokens (free if you are fixing a number added in the last ${FEE_UNDO_MINUTES} minutes).\n` +
