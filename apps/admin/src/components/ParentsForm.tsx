@@ -3,16 +3,18 @@ import { Button, Card, Field } from '@/components/ui';
 import { MAX_NEW_PARENTS, type ParentInput } from '@/lib/cards';
 import { colors } from '@/lib/theme';
 
-// 1 to 3 parent contacts, saved free together with a card (same checks as a contact slot:
-// a name and exactly 10 digits).
+// 1 to 3 parent contacts, saved together with a card (same checks as a contact slot:
+// a name and exactly 10 digits). Free, unless the contact fee is on (fee > 0).
 export function ParentsForm({
   parents,
   onChange,
   editable,
+  fee = 0,
 }: {
   parents: ParentInput[];
   onChange: (list: ParentInput[]) => void;
   editable: boolean;
+  fee?: number;
 }) {
   const set = (i: number, change: Partial<ParentInput>) =>
     onChange(parents.map((p, j) => (j === i ? { ...p, ...change } : p)));
@@ -20,7 +22,9 @@ export function ParentsForm({
   return (
     <Card title={`Parent contacts (1 to ${MAX_NEW_PARENTS})`}>
       <Text style={styles.muted}>
-        This student has no parent contacts yet. Adding them now is free; more can be added later on the student's page.
+        This student has no parent contacts yet.{' '}
+        {fee > 0 ? `Each one costs ${fee} tokens (see below).` : 'Adding them now is free.'} More can be added later on
+        the student's page.
       </Text>
       {parents.map((p, i) => (
         <View key={i} style={styles.parent}>

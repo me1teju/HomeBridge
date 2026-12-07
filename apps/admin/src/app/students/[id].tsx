@@ -1,19 +1,24 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useContactFee } from '@/components/ContactFee';
 import { RechargeCard } from '@/components/RechargeCard';
 import { StudentCardSection } from '@/components/StudentCardSection';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import { prettyPhone, prettyTokens, type Contact, type Student } from '@/lib/types';
+import { feeReversal, prettyPhone, prettyTokens, type Contact, type ContactFee, type Student } from '@/lib/types';
+
+const FEE_UNDO_MINUTES = 5; // must match revert_contact_fee() and the free number fix in set_student_contact()
 
 export default function StudentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [student, setStudent] = useState<Student | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [notFound, setNotFound] = useState(false);
+  // Parent contact fee (2026-12-07): 0 = free. Super users switch it on/off.
+  const { fee, reload: reloadFee } = useContactFee();
 
   const load = useCallback(async () => {
     const [s, c] = await Promise.all([
@@ -84,7 +89,10 @@ export default function StudentScreen() {
 
       <Card title="Contacts (up to 5)">
         <Text style={styles.help}>
-          These are the only numbers this student can call. Adding or changing a contact is free.
+          These are the only numbers this student can call.{' '}
+          {fee
+            ? `Adding a contact or changing its number costs ${fee} tokens (changing only the name is free; a wrong number can be fixed for free within ${FEE_UNDO_MINUTES} minutes).`
+            : 'Adding or changing a contact is free.'}
         </Text>
         {([1, 2, 3, 4, 5] as const).map((slot) => (
           <ContactSlot
@@ -93,13 +101,84 @@ export default function StudentScreen() {
             slot={slot}
             contact={contacts.find((c) => c.slot === slot)}
             onSaved={load}
+            fee={fee}
+            balance={Number(student.balance)}
+            onFeeChanged={reloadFee}
           />
         ))}
+        <FeesUndo studentId={student.id} contacts={contacts} onChanged={load} />
       </Card>
 
       <BlockCard student={student} onSaved={load} />
       <DeleteCard student={student} />
     </Page>
+  );
+}
+
+// ---- Contact fees that can still be undone (5 minutes) -----------------------
+// Undo gives the tokens back and puts the contact back as it was before the fee
+// (server: revert_contact_fee; a campus can undo only its own fees).
+function FeesUndo({ studentId, contacts, onChanged }: { studentId: string; contacts: Contact[]; onChanged: () => void }) {
+  const [fees, setFees] = useState<ContactFee[]>([]);
+  const [now, setNow] = useState(Date.now());
+  const [undoing, setUndoing] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reload when the contacts change (a save or an undo), and tick every 20 s so expired ones go.
+  useEffect(() => {
+    const since = new Date(Date.now() - FEE_UNDO_MINUTES * 60 * 1000).toISOString();
+    supabase
+      .from('contact_fees')
+      .select('*, contact_fee_reversals(id, staff_name, created_at)')
+      .eq('student_id', studentId)
+      .gt('amount', 0)
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .then(({ data }) => setFees(((data ?? []) as ContactFee[]).filter((f) => !feeReversal(f))));
+  }, [studentId, contacts]);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const open = fees.filter((f) => now - new Date(f.created_at).getTime() < FEE_UNDO_MINUTES * 60 * 1000);
+  if (open.length === 0) return null;
+
+  async function onUndo(f: ContactFee) {
+    const ok = await confirm(
+      `Undo the ${f.amount}-token fee?`,
+      `${f.amount} tokens go back to the student. Contact ${f.slot} goes back to ${
+        f.previous_phone ? `${f.previous_contact_name} (${prettyPhone(f.previous_phone)})` : 'empty'
+      }.`,
+      'Undo',
+    );
+    if (!ok) return;
+    setUndoing(f.id);
+    setError(null);
+    const { error } = await supabase.rpc('revert_contact_fee', { p_fee_id: f.id });
+    setUndoing(null);
+    if (error) return setError(error.message);
+    onChanged();
+  }
+
+  return (
+    <View style={styles.fees}>
+      <Text style={styles.feesTitle}>Contact fees (can be undone for {FEE_UNDO_MINUTES} minutes)</Text>
+      {open.map((f) => (
+        <View key={f.id} style={styles.feeRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.feeText}>
+              Contact {f.slot}: {f.contact_name} · {f.amount} tokens
+            </Text>
+            <Text style={styles.feeSub}>
+              {new Date(f.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} by {f.staff_name}
+            </Text>
+          </View>
+          <Button title="Undo" variant="danger" onPress={() => onUndo(f)} busy={undoing === f.id} disabled={undoing !== null} />
+        </View>
+      ))}
+      <Message text={error} />
+    </View>
   );
 }
 
@@ -148,11 +227,17 @@ function ContactSlot({
   slot,
   contact,
   onSaved,
+  fee,
+  balance,
+  onFeeChanged,
 }: {
   studentId: string;
   slot: 1 | 2 | 3 | 4 | 5;
   contact?: Contact;
   onSaved: () => void;
+  fee: number | null; // null = still loading
+  balance: number;
+  onFeeChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
@@ -170,20 +255,35 @@ function ContactSlot({
   // The number must be exactly 10 digits (the server checks the same). The box only
   // accepts digits, so counting its length is enough.
   const phoneOk = phone.length === 10;
-  const canSave = !!name.trim() && phoneOk;
+  const canSave = !!name.trim() && phoneOk && fee !== null;
 
   async function onSave() {
     if (!canSave || busy) return; // Enter on the keyboard can't skip the check either
     setError(null);
+    // A new or different number costs the fee (when it's on); only a new name is free.
+    const newNumber = !contact || contact.phone !== `+91${phone}`;
+    if (fee && newNumber) {
+      const ok = await confirm(
+        contact ? 'Change this number?' : 'Add this contact?',
+        `This costs ${fee} tokens (free if you are fixing a number added in the last ${FEE_UNDO_MINUTES} minutes).\n` +
+          `Balance: ${prettyTokens(balance)} → ${prettyTokens(balance - fee)} tokens.`,
+        contact ? 'Change' : 'Add',
+      );
+      if (!ok) return;
+    }
     setBusy(true);
     const { error } = await supabase.rpc('set_student_contact', {
       p_student_id: studentId,
       p_slot: slot,
       p_contact_name: name,
       p_phone: phone,
+      p_expected_fee: fee, // the server refuses if the fee changed since this screen got it
     });
     setBusy(false);
-    if (error) return setError(error.message);
+    if (error) {
+      if (error.message.startsWith('The contact fee is now')) onFeeChanged();
+      return setError(error.message);
+    }
     setEditing(false);
     onSaved();
   }

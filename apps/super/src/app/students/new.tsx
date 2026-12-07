@@ -3,6 +3,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { OperatorSelect } from '@/components/OperatorSelect';
+import { FeeRecharge, feeNeed, useContactFee } from '@/components/ContactFee';
 import { Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
@@ -74,6 +75,10 @@ export default function NewStudentScreen() {
   const [done, setDone] = useState(false);
 
   const nfc = useNfcState();
+  // Contact fee (2026-12-07): when on, the parents cost tokens and a new student has 0, so the
+  // first recharge is taken on this screen, in the same save.
+  const { fee, reload: reloadFee } = useContactFee();
+  const [recharge, setRecharge] = useState<number | null>(null);
 
   // From the card tap until the student is saved, the card must stay on the phone
   // (correction list item 4): taken away → the action stops and the app goes back to Home.
@@ -143,9 +148,21 @@ export default function NewStudentScreen() {
   }
 
   const parentsForServer = () => parents.map((p) => ({ name: p.name.trim(), phone: p.phone }));
+  const feeOn = (fee ?? 0) > 0;
+  const missing = feeOn ? feeNeed(fee!, parents.length, 0) : 0; // a new student has 0 tokens
+  const feeOk = fee !== null && (recharge ?? 0) >= missing;
 
   async function onSave() {
-    if (step.kind !== 'form' || !canSave || busy) return; // also blocks Enter and double taps
+    if (step.kind !== 'form' || !canSave || !feeOk || busy) return; // also blocks Enter and double taps
+    if (feeOn && recharge) {
+      const ok = await confirm(
+        `Recharge ${recharge} tokens?`,
+        `Collect ₹${recharge} in cash first.\nParents: ${fee! * parents.length} tokens (${fee} each).\n` +
+          `The new student will have ${prettyTokens(recharge - fee! * parents.length)} tokens.`,
+        `Recharge ${recharge}`,
+      );
+      if (!ok) return;
+    }
     if (!isCardOnPhone(step.uid)) return goHomeCardRemoved(); // card must still be on the phone
     setBusy(true);
     setFormMsg(null);
@@ -159,6 +176,7 @@ export default function NewStudentScreen() {
       p_uid: step.uid,
       p_parents: parentsForServer(),
       p_move: step.moveFrom !== null,
+      p_recharge: feeOn ? recharge : null,
     });
     if (error) {
       setBusy(false);
@@ -167,6 +185,7 @@ export default function NewStudentScreen() {
     const r = data as CardResult;
     if (!r.ok) {
       setBusy(false);
+      if (r.error === 'recharge_needed') reloadFee(); // the fee may have changed meanwhile
       if (r.error && CARD_PROBLEMS.includes(r.error)) return cardProblem(cardProblemText(r));
       if (r.error === 'student_exists_without_card') setExisting(ownerOf(r));
       return setFormMsg({ text: r.message ?? 'Could not save.', ok: false });
@@ -209,6 +228,7 @@ export default function NewStudentScreen() {
       p_uid: step.uid,
       p_parents: hasParents ? null : parentsForServer(),
       p_move: step.moveFrom !== null,
+      p_recharge: feeOn && !hasParents ? recharge : null, // the server says if it isn't enough
     });
     if (error) {
       setBusy(false);
@@ -348,7 +368,9 @@ export default function NewStudentScreen() {
 
       <Card title={`Parent contacts (1 to ${MAX_PARENTS})`}>
         <Text style={styles.muted}>
-          The numbers this student can call. Adding them now is free; more can be added later on the student's page.
+          The numbers this student can call.{' '}
+          {feeOn ? `Each one costs ${fee} tokens (see below).` : 'Adding them now is free.'} More can be added later on
+          the student's page.
         </Text>
         {parents.map((p, i) => (
           <View key={i} style={styles.parent}>
@@ -391,11 +413,22 @@ export default function NewStudentScreen() {
         ) : null}
       </Card>
 
+      {feeOn ? (
+        <FeeRecharge
+          fee={fee!}
+          parentCount={parents.length}
+          balance={0}
+          value={recharge}
+          onChange={setRecharge}
+          editable={!busy && !done}
+        />
+      ) : null}
+
       {formMsg ? <Message text={formMsg.text} kind={formMsg.ok ? 'success' : 'error'} /> : null}
       {existing && !done ? (
         <Button title={`Give this card to ${existing.name} instead`} onPress={giveToExisting} busy={busy} />
       ) : null}
-      <Button title="Add student" onPress={onSave} disabled={!canSave || busy} busy={busy} />
+      <Button title="Add student" onPress={onSave} disabled={!canSave || !feeOk || busy} busy={busy} />
     </Page>
   );
 }
