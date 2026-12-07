@@ -2,6 +2,7 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge, Button, Card, Message, Page } from '@/components/ui';
+import { DatePickerField } from '@/components/DatePickerField';
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
@@ -112,7 +113,7 @@ function rangeBounds(range: Range, from: string, to: string): { start: string | 
   if (range === 'custom') {
     const a = parseDay(from);
     const b = parseDay(to);
-    if (!a || !b) return { start: null, end: null, problem: 'Type both dates as DD-MM-YYYY, e.g. 01-12-2026.' };
+    if (!a || !b) return { start: null, end: null, problem: 'Choose both dates.' };
     if (a > b) return { start: null, end: null, problem: 'The "From" date must be on or before the "To" date.' };
     b.setDate(b.getDate() + 1); // up to the end of the "To" day
     return { start: a.toISOString(), end: b.toISOString() };
@@ -339,30 +340,9 @@ export default function HistoryScreen() {
       </View>
       {range === 'custom' ? (
         <View style={styles.dates}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.dateLabel}>From</Text>
-            <TextInput
-              style={styles.dateInput}
-              value={customFrom}
-              onChangeText={setCustomFrom}
-              placeholder="DD-MM-YYYY"
-              placeholderTextColor={colors.muted}
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.dateLabel}>To</Text>
-            <TextInput
-              style={styles.dateInput}
-              value={customTo}
-              onChangeText={setCustomTo}
-              placeholder="DD-MM-YYYY"
-              placeholderTextColor={colors.muted}
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
-            />
-          </View>
+          {/* Tap to pick from a calendar (owner 2026-12-07; was typed as DD-MM-YYYY) */}
+          <DatePickerField label="From" value={customFrom} onChange={setCustomFrom} />
+          <DatePickerField label="To" value={customTo} onChange={setCustomTo} />
         </View>
       ) : null}
       {problem ? <Text style={styles.problem}>{problem}</Text> : null}
