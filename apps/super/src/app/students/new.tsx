@@ -6,6 +6,7 @@ import { OperatorSelect } from '@/components/OperatorSelect';
 import { FeeRecharge, feeNeed, useContactFee } from '@/components/ContactFee';
 import { Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
+import { sayRecharge } from '@/lib/speak';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens } from '@/lib/types';
@@ -192,6 +193,7 @@ export default function NewStudentScreen() {
     }
     setDone(true);
     setFormMsg({ text: '✓ Student added, card linked.', ok: true });
+    if (feeOn && recharge) sayRecharge(recharge, Number(r.balance ?? 0)); // balance after the parents' fees
     // Open the new student's page (recharge, contacts…).
     setTimeout(() => router.replace({ pathname: '/students/[id]', params: { id: r.student_id! } }), 900);
   }
