@@ -11,12 +11,15 @@ import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import * as Ring from '../../modules/call-ring';
 import {
   areNotificationsOn,
+  askNotifications,
+  batteryApplies,
   canRingFullScreen,
   isBatteryDone,
   openBatterySettings,
   openFullScreenSettings,
   openNotificationSettings,
 } from './incoming';
+import type { StringKey } from './strings';
 import { supabase } from './supabase';
 
 export const SETUP_SUPPORTED = Ring.available;
@@ -31,15 +34,15 @@ export async function markSetupSeen() {
 }
 
 // ---- The steps ----
-// In this order. Bluetooth is optional (only for Bluetooth earphones).
-// iPhone needs only the first two: it has no battery killers, lock-screen
+// In this order. "permissions" is one page for everything the phone can ask with
+// its own pop-ups (notifications, camera + microphone, Bluetooth earphones): one
+// tap shows them one after another (2026-12-06, so parents see fewer pages).
+// The rest need a settings page each.
+// iPhone needs only "permissions": it has no battery killers, lock-screen
 // switches or Bluetooth permission, and CallKit rings on the lock screen itself.
 const isIOS = Platform.OS === 'ios';
-export type StepId = 'notifications' | 'camera' | 'bluetooth' | 'battery' | 'lockscreen' | 'fullscreen';
-export const STEP_ORDER: StepId[] = isIOS
-  ? ['notifications', 'camera']
-  : ['notifications', 'camera', 'bluetooth', 'battery', 'lockscreen', 'fullscreen'];
-export const OPTIONAL_STEPS: StepId[] = ['bluetooth'];
+export type StepId = 'permissions' | 'battery' | 'lockscreen' | 'fullscreen';
+export const STEP_ORDER: StepId[] = isIOS ? ['permissions'] : ['permissions', 'battery', 'lockscreen', 'fullscreen'];
 
 const P = PermissionsAndroid.PERMISSIONS;
 const androidVersion = Platform.OS === 'android' ? Number(Platform.Version) : 0;
@@ -48,6 +51,53 @@ const bluetoothAsked = androidVersion >= 31; // Android 12+: "Nearby devices"
 async function allowed(perms: (typeof P)[keyof typeof P][]) {
   for (const p of perms) if (!(await PermissionsAndroid.check(p))) return false;
   return true;
+}
+
+// ---- The pop-up permissions (all on the "permissions" page) ----
+// Bluetooth ("Nearby devices", Android 12+) is optional: only for Bluetooth
+// earphones. It is asked once; saying no doesn't keep the page open.
+export type PermissionId = 'notifications' | 'camera' | 'bluetooth';
+export const PERMISSIONS: PermissionId[] =
+  !isIOS && bluetoothAsked ? ['notifications', 'camera', 'bluetooth'] : ['notifications', 'camera'];
+const BLUETOOTH_ASKED_KEY = 'homebridge.bluetooth_asked';
+
+export async function isPermissionOn(id: PermissionId): Promise<boolean> {
+  try {
+    if (id === 'notifications') return await areNotificationsOn();
+    if (id === 'camera') return isIOS ? Ring.mediaPermission() === 'granted' : await allowed([P.CAMERA, P.RECORD_AUDIO]);
+    return isIOS || !bluetoothAsked || (await allowed([P.BLUETOOTH_CONNECT]));
+  } catch {
+    return true; // can't tell: don't nag
+  }
+}
+
+// Notifications + camera/microphone: without them calls can't ring or work.
+async function neededPermissionsOn() {
+  return (await isPermissionOn('notifications')) && (await isPermissionOn('camera'));
+}
+
+// The "Allow" button: the phone's own pop-ups, one after another, for whatever
+// is still off. `again` = the parent already tapped once and something is still
+// off: then, if the pop-ups didn't fix it (the phone stops asking after
+// "Don't allow" twice), open the settings page where it can be switched on.
+async function askPermissions(again: boolean) {
+  let blocked = false; // Android said it won't show the pop-up any more
+  if (!(await isPermissionOn('notifications'))) await askNotifications();
+  if (!(await isPermissionOn('camera'))) {
+    if (isIOS) await Ring.requestMedia();
+    else {
+      const r = await PermissionsAndroid.requestMultiple([P.CAMERA, P.RECORD_AUDIO]);
+      blocked = Object.values(r).includes(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN);
+    }
+  }
+  if (PERMISSIONS.includes('bluetooth') && !(await isPermissionOn('bluetooth'))) {
+    await PermissionsAndroid.request(P.BLUETOOTH_CONNECT);
+  }
+  await AsyncStorage.setItem(BLUETOOTH_ASKED_KEY, 'yes');
+
+  if ((await neededPermissionsOn()) || (!again && !blocked)) return;
+  if (!(await isPermissionOn('notifications'))) return openNotificationSettings();
+  return Linking.openSettings(); // App info: "Permissions" → Camera, Microphone
 }
 
 // Xiaomi/Redmi/POCO hide two switches in App info → "Other permissions" that are
@@ -76,18 +126,13 @@ async function openXiaomiLockScreenSettings() {
 // Is this step already done on this phone?
 export async function isStepDone(id: StepId): Promise<boolean> {
   try {
-    if (isIOS) {
-      if (id === 'notifications') return await areNotificationsOn();
-      if (id === 'camera') return Ring.mediaPermission() === 'granted';
-      return true; // Android-only steps
+    if (id === 'permissions') {
+      if (!(await neededPermissionsOn())) return false;
+      // Bluetooth: done once it's on or the parent has been asked.
+      return (await isPermissionOn('bluetooth')) || (await AsyncStorage.getItem(BLUETOOTH_ASKED_KEY)) === 'yes';
     }
+    if (isIOS) return true; // Android-only steps
     switch (id) {
-      case 'notifications':
-        return await areNotificationsOn();
-      case 'camera':
-        return await allowed([P.CAMERA, P.RECORD_AUDIO]);
-      case 'bluetooth':
-        return !bluetoothAsked || (await allowed([P.BLUETOOTH_CONNECT]));
       case 'battery':
         return await isBatteryDone(); // only asked on OnePlus/Oppo/Xiaomi/Vivo/Samsung… (they freeze apps)
       case 'lockscreen':
@@ -109,33 +154,17 @@ export async function stepsNeeded(): Promise<StepId[]> {
 
 // Something that stops calls from ringing is still off? (Bluetooth doesn't count.)
 export async function callsMayNotRing() {
+  if (!(await neededPermissionsOn())) return true;
   const left = await stepsNeeded();
-  return left.some((id) => !OPTIONAL_STEPS.includes(id));
+  return left.some((id) => id !== 'permissions');
 }
 
-// The button of each step: Android's own pop-up, or the right settings page
-// when Android won't show the pop-up any more ("Don't ask again" earlier).
-export async function doStep(id: StepId) {
-  if (isIOS) {
-    if (id === 'notifications') return openNotificationSettings();
-    // iPhone asks only once; after "Don't Allow" it must be switched on in Settings.
-    if (id === 'camera' && !(await Ring.requestMedia())) await Linking.openSettings();
-    return; // Android-only steps
-  }
+// The button of each step: the phone's own pop-ups, or the right settings page.
+// `again` = the parent tapped it before and the step is still not done.
+export async function doStep(id: StepId, again = false) {
+  if (id === 'permissions') return askPermissions(again);
+  if (isIOS) return; // Android-only steps
   switch (id) {
-    case 'notifications':
-      return openNotificationSettings(); // pop-up, or the notification settings page
-    case 'camera': {
-      const r = await PermissionsAndroid.requestMultiple([P.CAMERA, P.RECORD_AUDIO]);
-      if (Object.values(r).includes(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN)) await Linking.openSettings();
-      return;
-    }
-    case 'bluetooth': {
-      if (!bluetoothAsked) return;
-      const r = await PermissionsAndroid.request(P.BLUETOOTH_CONNECT);
-      if (r === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) await Linking.openSettings();
-      return;
-    }
     case 'battery':
       return openBatterySettings(); // the app's settings page (no pop-up on these brands)
     case 'lockscreen':
@@ -145,35 +174,79 @@ export async function doStep(id: StepId) {
   }
 }
 
+// ---- "Call settings" screen (app/call-settings.tsx, owner 2026-12-07) ----
+// Everything calls need on this phone, each On or Off, with a "Turn on" button.
+// Only what applies to this phone is listed (e.g. battery only on brands that freeze apps).
+export type CheckId = PermissionId | 'battery' | 'lockscreen' | 'fullscreen';
+export type Check = { id: CheckId; on: boolean };
+const isPermission = (id: CheckId): id is PermissionId =>
+  id === 'notifications' || id === 'camera' || id === 'bluetooth';
+
+export async function callChecks(): Promise<Check[]> {
+  const ids: CheckId[] = [...PERMISSIONS];
+  if (!isIOS) {
+    if (batteryApplies()) ids.push('battery');
+    if (isXiaomi()) ids.push('lockscreen');
+    if (androidVersion >= 34) ids.push('fullscreen'); // "full screen notifications" exists from Android 14
+  }
+  const list: Check[] = [];
+  for (const id of ids) list.push({ id, on: isPermission(id) ? await isPermissionOn(id) : await isStepDone(id) });
+  return list;
+}
+
+// "Turn on" for one line: the phone's own pop-up when it will still show one,
+// otherwise the settings page where the parent can switch it on.
+export async function turnOn(id: CheckId) {
+  if (!isPermission(id)) return doStep(id);
+  if (isIOS) {
+    if (id === 'notifications') return openNotificationSettings();
+    if (id === 'camera' && !(await Ring.requestMedia())) await Linking.openSettings();
+    return;
+  }
+  const NEVER = PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN;
+  if (id === 'notifications') {
+    // Android 13+: pop-up; older Android (or "Don't ask again"): the notification settings page.
+    const r = androidVersion >= 33 ? await PermissionsAndroid.request(P.POST_NOTIFICATIONS) : NEVER;
+    if (r === NEVER) await openNotificationSettings();
+    return;
+  }
+  if (id === 'camera') {
+    const r = await PermissionsAndroid.requestMultiple([P.CAMERA, P.RECORD_AUDIO]);
+    if (Object.values(r).includes(NEVER)) await Linking.openSettings();
+    return;
+  }
+  const r = await PermissionsAndroid.request(P.BLUETOOTH_CONNECT);
+  await AsyncStorage.setItem(BLUETOOTH_ASKED_KEY, 'yes');
+  if (r === NEVER) await Linking.openSettings();
+}
+
 // "I've done it" on a step Android can't check by itself.
 export async function confirmStep(id: StepId) {
   if (id === 'lockscreen') await AsyncStorage.setItem(LOCKSCREEN_KEY, 'yes');
 }
 
-// Where the battery switch is on this phone's brand (shown on the battery step).
-export function batteryHint() {
+// Where the battery switch is on this phone's brand (shown on the battery step;
+// the text of each is in strings.ts).
+export function batteryHint(): StringKey {
   const brand = (Device.manufacturer ?? '').toLowerCase();
-  if (brand.includes('xiaomi') || brand.includes('redmi') || brand.includes('poco'))
-    return 'Tap "Battery saver" and choose "No restrictions".';
+  if (brand.includes('xiaomi') || brand.includes('redmi') || brand.includes('poco')) return 'setup.batteryXiaomi';
   if (brand.includes('vivo') || brand.includes('iqoo'))
     // Newer vivo (tested: I2018, Android 13) shows Unrestricted/Optimized/Restricted;
     // older Funtouch versions have the "high background power" switch.
-    return 'Tap "Battery" and choose "Unrestricted" (on some phones: switch on "Allow high background power usage").';
-  if (brand.includes('samsung')) return 'Tap "Battery" and choose "Unrestricted".';
-  if (brand.includes('huawei') || brand.includes('honor'))
-    return 'Tap "Battery" (or "App launch") and choose "Manage manually", then switch everything on.';
-  // OnePlus, Oppo, Realme and others
-  return 'Tap "Battery" (or "Battery usage") and switch on "Allow background activity".';
+    return 'setup.batteryVivo';
+  if (brand.includes('samsung')) return 'setup.batterySamsung';
+  if (brand.includes('huawei') || brand.includes('honor')) return 'setup.batteryHuawei';
+  return 'setup.batteryOther'; // OnePlus, Oppo, Realme and others
 }
 
 // ---- Test call (rings through the server, exactly like a real call) ----
-// Returns an error message, or null when the server is sending it.
+// Returns an error (a strings.ts key, or the server's own message), or null when the server is sending it.
 export async function startTestCall(): Promise<string | null> {
   let token: string;
   try {
     token = await getToken(getMessaging());
   } catch {
-    return 'This phone could not connect for calls. Check the internet and try again.';
+    return 'setup.noConnect';
   }
   const { error } = await supabase.rpc('parent_start_test_call', { p_token: token });
   return error ? error.message : null;

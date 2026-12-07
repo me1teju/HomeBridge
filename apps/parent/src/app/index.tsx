@@ -1,9 +1,8 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Tour, useTour, type ViewRef } from '@/components/Tour';
 import { Message } from '@/components/ui';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
@@ -21,17 +20,6 @@ export default function HomeScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
   const t = useT();
-  const tour = useTour();
-  // Things the tour points at, and the scroll position so it can scroll to them.
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const scrollY = useRef(0);
-  const childRef = useRef<ViewRef>(null);
-  const callMeRef = useRef<ViewRef>(null);
-  const bellRef = useRef<ViewRef>(null);
-  const recentRef = useRef<ViewRef>(null);
-  const testRef = useRef<ViewRef>(null);
-  const langRef = useRef<ViewRef>(null);
-  const againRef = useRef<ViewRef>(null);
 
   // Recent calls (last 7 days), fetched by the server for this parent only.
   const [calls, setCalls] = useState<RecentCall[] | null>(null);
@@ -69,9 +57,6 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       <ScrollView
-        ref={scrollRef}
-        scrollEventThrottle={16}
-        onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -90,14 +75,13 @@ export default function HomeScreen() {
             <Text style={styles.sub}>{home.parent.phone.replace(/^\+91/, '+91 ')}</Text>
           </View>
           <Pressable
-            ref={langRef}
             onPress={() => router.push('/language')}
             style={[styles.bell, { marginRight: 10 }]}
             accessibilityRole="button"
             accessibilityLabel={t('lang.button')}>
             <MaterialIcons name="translate" size={24} color={colors.primary} />
           </Pressable>
-          <Pressable ref={bellRef} onPress={() => router.push('/notifications')} style={styles.bell}>
+          <Pressable onPress={() => router.push('/notifications')} style={styles.bell}>
             <MaterialIcons name="notifications-none" size={26} color={colors.primary} />
             {home.unread > 0 ? (
               <View style={styles.badge}>
@@ -107,7 +91,7 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {CALLS_SUPPORTED ? <CallSetupCard targetRef={testRef} /> : null}
+        {CALLS_SUPPORTED ? <CallSetupCard /> : null}
 
         {ringing.map((r) => (
           <IncomingCard key={r.call_id} call={r} onDone={() => setRinging((l) => l.filter((x) => x.call_id !== r.call_id))} />
@@ -136,18 +120,11 @@ export default function HomeScreen() {
               </View>
             ) : null}
 
-            <StudentCard student={selected} cardRef={childRef} callMeRef={callMeRef} />
+            <StudentCard student={selected} />
           </>
         )}
 
-        <View ref={recentRef} collapsable={false}>
-          <RecentCalls calls={calls} />
-        </View>
-
-        <Pressable ref={againRef} style={styles.showTour} onPress={tour.show}>
-          <MaterialIcons name="help-outline" size={20} color={colors.primary} />
-          <Text style={styles.testLinkText}>{t('home.showTour')}</Text>
-        </Pressable>
+        <RecentCalls calls={calls} />
 
         <Pressable
           style={styles.logout}
@@ -161,34 +138,15 @@ export default function HomeScreen() {
         </Pressable>
         <Text style={styles.version}>{versionText()}</Text>
       </ScrollView>
-      {/* Hidden while a call is ringing, so the Answer button is never covered */}
-      {tour.open && ringing.length === 0 ? (
-        <Tour
-          targets={{
-            child: students.length > 0 ? childRef : undefined,
-            callMe: students.length > 0 ? callMeRef : undefined,
-            bell: bellRef,
-            recent: students.length > 0 ? recentRef : undefined,
-            test: CALLS_SUPPORTED ? testRef : undefined,
-            lang: langRef,
-            again: againRef,
-          }}
-          scrollRef={scrollRef}
-          scrollY={scrollY}
-          onClose={() => {
-            tour.close();
-            scrollRef.current?.scrollTo({ y: 0, animated: true });
-          }}
-        />
-      ) : null}
     </SafeAreaView>
   );
 }
 
-// "Get ready for calls" (app/setup.tsx): a warning card while something that
-// stops calls from ringing is still off, otherwise a small "test call" link.
+// Status row at the top of home (owner, 2026-12-07): green "Calls are ready" or
+// red "Calls may not ring". Either way it opens Call settings (app/call-settings.tsx),
+// which lists what is on/off, turns things on, and has the test call.
 // Checked again whenever the home screen is shown (e.g. back from Settings).
-function CallSetupCard({ targetRef }: { targetRef: RefObject<ViewRef | null> }) {
+function CallSetupCard() {
   const [needsFix, setNeedsFix] = useState(false);
   const t = useT();
   useFocusEffect(
@@ -196,26 +154,22 @@ function CallSetupCard({ targetRef }: { targetRef: RefObject<ViewRef | null> }) 
       callsMayNotRing().then(setNeedsFix, () => {});
     }, []),
   );
-
-  if (!needsFix) {
-    return (
-      <Pressable ref={targetRef} style={styles.testLink} onPress={() => router.push({ pathname: '/setup', params: { only: 'test' } })}>
-        <MaterialIcons name="ring-volume" size={20} color={colors.primary} />
-        <Text style={styles.testLinkText}>{t('home.testCall')}</Text>
-      </Pressable>
-    );
-  }
   return (
-    <View ref={targetRef} style={styles.setup}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <MaterialIcons name="warning" size={24} color={colors.danger} />
-        <Text style={[styles.setupTitle, { flex: 1 }]}>{t('home.mayNotRing')}</Text>
+    <Pressable
+      onPress={() => router.push('/call-settings')}
+      style={({ pressed }) => [styles.status, needsFix ? styles.statusBad : styles.statusOk, pressed && { opacity: 0.7 }]}
+      accessibilityRole="button">
+      <MaterialIcons
+        name={needsFix ? 'warning' : 'check-circle'}
+        size={26}
+        color={needsFix ? colors.danger : colors.success}
+      />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.statusTitle}>{t(needsFix ? 'home.mayNotRing' : 'home.callsReady')}</Text>
+        <Text style={styles.statusSub}>{t(needsFix ? 'home.tapToFix' : 'home.callSettingsSub')}</Text>
       </View>
-      <Text style={styles.sub}>{t('home.settingOff')}</Text>
-      <Pressable style={styles.stepButton} onPress={() => router.push('/setup')}>
-        <Text style={styles.stepButtonText}>{t('home.fixNow')}</Text>
-      </Pressable>
-    </View>
+      <MaterialIcons name="chevron-right" size={28} color={colors.muted} />
+    </Pressable>
   );
 }
 
@@ -250,15 +204,7 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
   );
 }
 
-function StudentCard({
-  student,
-  cardRef,
-  callMeRef,
-}: {
-  student: Student;
-  cardRef: RefObject<ViewRef | null>;
-  callMeRef: RefObject<ViewRef | null>;
-}) {
+function StudentCard({ student }: { student: Student }) {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const t = useT();
@@ -275,7 +221,7 @@ function StudentCard({
 
   return (
     <>
-      <View ref={cardRef} style={styles.card}>
+      <View style={styles.card}>
         <Text style={styles.studentName}>{student.name}</Text>
         <Text style={styles.sub}>
           {t('home.idLine', { code: student.code, myName: student.my_name, slot: student.slot })}
@@ -285,7 +231,6 @@ function StudentCard({
 
       {/* "Call me": a message shown on the kiosk */}
       <Pressable
-        ref={callMeRef}
         disabled={busy}
         onPress={callMe}
         style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
@@ -426,26 +371,19 @@ const styles = StyleSheet.create({
   },
   // Long sentences (some languages, long names) wrap onto two lines instead of pushing the icon out.
   callMeText: { color: '#fff', fontSize: 18, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
-  setup: {
-    backgroundColor: '#fff8e6',
-    borderColor: '#f3d48a',
-    borderWidth: 1,
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     borderRadius: radius,
-    padding: 16,
+    borderWidth: 1,
+    padding: 14,
     marginBottom: 16,
   },
-  setupTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
-  stepButton: {
-    marginTop: 8,
-    alignSelf: 'flex-start',
-    backgroundColor: colors.primary,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  stepButtonText: { color: '#fff', fontWeight: '800' },
-  testLink: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginBottom: 12 },
-  testLinkText: { color: colors.primary, fontWeight: '700', fontSize: 15 },
+  statusOk: { backgroundColor: '#e6f6ed', borderColor: '#b7e4c7' },
+  statusBad: { backgroundColor: '#fff8e6', borderColor: '#f3d48a' },
+  statusTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
+  statusSub: { fontSize: 14, color: colors.muted, marginTop: 2 },
   incoming: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -464,8 +402,7 @@ const styles = StyleSheet.create({
   callName: { fontSize: 16, fontWeight: '700', color: colors.text },
   callWhen: { fontSize: 13, color: colors.muted, marginTop: 2 },
   callTime: { fontSize: 14, fontWeight: '700', color: colors.text },
-  showTour: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', marginTop: 28, padding: 10 },
-  logout: { marginTop: 8, alignSelf: 'center', padding: 10 },
+  logout: { marginTop: 28, alignSelf: 'center', padding: 10 },
   logoutText: { color: colors.danger, fontWeight: '700', fontSize: 15 },
   deleteAccount: { alignSelf: 'center', padding: 8 },
   deleteAccountText: { color: colors.muted, fontSize: 13, textDecorationLine: 'underline' },

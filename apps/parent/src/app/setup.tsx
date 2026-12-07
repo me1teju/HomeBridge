@@ -9,8 +9,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Message } from '@/components/ui';
+import { useT } from '@/lib/language';
 import {
-  OPTIONAL_STEPS,
+  PERMISSIONS,
   batteryHint,
   confirmStep,
   doStep,
@@ -20,52 +21,28 @@ import {
   onTestAnswered,
   startTestCall,
   stepsNeeded,
+  type PermissionId,
   type StepId,
 } from '@/lib/setup';
+import { STRINGS, type StringKey } from '@/lib/strings';
 import { colors, radius } from '@/lib/theme';
 
 type Page = StepId | 'test';
 type Icon = keyof typeof MaterialIcons.glyphMap;
 
-const TEXT: Record<StepId, { icon: Icon; title: string; body: string; button: string }> = {
-  notifications: {
-    icon: 'notifications-active',
-    title: 'Allow notifications',
-    body: 'So your phone rings when your child calls, and you see missed calls.',
-    button: 'Allow notifications',
-  },
-  camera: {
-    icon: 'videocam',
-    title: 'Allow camera and microphone',
-    body: 'So your child can see and hear you in calls. Hello Bheta only uses them during a call.',
-    button: 'Allow camera and microphone',
-  },
-  bluetooth: {
-    icon: 'bluetooth',
-    title: 'Bluetooth earphones (optional)',
-    body: 'Allow "Nearby devices" if you want to talk using Bluetooth earphones. You can skip this.',
-    button: 'Allow',
-  },
-  battery: {
-    icon: 'battery-charging-full',
-    title: 'Let calls ring on time',
-    body: 'Your phone stops apps in the background to save battery, so calls can ring late or not at all.',
-    button: 'Open settings',
-  },
-  lockscreen: {
-    icon: 'screen-lock-portrait',
-    title: 'Show calls on the lock screen',
-    body:
-      'Your phone hides calls behind the lock screen. Tap the button, then tap "Other permissions" and switch on ' +
-      '"Show on Lock screen" and "Open new windows while running in the background" (choose "Always allow" for each).',
-    button: 'Open settings',
-  },
-  fullscreen: {
-    icon: 'phone-in-talk',
-    title: 'Ring on the lock screen',
-    body: 'So the call screen opens even when your phone is locked. Switch on "Allow full screen notifications" for Hello Bheta.',
-    button: 'Open setting',
-  },
+// The text of each page is in strings.ts (setup.*), in every language.
+const TEXT: Record<StepId, { icon: Icon; title: StringKey; body: StringKey; button: StringKey }> = {
+  permissions: { icon: 'verified-user', title: 'setup.permTitle', body: 'setup.permText', button: 'setup.permButton' },
+  battery: { icon: 'battery-charging-full', title: 'setup.batteryTitle', body: 'setup.batteryText', button: 'setup.openSettings' },
+  lockscreen: { icon: 'screen-lock-portrait', title: 'setup.lockTitle', body: 'setup.lockText', button: 'setup.openSettings' },
+  fullscreen: { icon: 'phone-in-talk', title: 'setup.fullTitle', body: 'setup.fullText', button: 'setup.openSettings' },
+};
+
+// The rows on the "permissions" page (ticked once allowed).
+const PERMISSION_ROWS: Record<PermissionId, { icon: Icon; title: StringKey; why: StringKey }> = {
+  notifications: { icon: 'notifications-active', title: 'setup.permNotif', why: 'setup.permNotifWhy' },
+  camera: { icon: 'videocam', title: 'setup.permCamera', why: 'setup.permCameraWhy' },
+  bluetooth: { icon: 'bluetooth', title: 'setup.permBluetooth', why: 'setup.permBluetoothWhy' },
 };
 
 // Steps Android can't check: after the settings page, the parent taps "I've done it".
@@ -80,6 +57,7 @@ export default function SetupScreen() {
   const [index, setIndex] = useState(0);
   const [stillOff, setStillOff] = useState(false);
   const [busy, setBusy] = useState(false);
+  const t = useT();
 
   // Which pages this phone needs (worked out once, so "Step 2 of 4" stays put).
   useEffect(() => {
@@ -116,7 +94,7 @@ export default function SetupScreen() {
   async function pressStep(id: StepId) {
     setBusy(true);
     try {
-      await doStep(id);
+      await doStep(id, stillOff);
     } catch {}
     setBusy(false);
     if (await isStepDone(id)) next(id);
@@ -140,10 +118,10 @@ export default function SetupScreen() {
       <ScrollView contentContainerStyle={styles.body}>
         <View style={styles.topRow}>
           <Text style={styles.progress}>
-            {only === 'test' ? 'Test call' : `Get ready for calls · Step ${index + 1} of ${stepCount}`}
+            {only === 'test' ? t('setup.testOnly') : t('setup.progress', { n: index + 1, total: stepCount })}
           </Text>
           <Pressable onPress={finish} hitSlop={12}>
-            <Text style={styles.later}>{only === 'test' ? 'Close' : 'Do this later'}</Text>
+            <Text style={styles.later}>{t(only === 'test' ? 'setup.close' : 'setup.later')}</Text>
           </Pressable>
         </View>
 
@@ -154,21 +132,26 @@ export default function SetupScreen() {
             <View style={styles.iconCircle}>
               <MaterialIcons name={TEXT[page].icon} size={56} color={colors.primary} />
             </View>
-            <Text style={styles.title}>{TEXT[page].title}</Text>
-            <Text style={styles.text}>{TEXT[page].body}</Text>
-            {page === 'battery' ? <Text style={styles.hint}>{batteryHint()}</Text> : null}
+            <Text style={styles.title}>{t(TEXT[page].title)}</Text>
+            <Text style={styles.text}>{t(TEXT[page].body)}</Text>
+            {page === 'permissions' ? <PermissionList /> : null}
+            {page === 'battery' ? <Text style={styles.hint}>{t(batteryHint())}</Text> : null}
             {stillOff ? (
               <Text style={styles.hint}>
-                {CONFIRM_STEPS.includes(page)
-                  ? 'Done it? Tap "I\'ve done it". Otherwise tap the button again.'
-                  : 'It is still switched off. Tap the button again and choose "Allow".'}
+                {t(
+                  CONFIRM_STEPS.includes(page)
+                    ? 'setup.confirmHint'
+                    : page === 'permissions'
+                      ? 'setup.permStillOff'
+                      : 'setup.stillOff',
+                )}
               </Text>
             ) : null}
             <View style={styles.buttons}>
-              <Button title={TEXT[page].button} onPress={() => pressStep(page)} busy={busy} />
+              <Button title={t(TEXT[page].button)} onPress={() => pressStep(page)} busy={busy} />
               {CONFIRM_STEPS.includes(page) && stillOff ? (
                 <Button
-                  title="I've done it"
+                  title={t('setup.doneIt')}
                   variant="secondary"
                   onPress={async () => {
                     await confirmStep(page);
@@ -176,11 +159,7 @@ export default function SetupScreen() {
                   }}
                 />
               ) : null}
-              <Button
-                title={OPTIONAL_STEPS.includes(page) ? 'Skip' : 'Skip for now'}
-                variant="link"
-                onPress={() => next(page)}
-              />
+              <Button title={t('setup.skip')} variant="link" onPress={() => next(page)} />
             </View>
           </View>
         )}
@@ -189,10 +168,32 @@ export default function SetupScreen() {
   );
 }
 
+// The "permissions" page's list: what the pop-ups are for. Just information:
+// no tick circles (owner, 2026-12-07: parents tried to tap them). The Allow button does it all.
+function PermissionList() {
+  const t = useT();
+  return (
+    <View style={styles.list}>
+      {PERMISSIONS.map((id) => (
+        <View key={id} style={styles.row}>
+          <MaterialIcons name={PERMISSION_ROWS[id].icon} size={28} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rowTitle}>{t(PERMISSION_ROWS[id].title)}</Text>
+            <Text style={styles.rowWhy}>{t(PERMISSION_ROWS[id].why)}</Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 // The last page: the server rings this phone like a real call.
 function TestCallPage({ onFinish, answered }: { onFinish: () => void; answered: boolean }) {
   const [state, setState] = useState<'ready' | 'waiting' | 'done' | 'failed'>(answered ? 'done' : 'ready');
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
+  // Our own errors are strings.ts keys; the server's messages are shown as they are.
+  const errorText = error && error in STRINGS.en ? t(error as StringKey) : error;
 
   // Answer on the ringing screen → "All set!"
   useEffect(() => {
@@ -220,10 +221,10 @@ function TestCallPage({ onFinish, answered }: { onFinish: () => void; answered: 
         <View style={[styles.iconCircle, { backgroundColor: '#e6f6ed' }]}>
           <MaterialIcons name="check-circle" size={64} color={colors.success} />
         </View>
-        <Text style={styles.title}>All set!</Text>
-        <Text style={styles.text}>Calls from your child will ring on this phone.</Text>
+        <Text style={styles.title}>{t('setup.allSet')}</Text>
+        <Text style={styles.text}>{t('setup.allSetText')}</Text>
         <View style={styles.buttons}>
-          <Button title="Done" onPress={onFinish} />
+          <Button title={t('setup.done')} onPress={onFinish} />
         </View>
       </View>
     );
@@ -234,39 +235,37 @@ function TestCallPage({ onFinish, answered }: { onFinish: () => void; answered: 
       <View style={styles.iconCircle}>
         <MaterialIcons name="ring-volume" size={56} color={colors.primary} />
       </View>
-      <Text style={styles.title}>Try a test call</Text>
+      <Text style={styles.title}>{t('setup.testTitle')}</Text>
 
       {state === 'ready' ? (
         <>
-          <Text style={styles.text}>
-            We will ring your phone like a call from your child, so you know calls will reach you.
-          </Text>
-          <Message text={error} />
+          <Text style={styles.text}>{t('setup.testText')}</Text>
+          <Message text={errorText} />
           <View style={styles.buttons}>
-            <Button title="Ring my phone" onPress={ring} />
-            <Button title="Skip the test" variant="link" onPress={onFinish} />
+            <Button title={t('setup.ring')} onPress={ring} />
+            <Button title={t('setup.skipTest')} variant="link" onPress={onFinish} />
           </View>
         </>
       ) : null}
 
       {state === 'waiting' ? (
         <>
-          <Text style={styles.bigStep}>1. Lock your phone now (press the power button).</Text>
-          <Text style={styles.bigStep}>2. In about 10 seconds it will ring: "Hello Bheta test call".</Text>
-          <Text style={styles.bigStep}>3. Tap Answer.</Text>
+          <Text style={styles.bigStep}>{t('setup.step1')}</Text>
+          <Text style={styles.bigStep}>{t('setup.step2')}</Text>
+          <Text style={styles.bigStep}>{t('setup.step3')}</Text>
         </>
       ) : null}
 
       {state === 'failed' ? (
         <>
-          <Text style={styles.text}>Didn&apos;t ring? Please check:</Text>
-          <Text style={styles.bullet}>• The internet is on (Wi-Fi or mobile data).</Text>
-          <Text style={styles.bullet}>• The phone is not on silent or "Do not disturb".</Text>
-          <Text style={styles.bullet}>• You did the earlier steps (tap "Close" and open this again from the home screen).</Text>
-          <Message text={error} />
+          <Text style={styles.text}>{t('setup.noRing')}</Text>
+          <Text style={styles.bullet}>• {t('setup.check1')}</Text>
+          <Text style={styles.bullet}>• {t('setup.check2')}</Text>
+          <Text style={styles.bullet}>• {t('setup.check3')}</Text>
+          <Message text={errorText} />
           <View style={styles.buttons}>
-            <Button title="Try again" onPress={ring} />
-            <Button title="Finish anyway" variant="link" onPress={onFinish} />
+            <Button title={t('setup.tryAgain')} onPress={ring} />
+            <Button title={t('setup.finishAnyway')} variant="link" onPress={onFinish} />
           </View>
         </>
       ) : null}
@@ -302,4 +301,8 @@ const styles = StyleSheet.create({
   bigStep: { fontSize: 18, color: colors.text, fontWeight: '700', alignSelf: 'stretch', lineHeight: 26 },
   bullet: { fontSize: 16, color: colors.text, alignSelf: 'stretch', lineHeight: 23 },
   buttons: { alignSelf: 'stretch', gap: 10, marginTop: 8 },
+  list: { alignSelf: 'stretch', gap: 4, marginTop: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10 },
+  rowTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
+  rowWhy: { fontSize: 14, color: colors.muted, marginTop: 2, lineHeight: 19 },
 });

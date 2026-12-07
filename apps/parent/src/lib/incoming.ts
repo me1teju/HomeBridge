@@ -41,7 +41,11 @@ export async function isBatteryDone() {
   return true;
 }
 export async function openBatterySettings() {}
+export function batteryApplies() {
+  return false;
+}
 export async function areNotificationsOn() {
   return true;
 }
+export async function askNotifications() {}
 export async function openNotificationSettings() {}
