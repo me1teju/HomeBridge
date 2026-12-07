@@ -153,6 +153,7 @@ function Screens() {
           <Stack.Screen name="notifications" options={{ headerShown: true, title: t('notif.title') }} />
           <Stack.Screen name="call" options={{ gestureEnabled: false }} />
           <Stack.Screen name="setup" />
+          <Stack.Screen name="call-settings" options={{ headerShown: true, title: t('cs.title') }} />
           <Stack.Screen name="delete-account" />
         </Stack.Protected>
 

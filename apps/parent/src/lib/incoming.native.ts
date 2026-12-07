@@ -22,7 +22,7 @@ import {
 import * as Application from 'expo-application';
 import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Linking, Platform } from 'react-native';
+import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import * as Ring from '../../modules/call-ring';
 import { supabase } from './supabase';
 
@@ -266,6 +266,10 @@ export async function openFullScreenSettings() {
 function isSamsung() {
   return `${Device.manufacturer ?? ''} ${Device.brand ?? ''}`.toLowerCase().includes('samsung');
 }
+// Is this a brand that freezes apps (so the battery step is shown at all)?
+export function batteryApplies() {
+  return Ring.isStrictBatteryBrand() || isSamsung();
+}
 export async function isBatteryDone() {
   const strict = Ring.isStrictBatteryBrand() || isSamsung();
   if (!strict || Ring.isBatteryUnrestricted()) return true;
@@ -285,8 +289,23 @@ export async function areNotificationsOn() {
     return true;
   }
 }
+// Only the phone's "Allow notifications?" pop-up (nothing happens if it won't ask any more).
+// On Android, Firebase's requestPermission shows nothing (it just answers "allowed"),
+// so Android 13+ asks with Android's own pop-up (found on a Motorola, 2026-12-07).
+// Older Android has notifications on unless switched off in settings.
+export async function askNotifications() {
+  try {
+    if (Platform.OS === 'android') {
+      if (Number(Platform.Version) >= 33) {
+        await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+      }
+      return;
+    }
+    await requestPermission(getMessaging());
+  } catch {}
+}
 export async function openNotificationSettings() {
-  await requestPermission(getMessaging()); // shows Android's "Allow notifications?" if it still can
+  await askNotifications(); // shows Android's "Allow notifications?" if it still can
   if (Platform.OS === 'ios') {
     // iPhone asks only once; after that, HomeBridge's page in the Settings app.
     if (!(await areNotificationsOn())) await Linking.openSettings();
