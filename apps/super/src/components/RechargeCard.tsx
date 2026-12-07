@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card, Message } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
+import { sayRecharge } from '@/lib/speak';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
@@ -113,6 +114,7 @@ export function RechargeCard({
       text: `✓ Recharged ${res.recharge.amount} tokens. New balance: ${prettyTokens(Number(res.recharge.new_balance))}.`,
       ok: true,
     });
+    sayRecharge(res.recharge.amount, Number(res.recharge.new_balance)); // spoken too (owner 2026-12-07)
     loadRecent();
     onChanged(); // reload the page, so the big balance at the top updates
   }
