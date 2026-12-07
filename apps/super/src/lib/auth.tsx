@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { forgetThisPhone } from './pushAlerts';
 import { supabase } from './supabase';
 
 // The Super app is ONLY for super users (email + password, forgot password by
@@ -188,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
+    await forgetThisPhone(); // recharge-limit pushes stop reaching this phone (needs the login, so first)
     await supabase.auth.signOut();
     setStaff(null);
     setMfa(null);

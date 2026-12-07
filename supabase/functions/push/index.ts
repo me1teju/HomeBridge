@@ -7,6 +7,8 @@
 //   participant_update → same, for one person added to a conference
 //   test_call     → like incoming_call, for the parent app's setup test (8 s later)
 //   notice        → normal notification (missed call only; no token alerts to parents since 2026-12-01)
+//   limit_alert   → normal notification to every active SUPER USER's phone (2026-12-07): a campus
+//                   reached the daily recharge alert limit, or was paused at the stop limit
 // iPhones (2026-11-20): a parent whose iPhone saved a VoIP address (parent_set_voip_token)
 // rings through Apple's VoIP push instead (APNs → CallKit), once the APNS_* secrets are
 // set. Until then, and always for Android, everything goes through Firebase as before.
@@ -52,7 +54,13 @@ async function googleAccessToken(sa: ServiceAccount) {
   return cachedToken.value;
 }
 
-async function sendFcm(sa: ServiceAccount, message: Record<string, unknown>) {
+// forget: what to do when Firebase says the address is dead (default: a parent's address).
+async function sendFcm(
+  sa: ServiceAccount,
+  message: Record<string, unknown>,
+  forget: (token: string) => PromiseLike<unknown> = (token) =>
+    adminClient().from('parents').update({ push_token: null }).eq('push_token', token),
+) {
   const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await googleAccessToken(sa)}`, 'Content-Type': 'application/json' },
@@ -63,7 +71,7 @@ async function sendFcm(sa: ServiceAccount, message: Record<string, unknown>) {
     console.warn('FCM send failed', res.status, body);
     // The phone uninstalled the app or the address expired: forget it.
     if (res.status === 404 || /UNREGISTERED/.test(body)) {
-      await adminClient().from('parents').update({ push_token: null }).eq('push_token', String(message.token));
+      await forget(String(message.token));
     }
   }
   return res.ok;
@@ -252,6 +260,41 @@ Deno.serve(async (req) => {
         android: { priority: 'HIGH' },
       });
       return json({ ok, sent: ok ? 1 : 0 });
+    }
+
+    if (kind === 'limit_alert') {
+      // Recharge-limit alert for super users (Super app). Tapping it opens Recharge limits.
+      const { data } = await db.rpc('claim_limit_alert_push', { p_alert_id: id });
+      if (!data) return json({ ok: true, sent: 0 });
+      const n = (v: number) => Number(v).toLocaleString('en-IN');
+      const zone = `${data.zone} · ${data.zone_name}`;
+      const notification =
+        data.kind === 'stopped'
+          ? {
+              title: `Recharges paused: ${data.zone}`,
+              body: `${zone} tried to recharge above today's limit of ${n(data.limit_value)} tokens. Open the app to allow more or keep it paused.`,
+            }
+          : {
+              title: `Recharge alert: ${data.zone}`,
+              body: `${zone} has recharged ${n(data.total_today)} tokens today (alert at ${n(data.limit_value)}).`,
+            };
+      let sent = 0;
+      for (const token of (data.tokens ?? []) as string[]) {
+        if (
+          await sendFcm(
+            sa,
+            {
+              token,
+              notification,
+              data: { type: 'limit_alert', alert_id: String(data.alert_id) },
+              android: { priority: 'HIGH' },
+            },
+            (t) => db.rpc('forget_staff_push_token', { p_token: t }),
+          )
+        )
+          sent++;
+      }
+      return json({ ok: true, sent });
     }
 
     return json({ error: 'unknown kind' }, 400);
