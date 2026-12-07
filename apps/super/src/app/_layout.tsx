@@ -1,9 +1,11 @@
-import { Stack } from 'expo-router';
+import { router, Stack, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { CardReaderHost } from '@/components/CardReaderHost';
 import { Loading } from '@/components/ui';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { onAlertOpened, startPushAlerts } from '@/lib/pushAlerts';
 import { colors } from '@/lib/theme';
 
 function Screens() {
@@ -62,8 +64,26 @@ function Screens() {
     </Stack>
     {/* Card reader (NFC cards): listens on every screen; "Simulate card" button in test builds */}
     <CardReaderHost loggedIn={loggedIn} />
+    {loggedIn ? <PushAlerts /> : null}
     </>
   );
+}
+
+// Recharge-limit push notifications (2026-12-07), only while a super user is logged in:
+// save this phone's address, and open Recharge limits when an alert is tapped.
+function PushAlerts() {
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    startPushAlerts().then((s) => (gone ? s() : (stop = s)));
+    const stopOpen = onAlertOpened(() => router.push('/recharge-limits' as Href));
+    return () => {
+      gone = true;
+      stop?.();
+      stopOpen();
+    };
+  }, []);
+  return null;
 }
 
 export default function RootLayout() {
