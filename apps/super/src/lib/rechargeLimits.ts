@@ -101,12 +101,13 @@ export function alertText(a: LimitAlert) {
     const tries = a.refused_count === 1 ? '1 refused recharge' : `${a.refused_count} refused recharges`;
     return `${who}: recharges paused at ${tokens(a.limit_value)} tokens today (${tries})`;
   }
-  return `${who}: reached ${tokens(a.total_today)} tokens on ${dayText(a.day)} (alert at ${tokens(a.limit_value)})`;
+  return `${who}: reached ${tokens(a.total_today)} tokens ${dayText(a.day)} (alert at ${tokens(a.limit_value)})`;
 }
 
+// "today", or "on 5 Dec" for an earlier day.
 export function dayText(day: string) {
   const [y, m, d] = day.split('-').map(Number);
   const today = new Date();
   if (y === today.getFullYear() && m === today.getMonth() + 1 && d === today.getDate()) return 'today';
-  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return 'on ' + new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }

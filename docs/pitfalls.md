@@ -11,6 +11,8 @@ Things that went wrong before and how to avoid them (moved out of CLAUDE.md on 2
   - The root `.gitignore` ignores the generated folders `/apps/*/android/` and `/apps/*/ios/`, plus the gradle output of our own modules (`/apps/*/modules/*/android/build/`, which once slipped into a commit after a local compile check), but never the module source itself. A plain `android/` rule once hid `modules/kiosk-lock/android` from git and EAS, so the build had no lockdown code ("Unknown admin").
 - **Supabase**
   - The CLI needs `--yes` for anything that changes the hosted project.
+  - Every `UPDATE` / `DELETE` inside a function the apps call needs a `WHERE`, even on a one-row table: calls from the apps (PostgREST) refuse it with "UPDATE requires a WHERE clause", but the SQL tests (`supabase db query`) don't, so a test can pass while the app fails (found 2026-12-07, `super_set_recharge_limits`).
+  - `supabase migration new <name>` waits for input from the keyboard in agent shells (it copies stdin into the file); give it `</dev/null` or write the file yourself.
   - The root `.env` `SUPABASE_SECRET_KEY` is blank, so throwaway test accounts are made with SQL (`auth.users` with `extensions.crypt(pw, extensions.gen_salt('bf'))` and empty-string token columns, `auth.identities`, `parents` with a phone like `+9100000xxxxx`, which can't be a real mobile).
   - Node test scripts that import `@supabase/supabase-js` must sit inside an app folder (the root has no `node_modules`).
 - **Expo (Metro, types, native code)**
