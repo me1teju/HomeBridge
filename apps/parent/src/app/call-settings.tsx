@@ -9,25 +9,30 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui';
 import { useT } from '@/lib/language';
-import { batteryHint, callChecks, confirmStep, turnOn, type Check, type CheckId } from '@/lib/setup';
+import { batteryHint, callChecks, confirmStep, fullScreenHint, turnOn, type Check, type CheckId } from '@/lib/setup';
 import type { StringKey } from '@/lib/strings';
 import { colors, radius } from '@/lib/theme';
 
 type Icon = keyof typeof MaterialIcons.glyphMap;
 
-const ROWS: Record<CheckId, { icon: Icon; title: StringKey; text: StringKey | 'batteryHint' }> = {
+const ROWS: Record<CheckId, { icon: Icon; title: StringKey; text: StringKey | 'batteryHint' | 'fullScreenHint' }> = {
   notifications: { icon: 'notifications-active', title: 'setup.permNotif', text: 'setup.permNotifWhy' },
   camera: { icon: 'videocam', title: 'setup.permCamera', text: 'setup.permCameraWhy' },
   bluetooth: { icon: 'bluetooth', title: 'setup.permBluetooth', text: 'setup.permBluetoothWhy' },
   battery: { icon: 'battery-charging-full', title: 'setup.batteryTitle', text: 'batteryHint' },
+  autostart: { icon: 'restart-alt', title: 'setup.autostartTitle', text: 'setup.autostartText' },
   lockscreen: { icon: 'screen-lock-portrait', title: 'setup.lockTitle', text: 'setup.lockText' },
-  fullscreen: { icon: 'phone-in-talk', title: 'setup.fullTitle', text: 'setup.fullText' },
+  fullscreen: { icon: 'phone-in-talk', title: 'setup.fullTitle', text: 'fullScreenHint' },
 };
+
+// Rows whose text is an instruction ("Tap the button, then …"): shown only while
+// the row is Off. Once it is On the instruction made no sense (pitch test P8).
+const INSTRUCTION: CheckId[] = ['battery', 'autostart', 'lockscreen', 'fullscreen'];
 
 // Bluetooth earphones are optional: "Off" is shown in grey, not red.
 const OPTIONAL: CheckId[] = ['bluetooth'];
 // Android can't tell us these, so after the settings page the parent taps "I've done it".
-const CONFIRM: CheckId[] = ['battery', 'lockscreen'];
+const CONFIRM: CheckId[] = ['battery', 'autostart', 'lockscreen'];
 
 export default function CallSettingsScreen() {
   const t = useT();
@@ -85,7 +90,11 @@ export default function CallSettingsScreen() {
                 </Text>
               </View>
             </View>
-            <Text style={styles.rowText}>{t(row.text === 'batteryHint' ? batteryHint() : row.text)}</Text>
+            {on && INSTRUCTION.includes(id) ? null : (
+              <Text style={styles.rowText}>
+                {t(row.text === 'batteryHint' ? batteryHint() : row.text === 'fullScreenHint' ? fullScreenHint() : row.text)}
+              </Text>
+            )}
             {!on ? (
               <View style={styles.buttons}>
                 <Button title={t('cs.turnOn')} onPress={() => press(id)} busy={busy === id} />
@@ -94,7 +103,7 @@ export default function CallSettingsScreen() {
                     title={t('setup.doneIt')}
                     variant="secondary"
                     onPress={async () => {
-                      await confirmStep(id as 'battery' | 'lockscreen');
+                      await confirmStep(id as 'battery' | 'autostart' | 'lockscreen');
                       load();
                     }}
                   />

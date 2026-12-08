@@ -41,6 +41,8 @@ export type CallMediaProps = {
   topBarHeight?: number;
   /** Tapping the picture (not a button). */
   onTap?: () => void;
+  /** Names of family members whose connection is lost right now (empty = all fine). */
+  onLostChange?: (names: string[]) => void;
 };
 
 export default function CallMedia({
@@ -53,6 +55,7 @@ export default function CallMedia({
   showControls = true,
   onTap,
   topBarHeight = 0,
+  onLostChange,
 }: CallMediaProps) {
   // Sound goes to the plugged-in handset (3.5 mm or USB-C) if there is one,
   // otherwise to the loudspeaker. Never to the phone's small ear speaker
@@ -103,7 +106,7 @@ export default function CallMedia({
           labelBottom={(showControls ? barHeight : 0) + 8} />
       </Pressable>
       <Controls video={video} onHangUp={onHangUp} visible={showControls} onHeight={setBarHeight} />
-      <ConnectionBanner />
+      <ConnectionBanner onLostChange={onLostChange} />
     </LiveKitRoom>
   );
 }
@@ -584,21 +587,34 @@ function Round({
   );
 }
 
+// How long no sound may arrive from a (not muted) family member before we say
+// their connection is lost. Phones keep sending small packets even in silence
+// (about every 0.4 s), so a quiet parent doesn't trigger it.
+const LOST_AFTER_MS = 6000;
+
 // A message while the connection is reconnecting (weak internet), or when a
-// family member's connection is lost for a moment: without it the screen just
-// went blank for 10–30 s (2026-11-18). LiveKit reconnects by itself.
-function ConnectionBanner() {
+// family member's connection is lost: without it the screen just went blank for
+// 10–30 s (2026-11-18). LiveKit reconnects by itself.
+// Pitch test P6 (2026-12-07): LiveKit's own "connection lost" report came too
+// late or not at all (the student saw ~40 s of silence), so we also watch the
+// sound packets arriving from each family member ourselves.
+function ConnectionBanner({ onLostChange }: { onLostChange?: (names: string[]) => void }) {
   const room = useRoomContext();
-  const [text, setText] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [weak, setWeak] = useState<string[]>([]); // LiveKit says "lost"
+  const [stalled, setStalled] = useState<string[]>([]); // no sound packets for a while
+  const seen = useRef(new Map<string, { packets: number; at: number }>());
+
   useEffect(() => {
     const update = () => {
-      if (room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting) {
-        return setText('Reconnecting… the internet is slow');
-      }
-      const weak = [...room.remoteParticipants.values()]
-        .filter((p) => p.connectionQuality === ConnectionQuality.Lost)
-        .map((p) => p.name || 'Family');
-      setText(weak.length ? `${weak.join(' and ')}'s connection is weak…` : null);
+      setReconnecting(
+        room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting,
+      );
+      setWeak(
+        [...room.remoteParticipants.values()]
+          .filter((p) => p.connectionQuality === ConnectionQuality.Lost)
+          .map((p) => p.name || 'Family'),
+      );
     };
     update();
     room
@@ -612,6 +628,48 @@ function ConnectionBanner() {
         .off(RoomEvent.ParticipantDisconnected, update);
     };
   }, [room]);
+
+  // Every 2 s: are sound packets still arriving from each family member?
+  useEffect(() => {
+    let stopped = false;
+    const t = setInterval(async () => {
+      const now = Date.now();
+      const lost: string[] = [];
+      for (const p of room.remoteParticipants.values()) {
+        const pub = p.getTrackPublication(Track.Source.Microphone);
+        const track = pub?.audioTrack as { getReceiverStats?: () => Promise<{ packetsReceived?: number } | undefined> } | undefined;
+        if (!pub || pub.isMuted || !track?.getReceiverStats) {
+          seen.current.delete(p.identity); // muted or no sound track: nothing to watch
+          continue;
+        }
+        let packets: number | undefined;
+        try {
+          packets = (await track.getReceiverStats())?.packetsReceived;
+        } catch {}
+        if (packets === undefined) continue;
+        const before = seen.current.get(p.identity);
+        if (!before || packets > before.packets) seen.current.set(p.identity, { packets, at: now });
+        else if (now - before.at >= LOST_AFTER_MS) lost.push(p.name || 'Family');
+      }
+      if (!stopped) setStalled((old) => (old.join('|') === lost.join('|') ? old : lost));
+    }, 2000);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [room]);
+
+  const lostNames = [...new Set([...weak, ...stalled])];
+  const lostKey = lostNames.join('|');
+  useEffect(() => {
+    onLostChange?.(lostKey ? lostKey.split('|') : []);
+  }, [lostKey, onLostChange]);
+
+  const text = reconnecting
+    ? 'Reconnecting… the internet is slow'
+    : lostNames.length
+      ? `${lostNames.join(' and ')}'s connection was lost. Waiting for them…`
+      : null;
   if (!text) return null;
   return (
     <View pointerEvents="none" style={styles.netBanner}>
@@ -625,7 +683,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   netBanner: {
     position: 'absolute',
-    top: 150,
+    top: '38%', // below the call screen's top bar (it hid the banner at 150)
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',

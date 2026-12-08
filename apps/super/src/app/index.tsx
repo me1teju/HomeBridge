@@ -15,7 +15,7 @@ import { versionText } from '@/lib/version';
 const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Campuses', note: 'Campus IDs and PINs: add, edit, block, remove', href: '/zones' as Href },
   { title: 'Students', note: 'Find a student to recharge, edit, block, contacts', href: '/students' as Href },
-  { title: 'Kiosks', note: 'Add, assign to zones, unlock PINs, on/off', href: '/kiosks' as Href },
+  { title: 'Kiosks', note: 'Add, assign to campuses, unlock PINs, on/off', href: '/kiosks' as Href },
   { title: 'Insights', note: 'Money and kiosks: where things slow down', href: '/insights' as Href },
   { title: 'Token rules', note: 'Recharge limits and alerts, contact fee, call prices', href: '/recharge-limits' as Href },
 ];

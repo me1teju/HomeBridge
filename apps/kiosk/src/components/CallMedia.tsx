@@ -32,6 +32,8 @@ export type CallMediaProps = {
   onTap?: () => void;
   /** Phones only: height of the top bar, for the small self picture (ignored in the browser). */
   topBarHeight?: number;
+  /** Phones only: names of family members whose connection is lost (never called in the browser). */
+  onLostChange?: (names: string[]) => void;
 };
 
 type Tile = { id: string; name: string; track: RemoteTrack | LocalVideoTrack };

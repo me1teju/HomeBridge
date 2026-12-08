@@ -72,6 +72,10 @@ function clock(secs: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// True while a call screen is open. A second call screen (e.g. from a double tap)
+// must not start a second call: it just goes back (pitch test P10).
+let callScreenOpen = false;
+
 // Back to the contacts screen (also works after a page refresh, when there is no "back").
 function goHome() {
   if (router.canGoBack()) router.back();
@@ -122,7 +126,8 @@ export default function CallScreen() {
   const inCall = useRef(false);
   inCall.current = !!call && !over && !error;
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => inCall.current);
+    // Blocked only while a call is really running; once it is ending, Back leaves (P10).
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => inCall.current && !ending.current);
     return () => sub.remove();
   }, []);
 
@@ -143,6 +148,12 @@ export default function CallScreen() {
       router.replace('/home');
       return;
     }
+    if (callScreenOpen) {
+      // Another call screen is already open (double tap): leave this one, start nothing.
+      goHome();
+      return;
+    }
+    callScreenOpen = true;
     setInCall(true);
     (async () => {
       const { data, error } = await supabase.functions.invoke('start-call', {
@@ -161,7 +172,10 @@ export default function CallScreen() {
       startedAt.current = Date.now();
       setCall(data as Started);
     })();
-    return () => setInCall(false);
+    return () => {
+      callScreenOpen = false;
+      setInCall(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -189,12 +203,33 @@ export default function CallScreen() {
     async (reason: 'hung_up' | 'no_answer' | 'no_balance' = 'hung_up') => {
       if (!call || ending.current) return;
       ending.current = true;
-      await supabase.rpc('kiosk_end_call', { p_call_id: call.call_id, p_reason: reason });
+      await supabase.rpc('kiosk_end_call', { p_call_id: call.call_id, p_reason: reason }).then(
+        () => {},
+        () => {},
+      );
       await poll();
       refresh(); // update the balance on the home screen
     },
     [call, poll, refresh],
   );
+
+  // Family members whose connection was lost during the call (P6). If the call
+  // then ends because they never came back ("parent_left" after the server's
+  // grace time), the end screen says so instead of "<name> ended the call".
+  const lost = useRef<{ names: string[]; at: number }>({ names: [], at: 0 });
+  const onLostChange = useCallback((names: string[]) => {
+    if (names.length) lost.current = { names, at: Date.now() };
+  }, []);
+
+  // The red End button. If the call is already ending (or never started), it
+  // simply leaves the screen, so the student can never be stuck on it (P10).
+  const pressEnd = useCallback(() => {
+    if (!call || ending.current) {
+      goHome();
+      return;
+    }
+    hangUp('hung_up');
+  }, [call, hangUp]);
 
   // Conference: ring one more of the student's contacts. Only the kiosk can do
   // this (the server checks it's this kiosk's call and the student's own contact).
@@ -300,11 +335,16 @@ export default function CallScreen() {
       status.connected_at && status.ended_at
         ? (new Date(status.ended_at).getTime() - new Date(status.connected_at).getTime()) / 1000
         : 0;
+    // The family member's connection was lost shortly before the call ended (P6):
+    // they didn't hang up, their internet dropped.
+    const connectionLost =
+      status.end_reason === 'parent_left' && lost.current.names.length > 0 && Date.now() - lost.current.at < 40000;
+    const endTitle = connectionLost
+      ? `${lost.current.names.join(' and ')}'s connection was lost`
+      : (END_TEXT[status.end_reason ?? ''] ?? 'Call ended').replace('{name}', status.ended_by ?? call.contact_name);
     return (
       <SafeAreaView style={[styles.screen, styles.center]}>
-        <Text style={styles.endTitle}>
-          {(END_TEXT[status.end_reason ?? ''] ?? 'Call ended').replace('{name}', status.ended_by ?? call.contact_name)}
-        </Text>
+        <Text style={styles.endTitle}>{endTitle}</Text>
         <Text style={styles.endSub}>
           {status.connected_at
             ? `You talked for ${clock(talked)} · ${tokens(status.tokens_charged)} tokens used`
@@ -346,7 +386,8 @@ export default function CallScreen() {
         video={call.call_type === 'video'}
         contactName={call.contact_name}
         onDisconnected={() => hangUp('hung_up')}
-        onHangUp={() => hangUp('hung_up')}
+        onHangUp={pressEnd}
+        onLostChange={onLostChange}
         showControls={showControls}
         onTap={() => setShowControls((v) => !v)}
         topBarHeight={topBarHeight}
