@@ -288,13 +288,10 @@ function Views({
   // What goes in the big and the small place
   const family = (small: boolean) =>
     remote && isTrackReference(remote) ? (
-      <VideoTrack
-        key={`family-${small}-${resumeKey}`}
-        trackRef={remote}
-        style={styles.fill}
-        objectFit="cover"
-        zOrder={small ? 1 : 0}
-      />
+      <View key={`family-${small}-${resumeKey}`} style={styles.fill}>
+        <VideoTrack trackRef={remote} style={styles.fill} objectFit="cover" zOrder={small ? 1 : 0} />
+        {small ? null : <WaitingCover trackRef={remote} />}
+      </View>
     ) : (
       <Avatar letter={contactName} small={small} paused={firstPaused} participant={firstParticipant} />
     );
@@ -343,6 +340,60 @@ function Views({
   );
 }
 
+// "Connecting video…" over someone's video until its first picture arrives (pitch
+// test P3, 2026-12-09): after coming back to a call (Home, lock screen, another
+// app) the picture stayed plain black for 5–15 s, which looked broken. Shown only
+// if no picture arrives within 0.7 s; the time is logged as HB-video (adb logcat).
+function WaitingCover({ trackRef }: { trackRef: TrackReferenceOrPlaceholder }) {
+  const track = isTrackReference(trackRef)
+    ? (trackRef.publication.track as unknown as
+        | { getReceiverStats?: () => Promise<{ framesDecoded?: number } | undefined> }
+        | undefined)
+    : undefined;
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!track?.getReceiverStats) return;
+    let stopped = false;
+    let first: number | undefined;
+    const start = Date.now();
+    const showTimer = setTimeout(() => {
+      if (!stopped) setShow(true);
+    }, 700);
+    const done = (text: string) => {
+      stopped = true;
+      clearTimeout(showTimer);
+      setShow(false);
+      console.log(`HB-video ${text} after ${Date.now() - start} ms`);
+    };
+    const tick = async () => {
+      if (stopped) return;
+      let frames: number | undefined;
+      try {
+        frames = (await track.getReceiverStats?.())?.framesDecoded;
+      } catch {}
+      if (stopped) return;
+      if (frames !== undefined) {
+        if (first === undefined) first = frames;
+        else if (frames > first) return done('first picture');
+      }
+      if (Date.now() - start > 20000) return done('still no picture');
+      setTimeout(tick, 300);
+    };
+    tick();
+    return () => {
+      stopped = true;
+      clearTimeout(showTimer);
+    };
+  }, [track]);
+  if (!show) return null;
+  return (
+    <View style={[styles.fill, styles.center, styles.waitCover]} pointerEvents="none">
+      <ActivityIndicator color="#fff" />
+      <Text style={styles.waitText}>Connecting video…</Text>
+    </View>
+  );
+}
+
 // Conference: every family member (video, or a letter when their camera is off),
 // 1 column for 2 people, 2 columns for more.
 function Grid({
@@ -364,7 +415,10 @@ function Grid({
           {row.map((t) => (
               <View key={`${t.participant.identity}-${resumeKey}`} style={styles.gridCell}>
                 {hasVideo(t) && isTrackReference(t) ? (
-                  <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
+                  <>
+                    <VideoTrack trackRef={t} style={styles.fill} objectFit="cover" zOrder={0} />
+                    <WaitingCover trackRef={t} />
+                  </>
                 ) : (
                   // Camera off: their first letter in a circle instead of the picture.
                   <CameraOff name={t.participant.name || 'Family'} participant={t.participant} />
@@ -681,6 +735,8 @@ function ConnectionBanner({ onLostChange }: { onLostChange?: (names: string[]) =
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  waitCover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(27,42,65,0.85)', gap: 10 },
+  waitText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   netBanner: {
     position: 'absolute',
     top: '38%', // below the call screen's top bar (it hid the banner at 150)
