@@ -6,6 +6,8 @@ Things that went wrong before and how to avoid them (moved out of CLAUDE.md on 2
   - PowerShell's `Set-Content -Encoding utf8` writes a BOM, which breaks Edge Function `deno.json` files (write them from Bash).
   - `adb` (Platform-Tools) is unzipped at `C:\platform-tools`. In Git Bash set `MSYS_NO_PATHCONV=1` for adb commands with phone paths (`/sdcard/...` gets rewritten otherwise).
 - **Git**
+  - Python on Windows writes Windows line endings (CRLF) when it saves a text file with `open(p, "w")`: pass `newline="
+"` (or fix afterwards with `sed -i "s/$//" <file>`), and check with `git diff --stat` that only the intended lines changed (2026-12-09: four parent files came out fully rewritten).
   - This repo must keep `core.autocrlf false` + `core.eol lf` (set in `.git/config`, 2026-11-23). Git for Windows defaults to `autocrlf=true`, which checks files out with Windows line endings: that changes the EAS fingerprint (e.g. `modules/kiosk-lock`), so updates silently stop reaching installed phones. After a fresh clone, set both and re-checkout before any `eas update`.
   - No global git identity is set: **every** git command that creates a commit needs `git -c user.name=… -c user.email=…` (also `merge` and `stash`, not only `commit`).
   - The root `.gitignore` ignores the generated folders `/apps/*/android/` and `/apps/*/ios/`, plus the gradle output of our own modules (`/apps/*/modules/*/android/build/`, which once slipped into a commit after a local compile check), but never the module source itself. A plain `android/` rule once hid `modules/kiosk-lock/android` from git and EAS, so the build had no lockdown code ("Unknown admin").
