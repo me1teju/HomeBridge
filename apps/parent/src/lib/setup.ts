@@ -6,8 +6,8 @@ export async function setupSeen() {
   return true;
 }
 export async function markSetupSeen() {}
-export type StepId = 'permissions' | 'battery' | 'lockscreen' | 'fullscreen';
-export const STEP_ORDER: StepId[] = ['permissions', 'battery', 'lockscreen', 'fullscreen'];
+export type StepId = 'permissions' | 'battery' | 'autostart' | 'lockscreen' | 'fullscreen';
+export const STEP_ORDER: StepId[] = ['permissions', 'battery', 'autostart', 'lockscreen', 'fullscreen'];
 export type PermissionId = 'notifications' | 'camera' | 'bluetooth';
 export const PERMISSIONS: PermissionId[] = ['notifications', 'camera'];
 export async function isPermissionOn(_id: PermissionId) {
@@ -23,7 +23,7 @@ export async function callsMayNotRing() {
   return false;
 }
 export async function doStep(_id: StepId, _again = false) {}
-export type CheckId = PermissionId | 'battery' | 'lockscreen' | 'fullscreen';
+export type CheckId = PermissionId | 'battery' | 'autostart' | 'lockscreen' | 'fullscreen';
 export type Check = { id: CheckId; on: boolean };
 export async function callChecks(): Promise<Check[]> {
   return [];
@@ -32,6 +32,9 @@ export async function turnOn(_id: CheckId) {}
 export async function confirmStep(_id: StepId) {}
 export function batteryHint(): StringKey {
   return 'setup.batteryOther';
+}
+export function fullScreenHint(): StringKey {
+  return 'setup.fullText';
 }
 export async function startTestCall(): Promise<string | null> {
   return 'setup.phoneOnly';

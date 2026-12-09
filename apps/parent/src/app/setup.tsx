@@ -14,6 +14,7 @@ import {
   PERMISSIONS,
   batteryHint,
   confirmStep,
+  fullScreenHint,
   doStep,
   isStepDone,
   leaveLockScreen,
@@ -34,6 +35,7 @@ type Icon = keyof typeof MaterialIcons.glyphMap;
 const TEXT: Record<StepId, { icon: Icon; title: StringKey; body: StringKey; button: StringKey }> = {
   permissions: { icon: 'verified-user', title: 'setup.permTitle', body: 'setup.permText', button: 'setup.permButton' },
   battery: { icon: 'battery-charging-full', title: 'setup.batteryTitle', body: 'setup.batteryText', button: 'setup.openSettings' },
+  autostart: { icon: 'restart-alt', title: 'setup.autostartTitle', body: 'setup.autostartText', button: 'setup.openSettings' },
   lockscreen: { icon: 'screen-lock-portrait', title: 'setup.lockTitle', body: 'setup.lockText', button: 'setup.openSettings' },
   fullscreen: { icon: 'phone-in-talk', title: 'setup.fullTitle', body: 'setup.fullText', button: 'setup.openSettings' },
 };
@@ -46,7 +48,7 @@ const PERMISSION_ROWS: Record<PermissionId, { icon: Icon; title: StringKey; why:
 };
 
 // Steps Android can't check: after the settings page, the parent taps "I've done it".
-const CONFIRM_STEPS: StepId[] = ['battery', 'lockscreen'];
+const CONFIRM_STEPS: StepId[] = ['battery', 'autostart', 'lockscreen'];
 
 const WAIT_FOR_RING_MS = 75 * 1000; // 8 s server wait + ringing time, with some room
 
@@ -133,7 +135,7 @@ export default function SetupScreen() {
               <MaterialIcons name={TEXT[page].icon} size={56} color={colors.primary} />
             </View>
             <Text style={styles.title}>{t(TEXT[page].title)}</Text>
-            <Text style={styles.text}>{t(TEXT[page].body)}</Text>
+            <Text style={styles.text}>{t(page === 'fullscreen' ? fullScreenHint() : TEXT[page].body)}</Text>
             {page === 'permissions' ? <PermissionList /> : null}
             {page === 'battery' ? <Text style={styles.hint}>{t(batteryHint())}</Text> : null}
             {stillOff ? (

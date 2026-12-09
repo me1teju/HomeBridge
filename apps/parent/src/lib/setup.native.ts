@@ -41,8 +41,10 @@ export async function markSetupSeen() {
 // iPhone needs only "permissions": it has no battery killers, lock-screen
 // switches or Bluetooth permission, and CallKit rings on the lock screen itself.
 const isIOS = Platform.OS === 'ios';
-export type StepId = 'permissions' | 'battery' | 'lockscreen' | 'fullscreen';
-export const STEP_ORDER: StepId[] = isIOS ? ['permissions'] : ['permissions', 'battery', 'lockscreen', 'fullscreen'];
+export type StepId = 'permissions' | 'battery' | 'autostart' | 'lockscreen' | 'fullscreen';
+export const STEP_ORDER: StepId[] = isIOS
+  ? ['permissions']
+  : ['permissions', 'battery', 'autostart', 'lockscreen', 'fullscreen'];
 
 const P = PermissionsAndroid.PERMISSIONS;
 const androidVersion = Platform.OS === 'android' ? Number(Platform.Version) : 0;
@@ -123,6 +125,28 @@ async function openXiaomiLockScreenSettings() {
   }
 }
 
+// Xiaomi/Redmi/POCO also keep apps from starting after a phone restart unless
+// "Autostart" ("Background autostart") is on for them: after a restart, calls
+// didn't ring at all, not even the missed-call alert, until the parent opened the
+// app (pitch test P12, Xiaomi 11i, 2026-12-08: with Autostart on it rang in 3 s).
+// Off by default; Android can't tell us, so "I've done it" confirms it.
+const AUTOSTART_KEY = 'homebridge.xiaomi_autostart_confirmed';
+async function openXiaomiAutostartSettings() {
+  try {
+    // Xiaomi's "Background autostart" list (Security app).
+    await IntentLauncher.startActivityAsync('android.intent.action.MAIN', {
+      packageName: 'com.miui.securitycenter',
+      className: 'com.miui.permcenter.autostart.AutoStartManagementActivity',
+    });
+  } catch {
+    try {
+      await IntentLauncher.startActivityAsync('miui.intent.action.OP_AUTO_START');
+    } catch {
+      Ring.openAppSettings(); // no such page on this version: App info instead
+    }
+  }
+}
+
 // Is this step already done on this phone?
 export async function isStepDone(id: StepId): Promise<boolean> {
   try {
@@ -135,6 +159,8 @@ export async function isStepDone(id: StepId): Promise<boolean> {
     switch (id) {
       case 'battery':
         return await isBatteryDone(); // only asked on OnePlus/Oppo/Xiaomi/Vivo/Samsung… (they freeze apps)
+      case 'autostart':
+        return !isXiaomi() || (await AsyncStorage.getItem(AUTOSTART_KEY)) === 'yes';
       case 'lockscreen':
         return !isXiaomi() || (await AsyncStorage.getItem(LOCKSCREEN_KEY)) === 'yes';
       case 'fullscreen':
@@ -167,6 +193,8 @@ export async function doStep(id: StepId, again = false) {
   switch (id) {
     case 'battery':
       return openBatterySettings(); // the app's settings page (no pop-up on these brands)
+    case 'autostart':
+      return openXiaomiAutostartSettings();
     case 'lockscreen':
       return openXiaomiLockScreenSettings();
     case 'fullscreen':
@@ -177,7 +205,7 @@ export async function doStep(id: StepId, again = false) {
 // ---- "Call settings" screen (app/call-settings.tsx, owner 2026-12-07) ----
 // Everything calls need on this phone, each On or Off, with a "Turn on" button.
 // Only what applies to this phone is listed (e.g. battery only on brands that freeze apps).
-export type CheckId = PermissionId | 'battery' | 'lockscreen' | 'fullscreen';
+export type CheckId = PermissionId | 'battery' | 'autostart' | 'lockscreen' | 'fullscreen';
 export type Check = { id: CheckId; on: boolean };
 const isPermission = (id: CheckId): id is PermissionId =>
   id === 'notifications' || id === 'camera' || id === 'bluetooth';
@@ -186,7 +214,7 @@ export async function callChecks(): Promise<Check[]> {
   const ids: CheckId[] = [...PERMISSIONS];
   if (!isIOS) {
     if (batteryApplies()) ids.push('battery');
-    if (isXiaomi()) ids.push('lockscreen');
+    if (isXiaomi()) ids.push('autostart', 'lockscreen');
     if (androidVersion >= 34) ids.push('fullscreen'); // "full screen notifications" exists from Android 14
   }
   const list: Check[] = [];
@@ -223,6 +251,7 @@ export async function turnOn(id: CheckId) {
 // "I've done it" on a step Android can't check by itself.
 export async function confirmStep(id: StepId) {
   if (id === 'lockscreen') await AsyncStorage.setItem(LOCKSCREEN_KEY, 'yes');
+  if (id === 'autostart') await AsyncStorage.setItem(AUTOSTART_KEY, 'yes');
 }
 
 // Where the battery switch is on this phone's brand (shown on the battery step;
@@ -237,6 +266,14 @@ export function batteryHint(): StringKey {
   if (brand.includes('samsung')) return 'setup.batterySamsung';
   if (brand.includes('huawei') || brand.includes('honor')) return 'setup.batteryHuawei';
   return 'setup.batteryOther'; // OnePlus, Oppo, Realme and others
+}
+
+// Where the "ring on the lock screen" (full screen) switch is: Samsung calls the
+// page "Full screen alerts" with an "Allow permission" switch (pitch test P16).
+export function fullScreenHint(): StringKey {
+  const brand = (Device.manufacturer ?? '').toLowerCase();
+  if (brand.includes('samsung')) return 'setup.fullTextSamsung';
+  return 'setup.fullText';
 }
 
 // ---- Test call (rings through the server, exactly like a real call) ----

@@ -185,11 +185,19 @@ export default function CallScreen() {
     const sync = () => setPipEvent(Ring.isInPictureInPicture());
     sync();
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') sync();
+      if (s !== 'active') return;
+      sync();
+      // Back on screen (unlocked, back from another app or the small window):
+      // always show the buttons. Samsung, 2026-12-08: after lock + unlock the
+      // call came back with no buttons at all until the screen was tapped (P14).
+      setShowControls(true);
     });
     return () => sub.remove();
   }, [width, height]);
-  const pip = Platform.OS === 'android' && (pipEvent || width < 300);
+  // The small window is small: a stale "in the small window" message on a
+  // full-size screen must not hide the buttons (P14). Full-screen phones are at
+  // least ~600 tall; the small window is well under 500.
+  const pip = Platform.OS === 'android' && (width < 300 || (pipEvent && height < 500));
 
   // Keep the screen on while the call is running (it used to dim and lock
   // mid-call). Back to normal when the call ends or this screen closes.

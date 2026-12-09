@@ -128,7 +128,14 @@ function ContactCard({ contact, balance, prices }: { contact: Contact; balance: 
   );
 }
 
+// A double tap used to open two call screens and start two calls, leaving the
+// kiosk stuck on a frozen call screen (pitch test P10, 2026-12-08). Only the
+// first tap counts; the call screen also refuses to start a second call.
+let lastStartAt = 0;
 function startCall(slot: number, type: 'video' | 'audio') {
+  const now = Date.now();
+  if (now - lastStartAt < 2000) return;
+  lastStartAt = now;
   router.push({ pathname: '/call', params: { slot: String(slot), kind: type } });
 }
 

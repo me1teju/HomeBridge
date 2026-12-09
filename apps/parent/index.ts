@@ -4,10 +4,20 @@ import { Platform } from 'react-native';
 
 if (Platform.OS !== 'web') {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getMessaging, setBackgroundMessageHandler } = require('@react-native-firebase/messaging');
+  const { getMessaging, onMessage, setBackgroundMessageHandler } = require('@react-native-firebase/messaging');
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { handlePush } = require('./src/lib/incoming');
   setBackgroundMessageHandler(getMessaging(), handlePush);
+  // While our full-screen ringing screen is showing, Android counts the app as
+  // "open", so Firebase hands messages to onMessage instead of the background
+  // handler. If the app's screens never started (closed app, after a restart),
+  // nobody was listening there: the "stop ringing" message was lost and the
+  // ringing screen stayed up to 60 s after the student hung up (pitch test P17,
+  // Xiaomi, 2026-12-09). Listen here too, for "stop ringing" only (the app's own
+  // listener in lib/incoming handles everything else once it starts).
+  onMessage(getMessaging(), async (msg: { data?: Record<string, unknown> }) => {
+    if (msg?.data?.type === 'call_update') await handlePush(msg as Parameters<typeof handlePush>[0]);
+  });
   // Decline on the ringing notification/screen: tell the server, even with no
   // screen open (started by modules/call-ring).
   // eslint-disable-next-line @typescript-eslint/no-require-imports
