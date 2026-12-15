@@ -71,6 +71,41 @@ begin
   r := r || format(E'\n%s  a different phone''s address is not touched',
     case when (select push_token from public.parents where id = pB) = 'zz-fcm-phone-Y' then 'PASS' else 'FAIL' end);
 
+  -- iPhone (2026-12-15): A used the iPhone (Firebase Z, VoIP V), then B logs in on it.
+  -- A must lose the Firebase address too, or A's calls ring on B's login.
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', pA, 'role', 'authenticated')::text, true);
+  perform public.parent_set_voip_token('zz-voip-V', 'zz-fcm-iphone-Z');
+  perform set_config('request.jwt.claims', json_build_object('sub', pB, 'role', 'authenticated')::text, true);
+  perform public.parent_set_voip_token('zz-voip-V', 'zz-fcm-iphone-Z');
+  reset role;
+  r := r || format(E'
+%s  iPhone, second parent logs in: A keeps no Firebase or VoIP address (A: %s / %s)',
+    case when (select push_token from public.parents where id = pA) is null
+          and (select voip_token from public.parents where id = pA) is null
+          and (select push_token from public.parents where id = pB) = 'zz-fcm-iphone-Z'
+          and (select voip_token from public.parents where id = pB) = 'zz-voip-V' then 'PASS' else 'FAIL' end,
+    coalesce((select push_token from public.parents where id = pA), 'none'),
+    coalesce((select voip_token from public.parents where id = pA), 'none'));
+  -- An Android parent on the same address (iPhone only path above): also moved.
+  update public.parents set push_token = 'zz-fcm-iphone-Z' where id = pA;
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', pB, 'role', 'authenticated')::text, true);
+  perform public.parent_set_voip_token('zz-voip-V', 'zz-fcm-iphone-Z');
+  reset role;
+  r := r || format(E'
+%s  iPhone save takes the Firebase address from any other parent',
+    case when (select push_token from public.parents where id = pA) is null then 'PASS' else 'FAIL' end);
+  -- No address shared between two parents is left in the real data.
+  r := r || format(E'
+%s  no iPhone address shared with another parent (%s)',
+    case when not exists (select 1 from public.parents p join public.parents q on q.id <> p.id
+                           and q.voip_token is not null and q.voip_push_token = p.push_token
+                          where p.id not in (pA, pB) and q.id not in (pA, pB)) then 'PASS' else 'FAIL' end,
+    (select count(*) from public.parents p join public.parents q on q.id <> p.id
+       and q.voip_token is not null and q.voip_push_token = p.push_token
+      where p.id not in (pA, pB) and q.id not in (pA, pB)));
+
   raise exception 'TEST RESULT: % passed, % failed%',
     (select count(*) from regexp_split_to_table(r, E'\n') l where l like 'PASS%'),
     (select count(*) from regexp_split_to_table(r, E'\n') l where l like 'FAIL%'),
