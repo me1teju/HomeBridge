@@ -10,6 +10,10 @@ if (!url || !key) {
   throw new Error('Supabase URL or publishable key is missing from apps/parent/.env');
 }
 
+// Also used by the iPhone's native "left the call" message when the app is swiped away.
+export const supabaseUrl = url;
+export const supabaseKey = key;
+
 export const supabase = createClient(url, key, {
   auth: {
     // Remember the login on this phone until "Log out" (or a login on another phone).

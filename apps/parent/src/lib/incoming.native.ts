@@ -82,7 +82,10 @@ export async function setupCalls() {
   Ring.onAnswer(async (callId) => {
     Ring.takePendingAnswer(); // handled here, so the app's start-up doesn't open it again
     // Android sometimes reports the same Answer twice: open the call only once.
-    const already = await isInCall(callId);
+    // iPhone: only a call joined in THIS run of the app counts. The note saved on the
+    // phone outlives a swipe-away (the app is killed before it can clear it), and it
+    // made the Answer to being added back to that same call do nothing (2026-12-15).
+    const already = Platform.OS === 'ios' ? inCall.has(callId) : await isInCall(callId);
     // (2026-12-06: Answer from the notification sometimes didn't open the call; these lines
     //  show where it stops, in `adb logcat | grep HB-answer`.)
     console.log('HB-answer event', callId, 'alreadyInCall', already, 'screensReady', !!onAnswered);

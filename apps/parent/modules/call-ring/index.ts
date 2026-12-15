@@ -36,6 +36,9 @@ type CallRingModule = {
   addListener(event: 'onMute', fn: (e: { callId: string; muted: boolean }) => void): { remove(): void };
   addListener(event: 'onDecline' | 'onHangUp', fn: (e: { callId: string }) => void): { remove(): void };
   addListener(event: 'onVoipToken', fn: (e: { token: string }) => void): { remove(): void };
+  // iPhone (builds from 2026-12-15): app swiped away during a call.
+  setLeaveOnQuit?(callId: string, url: string, key: string, token: string): void;
+  clearLeaveOnQuit?(): void;
   // iPhone (builds from 2026-12-01): rang while on another call.
   takePendingBusy?(): string[];
   addListener(event: 'onBusy', fn: (e: { callId: string }) => void): { remove(): void };
@@ -89,6 +92,12 @@ export const takePendingBusy = () => mod?.takePendingBusy?.() ?? [];
 export function onBusy(fn: () => void) {
   return mod?.takePendingBusy ? mod.addListener('onBusy', () => fn()) : undefined;
 }
+// iPhone (builds from 2026-12-15): swiping the app away kills it before JS can say
+// "I hung up", so the native part sends parent_leave_call itself as the app closes.
+export const canLeaveOnQuit = () => !!mod?.setLeaveOnQuit;
+export const setLeaveOnQuit = (callId: string, url: string, key: string, token: string) =>
+  mod?.setLeaveOnQuit?.(callId, url, key, token);
+export const clearLeaveOnQuit = () => mod?.clearLeaveOnQuit?.();
 // Android (builds from 2026-12-01): "Ongoing call" notification, so the microphone
 // and camera keep working when the parent goes to Home or another app.
 export const startOngoingCall = (callId: string, name: string, video: boolean) =>
