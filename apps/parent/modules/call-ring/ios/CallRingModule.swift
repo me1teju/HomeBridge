@@ -42,6 +42,11 @@ public class CallRingModule: Module {
     Function("audioRoutes") { () -> [String] in CallAudio.available() }
     Function("audioRoute") { () -> String in CallAudio.current() }
     Function("setAudioRoute") { (route: String) in CallAudio.select(route) }
+    // Call sound gone silent: is the sound session stopped, and switch it back on (builds from 2026-12-15).
+    Function("isAudioRouteEmpty") { () -> Bool in CallAudio.routeIsEmpty() }
+    Function("repairCallAudio") { () -> Bool in CallAudio.repair() }
+    // Start of a call: earphones if connected, else speaker (video) / earpiece (audio). Builds from 2026-12-15.
+    Function("selectStartAudioRoute") { (video: Bool) -> String in CallAudio.selectStart(video: video) }
     // Calls that rang while on another call, not yet reported to the server (builds from 2026-12-01).
     Function("takePendingBusy") { () -> [String] in CallRingManager.shared.takePendingBusy() }
     // App swiped away during a call: tell the server we left (builds from 2026-12-15).

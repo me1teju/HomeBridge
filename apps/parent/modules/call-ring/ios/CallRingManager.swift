@@ -62,6 +62,7 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     r.delegate = self
     r.desiredPushTypes = [.voIP]
     registry = r
+    CallAudio.watchEarphones()
     NotificationCenter.default.addObserver(
       self, selector: #selector(appWillTerminate),
       name: UIApplication.willTerminateNotification, object: nil)
@@ -294,12 +295,12 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     guard let rtc = Self.webRTCAudioSession() else { return }
     rtc.perform(NSSelectorFromString("audioSessionDidActivate:"), with: audioSession)
     Self.set(rtc, "isAudioEnabled", true)
-    // Video calls start on the loudspeaker, unless earphones (Bluetooth or wired)
-    // are connected. Audio calls stay on the earpiece, like a normal phone call.
+    // Earphones (Bluetooth or wired) if connected; otherwise video calls on the
+    // loudspeaker and audio calls on the earpiece, like a normal phone call.
     lock.lock()
     let video = answeredVideo
     lock.unlock()
-    if video && CallAudio.current() == "earpiece" { CallAudio.select("speaker") }
+    CallAudio.selectStart(video: video)
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
@@ -333,6 +334,24 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
       obj.setValue(value, forKey: key)
     } else {
       NSLog("HomeBridge: WebRTC has no \(key) switch")
+    }
+  }
+
+  // The call's sound stopped (2026-12-15: Bluetooth earphones switched off mid video
+  // call left the call silent; the sound button couldn't bring it back). Activate the
+  // sound again and, while WebRTC waits for CallKit ("manual audio"), tell it so.
+  static func wakeCallAudio() {
+    let session = AVAudioSession.sharedInstance()
+    do {
+      try session.setActive(true)
+    } catch {
+      NSLog("HomeBridge: couldn't switch the call sound back on: \(error.localizedDescription)")
+    }
+    guard let rtc = webRTCAudioSession() else { return }
+    let manual = rtc.responds(to: NSSelectorFromString("useManualAudio")) && (rtc.value(forKey: "useManualAudio") as? Bool) == true
+    if manual {
+      rtc.perform(NSSelectorFromString("audioSessionDidActivate:"), with: session)
+      set(rtc, "isAudioEnabled", true)
     }
   }
 

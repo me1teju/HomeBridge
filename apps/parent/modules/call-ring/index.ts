@@ -32,6 +32,9 @@ type CallRingModule = {
   audioRoutes?(): string[];
   audioRoute?(): string;
   setAudioRoute?(route: string): void;
+  selectStartAudioRoute?(video: boolean): string;
+  isAudioRouteEmpty?(): boolean;
+  repairCallAudio?(): boolean;
   setCallMuted?(muted: boolean): void;
   addListener(event: 'onMute', fn: (e: { callId: string; muted: boolean }) => void): { remove(): void };
   addListener(event: 'onDecline' | 'onHangUp', fn: (e: { callId: string }) => void): { remove(): void };
@@ -71,6 +74,13 @@ export const audioRoutes = () => mod?.audioRoutes?.() ?? null;
 export const audioRoute = () => mod?.audioRoute?.() ?? null;
 export const canChooseAudioRoute = () => !!mod?.setAudioRoute;
 export const setAudioRoute = (route: string) => mod?.setAudioRoute?.(route);
+// iPhone (builds from 2026-12-15): earphones if connected, else speaker (video) / earpiece (audio).
+export const canSelectStartAudioRoute = () => !!mod?.selectStartAudioRoute;
+export const selectStartAudioRoute = (video: boolean) => mod?.selectStartAudioRoute?.(video) ?? null;
+// iPhone (builds from 2026-12-15): the call's sound session stopped? Switch it back on.
+export const canRepairCallAudio = () => !!mod?.repairCallAudio;
+export const isAudioRouteEmpty = () => mod?.isAudioRouteEmpty?.() ?? false;
+export const repairCallAudio = () => mod?.repairCallAudio?.() ?? false;
 // iPhone (builds from 2026-11-30): keep the app's mute and Apple's call screen mute the same.
 export const setCallMuted = (muted: boolean) => mod?.setCallMuted?.(muted);
 export function onCallMuted(fn: (muted: boolean) => void) {
