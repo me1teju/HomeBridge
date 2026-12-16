@@ -14,6 +14,9 @@ import { adminClient, clientIp, cors, json } from '../_shared/livekit.ts';
 const WINDOW = '15 minutes';
 const MAX_PER_IP = 20;
 const MAX_FAILED_ALL = 60;
+// While the all-campuses limit is full, a network with fewer than 3 wrong tries still gets in
+// (a typo or two), so someone sending wrong logins can't lock every campus out.
+const MAX_FAILED_IP_WHEN_BUSY = 3;
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -26,12 +29,15 @@ Deno.serve(async (req) => {
     const admin = adminClient();
     const ipKey = `zone-ip:${clientIp(req)}`;
     const allKey = 'zone-all';
-    const [{ data: ipOk }, { data: allOk }] = await Promise.all([
+    const [{ data: ipOk }, { data: allOk }, { data: ipClean }] = await Promise.all([
       admin.rpc('throttle_ok', { p_key: ipKey, p_max: MAX_PER_IP, p_window: WINDOW }),
       admin.rpc('throttle_ok', { p_key: allKey, p_max: MAX_FAILED_ALL, p_window: WINDOW, p_failures_only: true }),
+      admin.rpc('throttle_ok', { p_key: ipKey, p_max: MAX_FAILED_IP_WHEN_BUSY, p_window: WINDOW, p_failures_only: true }),
     ]);
     if (ipOk !== true) return json({ error: 'Too many tries. Please wait 15 minutes and try again.' }, 429);
-    if (allOk !== true)
+    // The all-campuses limit only stops networks that made wrong tries themselves (security audit
+    // run 2, 2026-12-16): before, a few networks sending wrong logins locked out every campus.
+    if (allOk !== true && ipClean !== true)
       return json({ error: 'Too many wrong Campus logins right now. Please wait 15 minutes and try again.' }, 429);
 
     const { data: check, error } = await admin.rpc('zone_login_check', {
