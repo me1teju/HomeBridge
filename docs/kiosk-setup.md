@@ -90,6 +90,20 @@ pilot, host the APK on our own website so the link doesn't expire.
 - Press **Lock again** when done. A restart or reboot always comes back locked.
 - Every unlock is logged on the server (`kiosk_unlocks`).
 
+
+## Card login (optional, per kiosk, 2026-12-12)
+
+Students can log in with their student card (the recharge card) instead of typing their ID.
+
+1. Use a kiosk phone **with NFC**, running a kiosk app build from 2026-12-12 or later.
+2. Fit a card slot so the card sits against the back of the phone, right over its NFC spot (it differs per phone model: test with a card in the Campus app first).
+3. NFC must be on in the phone's settings. If it is off, the login screen says so and shows a "Switch on NFC" button.
+4. In the Super app: Kiosks → the kiosk → **How students log in** → "ID or card" (both work) or "Card only".
+   The kiosk switches within a minute.
+5. With a card login, taking the card out logs the student out and ends a running call.
+
+**To go back to the old way:** choose "ID only" on the same page. Nothing else is needed.
+
 ## Giving a phone back (no longer a kiosk)
 
 Unlock it, press **More → Remove kiosk setup**. The lockdown ends and the app is no longer Device Owner (you may

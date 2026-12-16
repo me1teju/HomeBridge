@@ -9,12 +9,20 @@ import { supabase } from './supabase';
 const STATUS_EVERY_SECONDS = 60;
 const APP_VERSION = Constants.expoConfig?.version ?? 'unknown';
 
+// How students log in at this kiosk, set per kiosk by a super user (card login, 2026-12-12).
+// 'id' = typed student ID (the old way, and the default); 'card' = student card in the slot only;
+// 'id_or_card' = both. An older server doesn't send it: then 'id'.
+export type LoginMode = 'id' | 'card' | 'id_or_card';
+function toLoginMode(v: unknown): LoginMode {
+  return v === 'card' || v === 'id_or_card' ? v : 'id';
+}
+
 type Status =
   | { state: 'loading' }
   | { state: 'error'; message: string } // no internet, or anonymous sign-in switched off
   | { state: 'unpaired' } // show the setup screen
   | { state: 'disabled'; kioskName: string } // switched off by a super user
-  | { state: 'ready'; kioskId: string; kioskName: string };
+  | { state: 'ready'; kioskId: string; kioskName: string; loginMode: LoginMode };
 
 type KioskState = {
   status: Status;
@@ -50,7 +58,12 @@ export function KioskProvider({ children }: { children: ReactNode }) {
     // Keep the scrambled unlock PIN on the phone, so the PIN also works offline.
     await saveUnlockPinHash(data.unlock_pin_hash ?? null);
     if (!data.enabled) return setStatus({ state: 'disabled', kioskName: data.kiosk_name });
-    setStatus({ state: 'ready', kioskId: data.kiosk_id, kioskName: data.kiosk_name });
+    setStatus({
+      state: 'ready',
+      kioskId: data.kiosk_id,
+      kioskName: data.kiosk_name,
+      loginMode: toLoginMode(data.login_mode),
+    });
   }, []);
 
   useEffect(() => {

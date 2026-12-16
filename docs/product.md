@@ -14,7 +14,7 @@ The product description: who uses each app, its features and screens. Moved out 
 - **Calls go out only.** Students call parents. Parents can't call the kiosk, but they can send a "Call me" notification.
 - **Video:** LiveKit Cloud handles audio, video and conference calls.
 - **Tokens:** 1 token = ₹1. An operator recharges them at the kiosk for cash.
-- **Student login:** ID only, no PIN, because each ID can only call its own linked contacts (up to 5).
+- **Student login:** ID only, no PIN, because each ID can only call its own linked contacts (up to 5). Since 2026-12-12 a super user can switch a kiosk to **card login** (the student's recharge card in a slot behind the phone; taking it out logs out and ends the call) or ID-or-card; ID only stays the default.
 - **Roles:** many **operators** who run everything day to day (students, contacts, blocking, recharge, history, kiosks), and a few **super users** who can do all of that plus trends and analysis (built later).
 
 ---

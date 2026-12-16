@@ -31,12 +31,17 @@ export type StudentView = {
   unread: number; // shown on the home screen
 };
 
+// cardUid: the student card that opened this login (card login, 2026-12-12), or null for a typed ID.
+// Taking that card out of the slot logs the student out (see components/CardLogin.tsx).
+export type LogoutReason = 'logout' | 'timeout' | 'card_removed';
+
 type SessionState = {
-  session: (StudentView & { id: string }) | null;
+  session: (StudentView & { id: string; cardUid: string | null }) | null;
   restoring: boolean; // true while checking for a login saved before a refresh
   secondsLeft: number; // until automatic logout
   login: (studentCode: string) => Promise<string | null>; // error message, or null if it worked
-  logout: (reason?: 'logout' | 'timeout') => Promise<void>;
+  loginWithCard: (uid: string) => Promise<string | null>; // same, with the card in the slot
+  logout: (reason?: LogoutReason) => Promise<void>;
   refresh: () => Promise<void>;
   touched: () => void; // call on every touch to reset the 2-minute timer
   setInCall: (on: boolean) => void; // no automatic logout while a call is running
@@ -57,10 +62,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [secondsLeft, setSecondsLeft] = useState(IDLE_LOGOUT_SECONDS);
 
   // Remember the login on the phone, so a refresh or app restart doesn't lose it.
+  const savedCard = useRef<string | null>(null); // the card of the saved login, if any
   const save = useCallback((id: string | null) => {
     lastSaved.current = Date.now();
+    if (!id) savedCard.current = null;
     const write = id
-      ? AsyncStorage.setItem(SAVED_KEY, JSON.stringify({ id, lastTouch: lastTouch.current }))
+      ? AsyncStorage.setItem(SAVED_KEY, JSON.stringify({ id, lastTouch: lastTouch.current, cardUid: savedCard.current }))
       : AsyncStorage.removeItem(SAVED_KEY);
     write.catch(() => {}); // not critical
   }, []);
@@ -97,7 +104,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         const raw = await AsyncStorage.getItem(SAVED_KEY);
         if (!raw) return;
-        const saved = JSON.parse(raw) as { id: string; lastTouch: number };
+        const saved = JSON.parse(raw) as { id: string; lastTouch: number; cardUid?: string | null };
         const idle = (Date.now() - saved.lastTouch) / 1000;
         if (idle >= IDLE_LOGOUT_SECONDS) {
           // Too long ago: close it on the server too.
@@ -107,7 +114,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase.rpc('kiosk_session_view', { p_session_id: saved.id });
         if (error) return end(/blocked|Session ended/i.test(error.message) ? error.message : null);
         lastTouch.current = saved.lastTouch;
-        setSession({ id: saved.id, ...(data as StudentView) });
+        savedCard.current = saved.cardUid ?? null;
+        setSession({ id: saved.id, cardUid: saved.cardUid ?? null, ...(data as StudentView) });
       } catch {
         // Saved data unreadable: just start at the login screen.
       } finally {
@@ -124,7 +132,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       lastTouch.current = Date.now();
       setSecondsLeft(IDLE_LOGOUT_SECONDS);
       setEndedMessage(null);
-      setSession({ id: data.session_id, ...(data as StudentView) });
+      savedCard.current = null;
+      setSession({ id: data.session_id, cardUid: null, ...(data as StudentView) });
+      save(data.session_id);
+      return null;
+    },
+    [save],
+  );
+
+  // Card login (2026-12-12): the server finds the student from the card's number.
+  // It answers {ok: false, message} for a refused card (so its limit on wrong cards counts).
+  const loginWithCard = useCallback(
+    async (uid: string) => {
+      const { data, error } = await supabase.rpc('kiosk_card_login', { p_uid: uid });
+      if (error) return error.message;
+      if (!data?.ok) return (data?.message as string) ?? 'This card can’t be used. Please see the operator.';
+      lastTouch.current = Date.now();
+      setSecondsLeft(IDLE_LOGOUT_SECONDS);
+      setEndedMessage(null);
+      savedCard.current = uid;
+      setSession({ id: data.session_id, cardUid: uid, ...(data as StudentView) });
       save(data.session_id);
       return null;
     },
@@ -132,9 +159,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(
-    async (reason: 'logout' | 'timeout' = 'logout') => {
+    async (reason: LogoutReason = 'logout') => {
       const id = session?.id;
-      end(reason === 'timeout' ? 'You were logged out because nobody touched the screen for 2 minutes.' : null);
+      end(
+        reason === 'timeout'
+          ? 'You were logged out because nobody touched the screen for 2 minutes.'
+          : reason === 'card_removed'
+            ? 'You took your card out, so you were logged out.'
+            : null,
+      );
+      // 'card_removed' also ends a running call, on the server.
       if (id) await supabase.rpc('kiosk_student_logout', { p_session_id: id, p_reason: reason });
     },
     [session?.id, end],
@@ -151,7 +185,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (/blocked|Session ended/i.test(error.message)) end(error.message);
       return; // other errors (e.g. no internet): keep showing the last data
     }
-    setSession((old) => (old && old.id === session.id ? { id: old.id, ...(data as StudentView) } : old));
+    setSession((old) =>
+      old && old.id === session.id ? { id: old.id, cardUid: old.cardUid, ...(data as StudentView) } : old,
+    );
   }, [session, end]);
 
   // While someone is logged in: count down to automatic logout, and refresh now and then.
@@ -220,7 +256,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContext.Provider
-      value={{ session, restoring, secondsLeft, login, logout, refresh, touched, setInCall, endedMessage, alert, dismissAlert }}>
+      value={{ session, restoring, secondsLeft, login, loginWithCard, logout, refresh, touched, setInCall, endedMessage, alert, dismissAlert }}>
       {children}
     </SessionContext.Provider>
   );
