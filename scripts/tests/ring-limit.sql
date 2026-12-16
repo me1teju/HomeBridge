@@ -1,5 +1,7 @@
 -- Ring limit (migration 20261206151439, owner 2026-12-06): at most 5 UNANSWERED rings from the same
 -- student to the same contact in 10 minutes; the 6th call start or "Add person" is refused.
+-- Since 2026-12-16 (migration 20261216064002, audit run 2 lead 6) every ring is logged in call_rings,
+-- so re-rings of someone who answered earlier in the call count too (check 6).
 -- Changes nothing: everything is rolled back.
 -- Run from the repo root:  supabase db query --remote --yes -f scripts/tests/ring-limit.sql
 -- Needs: one paired, enabled kiosk. Makes its own throwaway student.
@@ -24,7 +26,8 @@ begin
   insert into public.student_contacts (student_id, slot, contact_name, phone) values
     (s1, 1, 'Ring Dad',   '+919000000201'),
     (s1, 2, 'Ring Mum',   '+919000000202'),
-    (s1, 3, 'Ring Uncle', '+919000000203');
+    (s1, 3, 'Ring Uncle', '+919000000203'),
+    (s1, 4, 'Ring Aunt',  '+919000000204');
   insert into public.kiosk_sessions (kiosk_id, student_id) values (k1.id, s1) returning id into sess1;
 
   perform set_config('role', 'authenticated', true);
@@ -98,12 +101,47 @@ begin
   r := r || format(E'\n%s  re-adding the same person: 5 rings allowed, the 6th refused (%s)',
     case when v_ok and v_msg like 'Ring Uncle isn''t answering%' then 'PASS' else 'FAIL' end, v_msg);
 
-  -- 6. The helpers can't be called by the apps.
+  -- 6. (audit run 2, lead 6) Aunt answers once, leaves, and is then re-added and declines again
+  --    and again in the same call: those rings count too, the 6th is refused.
+  reset role;
+  insert into public.call_participants (call_id, contact_slot, phone, is_added)
+  values (v_call, 4, '+919000000204', true);
+  update public.call_participants set outcome = 'joined', joined_at = now(), meter_started_at = now()
+   where call_id = v_call and contact_slot = 4;
+  update public.call_participants set left_at = now()
+   where call_id = v_call and contact_slot = 4;
+  perform set_config('role', 'authenticated', true);
+  v_ok := true;
+  for i in 1..5 loop
+    begin
+      perform public.kiosk_add_to_call(v_call, 4);
+    exception when others then v_ok := false; v_msg := sqlerrm;
+    end;
+    reset role;
+    update public.call_participants set outcome = 'declined' where call_id = v_call and contact_slot = 4;
+    perform set_config('role', 'authenticated', true);
+  end loop;
+  begin
+    perform public.kiosk_add_to_call(v_call, 4);
+    v_msg := 'allowed';
+  exception when others then v_msg := sqlerrm;
+  end;
+  r := r || format(E'
+%s  re-adding someone who answered earlier: 5 rings allowed, the 6th refused (%s)',
+    case when v_ok and v_msg like 'Ring Aunt isn''t answering%' then 'PASS' else 'FAIL' end, v_msg);
+
+  -- 7. The helpers can't be called by the apps.
   reset role;
   r := r || format(E'\n%s  ring-limit helpers are server-only',
     case when not has_function_privilege('authenticated', 'public.unanswered_rings(uuid, text)', 'EXECUTE')
           and not has_function_privilege('authenticated', 'public.ring_limit_check(uuid, text, text)', 'EXECUTE')
           and not has_function_privilege('anon', 'public.ring_limit_check(uuid, text, text)', 'EXECUTE')
+         then 'PASS' else 'FAIL' end);
+  r := r || format(E'
+%s  call_rings can''t be read or written by the apps',
+    case when not has_table_privilege('authenticated', 'public.call_rings', 'SELECT')
+          and not has_table_privilege('authenticated', 'public.call_rings', 'INSERT')
+          and not has_table_privilege('anon', 'public.call_rings', 'SELECT')
          then 'PASS' else 'FAIL' end);
 
   raise exception 'TEST RESULT: % passed, % failed%',
