@@ -26,7 +26,13 @@ Deno.serve(async (req) => {
           .eq('slot', data.slot)
           .maybeSingle()
       : { data: null };
-    const token = await joinToken(data.room, `parent-${data.slot}`, contact?.contact_name || 'Parent', 2, true);
+    // The pass names the ring being answered ("parent-2-1234") and lasts 15 minutes (security
+    // audit run 2, 2026-12-16): a pass from an earlier ring isn't let in by the webhook, and an old
+    // pass can't be used for long. LiveKit gives connected phones fresh passes by itself.
+    const { data: ring, error: ringError } = await db.rpc('call_parent_ring', { p_room: data.room, p_slot: data.slot });
+    if (ringError) throw ringError;
+    const identity = ring ? `parent-${data.slot}-${ring}` : `parent-${data.slot}`;
+    const token = await joinToken(data.room, identity, contact?.contact_name || 'Parent', 0.25, true);
     return json({ ...data, call_id, livekit_url: LIVEKIT_URL, token });
   } catch (e) {
     console.error('answer-call failed', e);
