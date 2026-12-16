@@ -12,7 +12,7 @@ const API_SECRET = Deno.env.get('LIVEKIT_API_SECRET')!;
 // canUpdateOwnMetadata: the person may set labels on themselves in the call
 // (parents' phones set "video_paused" while their screen is off, 2026-12-05).
 export async function joinToken(room: string, identity: string, name: string, hours = 2, canUpdateOwnMetadata = false) {
-  const at = new AccessToken(API_KEY, API_SECRET, { identity, name, ttl: hours * 3600 });
+  const at = new AccessToken(API_KEY, API_SECRET, { identity, name, ttl: Math.round(hours * 3600) });
   at.addGrant({ roomJoin: true, room, canPublish: true, canSubscribe: true, canPublishData: false, canUpdateOwnMetadata });
   return await at.toJwt();
 }

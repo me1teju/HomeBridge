@@ -1,5 +1,6 @@
 -- Parents never see a student's tokens (2026-12-01): no low-balance alerts, no balance in
 -- parent_home(), and no direct read of the students table. Zones still see their students.
+-- Since 2026-12-16 parent_home() doesn't return the student ID at all.
 -- Changes nothing: everything is rolled back.
 -- Run from the repo root:  supabase db query --remote --yes -f scripts/tests/parent-no-balance.sql
 do $$
@@ -35,6 +36,11 @@ begin
     case when json_array_length(v_home->'students') = 1 and (v_home->'students'->0->'balance') is null
               and v_home->'students'->0->>'name' = 'No Balance Test' then 'PASS' else 'FAIL' end,
     v_home->'students'->0);
+  -- Since 2026-12-16 (security audit run 2) parents don't get the student ID at all.
+  r := r || format(E'\n%s parent_home has no student ID (students: %s)',
+    case when (v_home->'students'->0->'code') is null and position('ZZNOBAL' in v_home::text) = 0
+         then 'PASS' else 'FAIL' end,
+    v_home->'students');
   select count(*) into v_n from public.students where id = s;
   r := r || format(E'\n%s parent reads the students table: %s rows (expected 0)', case when v_n = 0 then 'PASS' else 'FAIL' end, v_n);
   select count(*) into v_n from public.student_contacts where student_id = s;

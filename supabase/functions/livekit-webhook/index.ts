@@ -12,10 +12,11 @@ import { adminClient, API_KEY, API_SECRET, deleteRoom, json, removeParticipant }
 
 const receiver = new WebhookReceiver(API_KEY, API_SECRET);
 
-// "parent-2" → 2, "kiosk" → null
-function slotOf(identity: string | undefined): number | null {
-  const m = /^parent-([1-5])$/.exec(identity ?? '');
-  return m ? Number(m[1]) : null;
+// "parent-2-1234" → slot 2, ring 1234 (passes since 2026-12-16 name the ring they were given for);
+// "parent-2" → slot 2, no ring (older passes); "kiosk" → null
+function parentOf(identity: string | undefined): { slot: number; ring: number | null } | null {
+  const m = /^parent-([1-5])(?:-(\d+))?$/.exec(identity ?? '');
+  return m ? { slot: Number(m[1]), ring: m[2] ? Number(m[2]) : null } : null;
 }
 
 Deno.serve(async (req) => {
@@ -35,7 +36,9 @@ Deno.serve(async (req) => {
 
   const db = adminClient();
   const identity = event.participant?.identity;
-  const slot = slotOf(identity);
+  const parent = parentOf(identity);
+  const slot = parent?.slot ?? null;
+  const ring = parent?.ring ?? null;
   // This connection's id: a late "left" of an old connection must not undo a newer join.
   const sid = event.participant?.sid || null;
 
@@ -43,11 +46,12 @@ Deno.serve(async (req) => {
     switch (event.event) {
       case 'participant_joined': {
         if (slot !== null) {
-          const { error } = await db.rpc('call_parent_joined', { p_room: room, p_slot: slot, p_sid: sid });
+          const { error } = await db.rpc('call_parent_joined', { p_room: room, p_slot: slot, p_sid: sid, p_ring: ring });
           if (error) throw error;
           // Only someone who answered a ring may stay. A family member who declined, was
-          // missed or hung up and came back with an old room pass is removed (2026-12-06).
-          const { data: allowed, error: allowedError } = await db.rpc('call_parent_allowed', { p_room: room, p_slot: slot });
+          // missed or hung up and came back with an old room pass is removed (2026-12-06),
+          // and so is a pass from an earlier ring (2026-12-16).
+          const { data: allowed, error: allowedError } = await db.rpc('call_parent_allowed', { p_room: room, p_slot: slot, p_ring: ring });
           if (allowedError) throw allowedError;
           if (allowed === false && identity) await removeParticipant(room, identity);
         } else if (identity === 'kiosk') {
