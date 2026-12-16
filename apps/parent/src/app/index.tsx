@@ -224,7 +224,7 @@ function StudentCard({ student }: { student: Student }) {
       <View style={styles.card}>
         <Text style={styles.studentName}>{student.name}</Text>
         <Text style={styles.sub}>
-          {t('home.idLine', { code: student.code, myName: student.my_name, slot: student.slot })}
+          {t('home.contactLine', { myName: student.my_name, slot: student.slot })}
         </Text>
         {student.is_blocked ? <Text style={styles.lowText}>{t('home.blocked')}</Text> : null}
       </View>

@@ -14,7 +14,6 @@ const CHECK_SECONDS = 60; // how often we check "am I still the active phone?"
 
 export type Student = {
   student_id: string;
-  code: string;
   name: string;
   is_blocked: boolean;
   slot: number;
