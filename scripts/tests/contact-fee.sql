@@ -2,6 +2,8 @@
 -- Changes nothing: everything is rolled back.
 -- Run from the repo root:  supabase db query --remote --yes -f scripts/tests/contact-fee.sql
 -- Needs: one active super user. Makes its own throwaway campus, students and cards.
+-- Since 2026-12-17 Add student is add_student_with_card (roll numbers); Give card and card
+-- moves no longer exist, so their checks are gone.
 do $$
 declare
   r       text := '';
@@ -9,8 +11,6 @@ declare
   v_super uuid;
   s1      uuid;
   s2      uuid;
-  s3      uuid;
-  sx      uuid;
   v_fee   bigint;
   v_res   jsonb;
   v_n     numeric;
@@ -23,7 +23,7 @@ declare
 begin
   insert into auth.users (id, email, aud, role) values
     (v_za, 'zone-' || v_za || '@zones.homebridge.invalid', 'authenticated', 'authenticated');
-  insert into public.staff (id, full_name, role, login_id, is_active) values (v_za, 'Fee Campus', 'operator', 'ZZFEE-A', true);
+  insert into public.staff (id, full_name, role, login_id, is_active) values (v_za, 'Fee Campus', 'operator', 'QQF01', true);
   select id into v_super from public.staff where role = 'super_user' and is_active and deleted_at is null limit 1;
   insert into public.students (student_code, full_name, zone_id) values ('ZZFEE-1', 'Fee One', v_za) returning id into s1;
   update public.students set balance = 100 where id = s1;
@@ -53,7 +53,9 @@ begin
   r := r || format(E'\n%s  fee 1001 refused (%s)', case when v_msg like 'The contact fee must be%' then 'PASS' else 'FAIL' end, v_msg);
   perform public.super_set_contact_fee(true, 50);
   reset role;
-  select count(*) into v_n from public.token_setting_changes where setting = 'contact_fee_on' and new_value = 'true' and staff_id = v_super;
+  -- only this test's change (now() = when this test started; real switches made earlier don't count)
+  select count(*) into v_n from public.token_setting_changes
+   where setting = 'contact_fee_on' and new_value = 'true' and staff_id = v_super and created_at >= now();
   r := r || format(E'\n%s  switching on is logged (%s)', case when v_n = 1 then 'PASS' else 'FAIL' end, v_n);
 
   -- ------------------------------------------------------------ fee ON, student page
@@ -103,14 +105,14 @@ begin
 
   -- ------------------------------------------------------------ fee ON, Add student with card
   perform set_config('role', 'authenticated', true);
-  v_res := public.create_student_with_card('ZZFEE-2', 'Fee Two', 'FE0F0001', par2);
+  v_res := public.add_student_with_card('Fee Two', 'FE0F0001', par2);
   r := r || format(E'\n%s  add student, 2 parents, no recharge → recharge_needed (%s)',
     case when v_res->>'error' = 'recharge_needed' and (v_res->>'need')::numeric = 100 then 'PASS' else 'FAIL' end, v_res->>'message');
-  v_res := public.create_student_with_card('ZZFEE-2', 'Fee Two', 'FE0F0001', par2, null, false, 50);
+  v_res := public.add_student_with_card('Fee Two', 'FE0F0001', par2, null, 50);
   r := r || format(E'\n%s  recharge 50 < 100 → recharge_needed', case when v_res->>'error' = 'recharge_needed' then 'PASS' else 'FAIL' end);
-  v_res := public.create_student_with_card('ZZFEE-2', 'Fee Two', 'FE0F0001', par2, null, false, 70);
+  v_res := public.add_student_with_card('Fee Two', 'FE0F0001', par2, null, 70);
   r := r || format(E'\n%s  recharge 70 → invalid_recharge', case when v_res->>'error' = 'invalid_recharge' then 'PASS' else 'FAIL' end);
-  v_res := public.create_student_with_card('ZZFEE-2', 'Fee Two', 'FE0F0001', par2, null, false, 200);
+  v_res := public.add_student_with_card('Fee Two', 'FE0F0001', par2, null, 200);
   reset role;
   s2 := (v_res->>'student_id')::uuid;
   select balance into v_n from public.students where id = s2;
@@ -124,47 +126,20 @@ begin
   select count(*) into v_m from public.student_cards where student_id = s2 and status = 'active';
   r := r || format(E'\n%s  card linked (%s)', case when v_m = 1 then 'PASS' else 'FAIL' end, v_m);
 
-  -- ------------------------------------------------------------ fee ON, Give card
-  insert into public.students (student_code, full_name, zone_id) values ('ZZFEE-3', 'Fee Three', v_za) returning id into s3;
-  update public.students set balance = 30 where id = s3;
-  perform set_config('role', 'authenticated', true);
-  v_res := public.assign_card(s3, 'FE0F0002', par1);
-  r := r || format(E'\n%s  give card, 30 tokens, 1 parent (50) → recharge_needed, need 20 (%s)',
-    case when v_res->>'error' = 'recharge_needed' and (v_res->>'need')::numeric = 20 then 'PASS' else 'FAIL' end, v_res->>'need');
-  v_res := public.assign_card(s3, 'FE0F0002', par1, false, 50);
-  reset role;
-  select balance into v_n from public.students where id = s3;
-  r := r || format(E'\n%s  with recharge 50 → saved, balance %s (30 + 50 - 50)', case when (v_res->>'ok')::boolean and v_n = 30 then 'PASS' else 'FAIL' end, v_n);
-
-  -- card move: the old owner's card goes to a student who has tokens; tokens reset FIRST,
-  -- so the recharge isn't wiped
-  insert into public.students (student_code, full_name, zone_id) values ('ZZFEE-X', 'Fee X', v_za) returning id into sx;
-  update public.students set balance = 40 where id = sx;
-  perform set_config('role', 'authenticated', true);
-  v_res := public.assign_card(sx, 'FE0F0002', par1, true);
-  r := r || format(E'\n%s  move card to a student with 40: counts as 0 → recharge_needed, need 50 (%s)',
-    case when v_res->>'error' = 'recharge_needed' and (v_res->>'need')::numeric = 50 then 'PASS' else 'FAIL' end, v_res->>'need');
-  v_res := public.assign_card(sx, 'FE0F0002', par1, true, 100);
-  reset role;
-  select balance into v_n from public.students where id = sx;
-  select balance into v_m from public.students where id = s3;
-  r := r || format(E'\n%s  moved: new owner %s (0 + 100 - 50), old owner %s (%s)',
-    case when (v_res->>'ok')::boolean and v_n = 50 and v_m = 0 then 'PASS' else 'FAIL' end, v_n, v_m, coalesce(v_res->>'message', 'ok'));
-
   -- ------------------------------------------------------------ recharge limit inside Add student
-  update public.recharge_limits set notify_at = 10, stop_at = 250 where id;   -- campus already did 200+50+100 today
+  update public.recharge_limits set notify_at = 10, stop_at = 220 where id;   -- campus already did 200 today
   perform set_config('role', 'authenticated', true);
-  v_res := public.create_student_with_card('ZZFEE-4', 'Fee Four', 'FE0F0003', par1, null, false, 50);
+  v_res := public.add_student_with_card('Fee Four', 'FE0F0003', par1, null, 50);
   reset role;
   select count(*) into v_m from public.recharge_limit_alerts where zone_id = v_za and kind = 'stopped';
   r := r || format(E'\n%s  over the campus limit → recharge_limit, paused alert kept (%s), student not added (%s)',
     case when v_res->>'error' = 'recharge_limit' and v_m = 1
-              and not exists (select 1 from public.students where student_code = 'ZZFEE-4') then 'PASS' else 'FAIL' end,
+              and not exists (select 1 from public.students where full_name = 'Fee Four' and zone_id = v_za) then 'PASS' else 'FAIL' end,
     v_m, v_res->>'error');
   -- a super user is never limited
   perform set_config('role', 'authenticated', true);
   perform set_config('request.jwt.claims', su, true);
-  v_res := public.create_student_with_card('ZZFEE-4', 'Fee Four', 'FE0F0003', par1, v_za, false, 50);
+  v_res := public.add_student_with_card('Fee Four', 'FE0F0003', par1, v_za, 50);
   r := r || format(E'\n%s  super user adds the same student with recharge 50 (%s)',
     case when (v_res->>'ok')::boolean then 'PASS' else 'FAIL' end, coalesce(v_res->>'message', 'ok'));
 
@@ -174,7 +149,7 @@ begin
   update public.recharge_limits set notify_at = 5000, stop_at = 10000 where id;
   perform set_config('role', 'authenticated', true);
   perform set_config('request.jwt.claims', za, true);
-  v_res := public.create_student_with_card('ZZFEE-5', 'Fee Five', 'FE0F0004', par2);
+  v_res := public.add_student_with_card('Fee Five', 'FE0F0004', par2);
   r := r || format(E'\n%s  fee off: add student with 2 parents, no recharge (%s)',
     case when (v_res->>'ok')::boolean and (v_res->>'balance')::numeric = 0 then 'PASS' else 'FAIL' end, coalesce(v_res->>'message', 'ok'));
   reset role;

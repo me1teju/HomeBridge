@@ -24,7 +24,7 @@ begin
    where rc.student_id = v_student and rc.created_at > now() - interval '30 days';
 
   -- Log the student in on kiosk 1 (one kiosk at a time: end other open sessions first).
-  update public.kiosk_sessions set ended_at = now(), end_reason = 'test' where student_id = v_student and ended_at is null;
+  update public.kiosk_sessions set ended_at = now(), end_reason = 'logout' where student_id = v_student and ended_at is null;
   insert into public.kiosk_sessions (kiosk_id, student_id) values (v_k1.id, v_student) returning id into v_sess;
 
   -- 1. Kiosk 1 sees the recharges, with undone ones marked.

@@ -1,3 +1,5 @@
+> **Switched off on 2026-12-17.** Every student is now added in the Campus or Super app with their card, and the server makes the roll number. Rows added to `student_import` are all refused ("Student import is switched off"). This page is kept for history.
+
 # Importing students from a CSV file
 
 For super users (admins). This adds many students at once. It adds **students only**: no parent contacts and no card.
