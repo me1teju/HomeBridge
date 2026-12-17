@@ -38,7 +38,7 @@ export default function LoginScreen() {
         label="Campus ID"
         value={zoneId}
         onChangeText={(t) => setZoneId(t.toUpperCase().replace(/[^A-Z0-9 -]/g, ''))}
-        placeholder="CAMPUS-01"
+        placeholder="e.g. MYP01"
         autoCapitalize="characters"
         autoCorrect={false}
         autoComplete="off"
