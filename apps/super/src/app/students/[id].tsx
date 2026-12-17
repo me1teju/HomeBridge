@@ -82,7 +82,7 @@ export default function StudentScreen() {
         />
       </Card>
 
-      <StudentCardSection studentId={student.id} />
+      <StudentCardSection studentId={student.id} rollNumber={student.student_code} name={student.full_name} canUnblock />
 
       <RechargeCard student={student} onChanged={load} />
 
@@ -185,20 +185,19 @@ function FeesUndo({ studentId, contacts, onChanged }: { studentId: string; conta
   );
 }
 
-// ---- Edit ID and name -------------------------------------------------
+// ---- Edit the name (a roll number never changes, 2026-12-17) ----------
 function DetailsCard({ student, onSaved }: { student: Student; onSaved: () => void }) {
-  const [code, setCode] = useState(student.student_code);
   const [name, setName] = useState(student.full_name);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const changed = code.trim() !== student.student_code || name.trim() !== student.full_name;
+  const changed = name.trim() !== student.full_name;
 
   async function onSave() {
     setBusy(true);
     setMsg(null);
     const { error } = await supabase.rpc('update_student', {
       p_student_id: student.id,
-      p_student_code: code,
+      p_student_code: student.student_code, // unchanged: the server refuses a different one
       p_full_name: name,
     });
     setBusy(false);
@@ -209,17 +208,13 @@ function DetailsCard({ student, onSaved }: { student: Student; onSaved: () => vo
 
   return (
     <Card title="Details">
-      <Field
-        label="Student ID"
-        value={code}
-        onChangeText={(t) => setCode(t.toUpperCase())}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        editable={!busy}
-      />
+      <Text style={styles.rollLabel}>Roll number (can't be changed)</Text>
+      <Text style={styles.roll} selectable>
+        {student.student_code}
+      </Text>
       <Field label="Full name" value={name} onChangeText={setName} autoCapitalize="words" editable={!busy} />
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
-      <Button title="Save details" onPress={onSave} disabled={!changed} busy={busy} />
+      <Button title="Save name" onPress={onSave} disabled={!changed} busy={busy} />
     </Card>
   );
 }
@@ -481,6 +476,8 @@ function DeleteCard({ student }: { student: Student }) {
 }
 
 const styles = StyleSheet.create({
+  rollLabel: { fontSize: 13, fontWeight: '600', color: colors.muted },
+  roll: { fontSize: 18, fontWeight: '700', color: colors.text, letterSpacing: 1, marginBottom: 10 },
   summary: { flexDirection: 'row', alignItems: 'center' },
   code: { fontSize: 22, fontWeight: '700', color: colors.text },
   name: { fontSize: 15, color: colors.muted, marginTop: 2 },
