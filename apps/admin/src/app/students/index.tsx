@@ -50,7 +50,7 @@ export default function StudentsListScreen() {
         style={styles.search}
         value={search}
         onChangeText={setSearch}
-        placeholder="Search by student ID or name"
+        placeholder="Search by roll number or name"
         placeholderTextColor={colors.muted}
         autoCapitalize="characters"
         autoCorrect={false}

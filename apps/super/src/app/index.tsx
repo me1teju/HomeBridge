@@ -3,7 +3,7 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HomeCardTaps, NfcOffStrip, NoCardButton } from '@/components/HomeCards';
+import { HomeCardTaps, NfcOffStrip } from '@/components/HomeCards';
 import { useAuth } from '@/lib/auth';
 import { alertText, loadOpenAlerts, type LimitAlert } from '@/lib/rechargeLimits';
 import { supabase } from '@/lib/supabase';
@@ -111,10 +111,9 @@ export default function HomeScreen() {
         {health ? <BalanceLine health={health} /> : null}
         <LimitAlertsBanner alerts={limitAlerts} />
 
-        {/* Cards: tap a student's card to recharge (every campus); new cards; students without one */}
+        {/* Cards: tap a student's card to recharge (every campus); a new card adds a student */}
         <NfcOffStrip />
         <HomeCardTaps />
-        <NoCardButton />
 
         {items.map((item) => (
           <Pressable

@@ -37,6 +37,12 @@ export function cleanZoneId(t: string) {
   return t.toUpperCase().replace(/[^A-Z0-9 -]/g, '').slice(0, 20);
 }
 
+// Campus codes (2026-12-17): 3 letters + 2 numbers from 01 to 99, e.g. MYP01. Roll numbers
+// start with them, so the server never lets a code change. Same rule as is_campus_code().
+export function isCampusCode(t: string) {
+  return /^[A-Z]{3}(0[1-9]|[1-9][0-9])$/.test(t);
+}
+
 // The error text an Edge Function sent back (e.g. "Zone ID ZONE-02 is already used").
 export async function functionError(error: unknown, fallback: string) {
   try {

@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 // Scrolls the search box above the on-screen keyboard (Android and iPhone).
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HomeCardTaps, NfcOffStrip, NoCardButton } from '@/components/HomeCards';
+import { HomeCardTaps, NfcOffStrip } from '@/components/HomeCards';
 import { Badge, Button } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -100,8 +100,6 @@ export default function HomeScreen() {
           <Button title="+ Add student" onPress={() => router.push('/students/new' as Href)} />
         </View>
 
-        <NoCardButton />
-
         {items.map((item) => (
           <Pressable
             key={item.title}
@@ -183,7 +181,7 @@ function StudentSearch() {
           style={styles.searchInput}
           value={query}
           onChangeText={setQuery}
-          placeholder="Student ID or name"
+          placeholder="Roll number or name"
           placeholderTextColor={colors.muted}
           autoCorrect={false}
           // Enter opens the top match

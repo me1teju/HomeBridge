@@ -1,23 +1,22 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { router } from 'expo-router';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui';
-import { countNoCardStudents, isOffline, useNfcState, type CardResult } from '@/lib/cards';
+import { isOffline, useNfcState, type CardResult } from '@/lib/cards';
 import { openNfcSettings } from '@/services/cardReader';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { useCardTap } from '@/services/useCardTap';
 
-// Home's card pieces (cards, 2026-12-02).
+// Home's card pieces (cards, 2026-12-02; roll numbers 2026-12-17).
 // <HomeCardTaps />: Home is THE screen for card taps. A tap is looked up (lookup_card) and:
-//   new card      → straight to Add student with that card
+//   new card      → straight to Add student with that card (every new card = a new student)
 //   student's card→ straight to Recharge for that student (no banner left behind on Home)
 //   blocked       → banner, stay on Home
 //   other campus  → banner, stay on Home
 //   no internet   → banner
 // A card never recharges anything by itself: the Recharge screen still asks for the amount.
-// <NoCardButton />: "No card yet" with how many students of this campus have no card.
 
 type Banner =
   | { kind: 'problem'; text: string };
@@ -46,15 +45,13 @@ export function HomeCardTaps() {
       switch (r.status) {
         case 'unassigned':
           // A new card: straight to Add student with this card (owner, 2026-12-02).
-          // Giving it to an existing student: the 'No card yet' button, or Add student offers it
-          // when the typed ID belongs to a student without a card.
           return router.push({ pathname: '/students/new', params: { card: cardUid } });
         case 'assigned':
           return router.push({ pathname: '/recharge/[id]', params: { id: r.student_id!, card: cardUid } });
         case 'blocked':
           return setBanner({
             kind: 'problem',
-            text: `Blocked card – reported lost or damaged${r.name ? ` (was ${r.name})` : ''}`,
+            text: `Blocked card${r.blocked_reason ? ` (${r.blocked_reason})` : ''}${r.name ? ` – ${r.name}, ${r.student_code}` : ''}`,
           });
         default:
           return setBanner({ kind: 'problem', text: 'This card belongs to another campus' });
@@ -112,34 +109,6 @@ export function NfcOffStrip() {
   );
 }
 
-export function NoCardButton() {
-  const [count, setCount] = useState<number | null>(null);
-
-  // Recount whenever Home is shown again (a student may just have got a card).
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      countNoCardStudents().then(({ count, error }) => {
-        if (!cancelled && !error) setCount(count);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }, []),
-  );
-
-  return (
-    <Pressable
-      onPress={() => router.push('/students/no-card')}
-      style={({ pressed }) => [styles.noCard, pressed && { opacity: 0.6 }]}>
-      <Text style={styles.noCardText}>No card yet</Text>
-      <View style={styles.count}>
-        <Text style={styles.countText}>{count === null ? '…' : count}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   banner: {
     flexDirection: 'row',
@@ -169,18 +138,4 @@ const styles = StyleSheet.create({
   stripText: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.danger },
   stripButton: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8, backgroundColor: colors.card, borderWidth: 1, borderColor: '#f3c4c4' },
   stripButtonText: { fontSize: 13, fontWeight: '700', color: colors.danger },
-  noCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.card,
-    borderRadius: radius,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
-    marginBottom: 12,
-  },
-  noCardText: { fontSize: 17, fontWeight: '700', color: colors.text },
-  count: { minWidth: 32, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: '#eef3ff', alignItems: 'center' },
-  countText: { fontSize: 15, fontWeight: '700', color: colors.primary },
 });

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { CardLoginProvider } from '@/components/CardLogin';
 import { LockdownOverlays, SecretTap } from '@/components/Lockdown';
 import { NoticeBanner } from '@/components/NoticeBanner';
 import { Button } from '@/components/ui';
@@ -122,11 +123,14 @@ export default function RootLayout() {
       <LockdownProvider>
         <KioskProvider>
           <SessionProvider>
-            <Screens />
-            {/* A parent's "Call me": banner on every screen, also during a call */}
-            <NoticeBanner />
-            <LockdownOverlays />
-            <StatusBar style="dark" />
+            {/* CardLoginProvider: student card login, only on kiosks set to use it (2026-12-12). */}
+            <CardLoginProvider>
+              <Screens />
+              {/* A parent's "Call me": banner on every screen, also during a call */}
+              <NoticeBanner />
+              <LockdownOverlays />
+              <StatusBar style="dark" />
+            </CardLoginProvider>
           </SessionProvider>
         </KioskProvider>
       </LockdownProvider>
