@@ -3,6 +3,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 // Scrolls the tapped text box above the on-screen keyboard (Android and iPhone),
 // the same as the parent app's screens.
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { SetupWifiButton } from '@/components/Lockdown';
 import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
 import { colors, radius } from '@/lib/theme';
@@ -52,6 +53,7 @@ export default function SetupScreen() {
         />
         <Message text={error} />
         <Button title="Register this kiosk" onPress={onRegister} disabled={code.length !== 8} busy={busy} />
+        <SetupWifiButton />
       </View>
     </KeyboardAwareScrollView>
   );

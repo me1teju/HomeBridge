@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { useLockdown } from '@/lib/lockdown';
 import { colors } from '@/lib/theme';
@@ -16,6 +17,18 @@ export function SecretTap({ children }: { children: ReactNode }) {
     <Pressable onPress={secretTap} android_disableSound>
       {children}
     </Pressable>
+  );
+}
+
+// Only on a kiosk phone that has never been paired (lib/lockdown.tsx, PAIRED_KEY):
+// lets the person setting it up connect to Wi-Fi without a PIN.
+export function SetupWifiButton() {
+  const { setupWifi, openSetupWifi } = useLockdown();
+  if (!setupWifi) return null;
+  return (
+    <View style={{ width: '100%', maxWidth: 260, alignSelf: 'center', marginTop: 12 }}>
+      <Button title="Connect to Wi-Fi" variant="secondary" onPress={openSetupWifi} />
+    </View>
   );
 }
 

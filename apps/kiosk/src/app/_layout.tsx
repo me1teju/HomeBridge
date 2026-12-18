@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { CardLoginProvider } from '@/components/CardLogin';
-import { LockdownOverlays, SecretTap } from '@/components/Lockdown';
+import { LockdownOverlays, SecretTap, SetupWifiButton } from '@/components/Lockdown';
 import { NoticeBanner } from '@/components/NoticeBanner';
 import { Button } from '@/components/ui';
 import { KioskProvider, useKiosk } from '@/lib/kiosk';
@@ -59,6 +59,7 @@ function Screens() {
         <View style={{ width: 260 }}>
           <Button title="Try again" onPress={refresh} />
         </View>
+        <SetupWifiButton />
       </View>
     );
   }

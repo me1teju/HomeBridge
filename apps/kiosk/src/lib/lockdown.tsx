@@ -45,6 +45,28 @@ async function saveWrongTries(w: WrongTries) {
 const TAPS_TO_OPEN = 5;
 const TAP_WINDOW_MS = 3000;
 
+// "Has this phone ever been paired?" (2026-12-18). A kiosk that locks before it is
+// paired and has no internet had no way out (no PIN yet): only a factory reset.
+// Until the phone is first paired, the setup and "No connection" screens show a
+// Wi-Fi button. Once paired (or once it has an unlock PIN) the button never shows
+// again, so students can't use it to leave a working kiosk; operators use the PIN.
+const PAIRED_KEY = 'homebridge.paired_once';
+const pairedListeners = new Set<() => void>();
+async function pairedBefore(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(PAIRED_KEY)) === '1' || !!(await AsyncStorage.getItem(PIN_HASH_KEY));
+  } catch {
+    return true; // can't tell: be safe, no button
+  }
+}
+// Called by the "still online" check (lib/kiosk.tsx) whenever the server says this phone is paired.
+export async function markPairedOnce() {
+  try {
+    await AsyncStorage.setItem(PAIRED_KEY, '1');
+  } catch {}
+  pairedListeners.forEach((f) => f());
+}
+
 // Called by the "still online" check (lib/kiosk.tsx) with the latest scrambled PIN.
 export async function saveUnlockPinHash(hash: string | null) {
   try {
@@ -85,6 +107,8 @@ type LockdownState = {
   lockAgain: () => Promise<void>;
   removeKioskSetup: () => Promise<void>;
   openSettings: (which: 'wifi' | 'settings') => void;
+  setupWifi: boolean; // show the Wi-Fi button: a kiosk phone that has never been paired
+  openSetupWifi: () => void; // unlock for a moment and open Wi-Fi settings; locks again on return
 };
 
 const LockdownContext = createContext<LockdownState | null>(null);
@@ -112,6 +136,28 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
       if (s === 'active') lockIfNeeded();
     });
     return () => sub.remove();
+  }, []);
+
+  // Never paired yet? Then the setup Wi-Fi button may show (see PAIRED_KEY).
+  const [neverPaired, setNeverPaired] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    pairedBefore().then((p) => alive && setNeverPaired(!p));
+    const onPaired = () => setNeverPaired(false);
+    pairedListeners.add(onPaired);
+    return () => {
+      alive = false;
+      pairedListeners.delete(onPaired);
+    };
+  }, []);
+
+  const openSetupWifi = useCallback(async () => {
+    if (await pairedBefore()) return setNeverPaired(false); // checked again on every tap
+    // Settings can't open while locked. The app locks again by itself when it
+    // comes back to the front (Back or Home: it is the phone's home screen).
+    await KioskLock.unlock();
+    // Settings didn't open: the app is still in front, so lock again here.
+    KioskLock.openSettings('wifi').catch(() => KioskLock.lock().catch(() => {}));
   }, []);
 
   // Unlocks made offline: send them now and every minute.
@@ -194,6 +240,8 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
     openSettings: (which) => {
       KioskLock.openSettings(which).catch(() => {});
     },
+    setupWifi: kioskPhone && neverPaired,
+    openSetupWifi,
   };
   return <LockdownContext.Provider value={value}>{children}</LockdownContext.Provider>;
 }

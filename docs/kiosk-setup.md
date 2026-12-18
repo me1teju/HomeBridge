@@ -5,11 +5,27 @@ settings, notifications, Wi-Fi or the power menu, and it starts HomeBridge by it
 
 You do this **once per phone**. It takes about 15 minutes.
 
-## Easiest way: QR code (from kiosk build 0373d8bc, 2026-12-01; APK link updated to build 27431d47 (build no. 3), 2026-12-06)
+**Which way?** Try the QR code first. **Moto G Play 2026 (our planned kiosk phone) can't use the QR code**: use the
+phone-to-phone way (no laptop) or the laptop way.
 
-**The printed/shown QR picture must be made again from the text below** (the APK link changed with kiosk build 27431d47, second security pass, 2026-12-06). An old picture installs the older kiosk app.
+**Before opening the kiosk app for the first time, check the phone is on Wi-Fi** (Wi-Fi icon at the top). The app
+locks the phone as soon as it opens; an unpaired kiosk without internet has no way out except a factory reset from
+the recovery screen (Power + Volume down → Recovery mode → hold Power, tap Volume up → Wipe data). From the next kiosk
+build, a never-paired kiosk shows a **Connect to Wi-Fi** button on its pairing and "No connection" screens (2026-12-18).
+
+## Easiest way: QR code (from kiosk build 0373d8bc, 2026-12-01; APK link updated to build 5c49be74 (12-Dec, card login), 2026-12-18)
+
+**The printed/shown QR picture must be made again from the text below** whenever the APK link changes. An old
+picture installs the older kiosk app. The 2026-12-18 picture is `kiosk-setup-qr.png` in the project folder (outside
+the repo).
 
 No laptop or cable needed, and it works on Xiaomi phones, which refuse the laptop method. Android 9 or newer.
+
+**Doesn't work on phones without Android's setup helper app (ManagedProvisioning)**, e.g. the AT&T Moto G Play 2026
+(Android 16, build W1WNS36.18-114-1, checked 2026-12-18): it scans the code, then shows a white screen or "Couldn't set
+up your device". Before buying a new model in bulk, try the QR on one phone. With adb you can check directly:
+`adb shell cmd package resolve-activity --brief -a android.app.action.PROVISION_MANAGED_DEVICE_FROM_TRUSTED_SOURCE`
+answers "No activity found" on such phones.
 
 1. **Factory reset** the phone. Don't add any account.
 2. On the very first welcome screen ("Hi there" / "Welcome"), **tap the same empty spot 6 times**. A QR scanner
@@ -27,13 +43,46 @@ The QR code holds this text (component, APK link, the SHA-256 of the app's signi
 
 ```
 {"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":"com.homebridge.kiosk/expo.modules.kiosklock.KioskAdminReceiver",
- "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION":"https://api.expo.dev/v2/artifacts/eas/7ok_oL9J9NU0McVrT4lfc494Y5PVROTC0Fbh6o76Ofg",
+ "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION":"https://api.expo.dev/v2/artifacts/eas/ix5AVaiPsKovrNRK3jyagcTNb0tF9dVs6z4hM9iNtkE",
  "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM":"FUpgpkL5DrovUvvCPH81aKk8u8KYIeJrCu8kPs1SJeY",
  "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED":true}
 ```
 
 The signing checksum stays the same for every kiosk build (same EAS key); only the APK link changes. Before the
 pilot, host the APK on our own website so the link doesn't expire.
+
+## Phone-to-phone way, no laptop (Bugjaeger; tested on Moto G Play 2026, 2026-12-18)
+
+Does the same as the laptop way below, from a second Android phone (the "setup phone"). About 10 minutes per kiosk.
+
+**Once, on the setup phone:**
+- Install **Bugjaeger** from the Play Store (the free version is enough).
+- Download the kiosk APK in its browser (**download, don't install**):
+  `https://expo.dev/artifacts/eas/ix5AVaiPsKovrNRK3jyagcTNb0tF9dVs6z4hM9iNtkE.apk` (build 5c49be74, 156 MB; after a
+  new kiosk build, download the new APK, or the old app gets installed).
+- A **USB-C to USB-C cable** (or an OTG adapter on the setup phone's end).
+
+**Per kiosk phone:**
+1. **Factory reset**. During setup, **connect to Wi-Fi** and **skip the Google account** (and any other account).
+2. Settings → About phone → tap **Build number** 7 times → Settings → System → Developer options → **USB debugging** on.
+3. Connect the two phones with the cable. Open Bugjaeger and allow it to use the USB device. On the kiosk phone, tick
+   **Always allow** and tap **Allow** for USB debugging. (Nothing happens? Turn the cable round.)
+4. Bugjaeger → **Packages** tab → **+** → choose the downloaded APK. **Wait until it has finished** and "Hello Bheta
+   Kiosk" appears in the Packages list.
+5. Bugjaeger → **Commands** tab → the round blue **< >** button (bottom right) opens a command line. Run:
+
+   ```
+   dpm set-device-owner com.homebridge.kiosk/expo.modules.kiosklock.KioskAdminReceiver
+   ```
+
+   The reply **must** say `Success: Device owner set to package com.homebridge.kiosk…`.
+   - `Unknown admin` → the install hadn't finished: wait, then run it again.
+   - Anything about accounts → an account is on the phone: remove it, or factory reset.
+   - Anything else → screenshot it and ask.
+
+   This one command is enough: the app gives itself camera and microphone when it locks (no `pm grant` needed).
+6. Unplug. **Check the Wi-Fi icon**, then open Hello Bheta Kiosk: it locks straight away.
+7. Pair it and set its unlock PIN (steps 9–10 below).
 
 ## The laptop way (adb)
 
