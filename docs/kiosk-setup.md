@@ -51,7 +51,7 @@ The QR code holds this text (component, APK link, the SHA-256 of the app's signi
 The signing checksum stays the same for every kiosk build (same EAS key); only the APK link changes. Before the
 pilot, host the APK on our own website so the link doesn't expire.
 
-## Super app way, no laptop (from the Super app build with "Set up kiosk phone", 2026-12-18; not phone-tested yet)
+## Super app way, no laptop (Super app build 5 or newer; tested 2026-12-18: Xiaomi 11i as the Super phone, Moto G Play 2026 as the kiosk)
 
 The Super app does the phone-to-phone way below by itself: no Bugjaeger, no APK to download by hand, no command
 to type.
