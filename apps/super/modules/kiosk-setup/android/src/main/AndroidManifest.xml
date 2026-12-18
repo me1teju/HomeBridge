@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- "Set up kiosk phone" (2026-12-18): this phone talks to a kiosk phone over a USB-C cable.
+       Not required: phones that can't do this can still install the app. -->
+  <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+</manifest>

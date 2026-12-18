@@ -1,6 +1,6 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { OperatorSelect, UNASSIGNED } from '@/components/OperatorSelect';
 import { Badge, Button, Card, Message, Page } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
@@ -196,7 +196,19 @@ export default function KiosksScreen() {
       {isSuper ? (
         <>
           <Button title="+ Add kiosk" onPress={() => router.push('/kiosks/new')} />
-          <View style={{ height: 16 }} />
+          <View style={{ height: 8 }} />
+          {/* Cable setup of a kiosk phone (2026-12-18), Android Super app only */}
+          {Platform.OS === 'android' ? (
+            <>
+              <Button
+                title="Set up a kiosk phone (USB cable)"
+                variant="secondary"
+                onPress={() => router.push('/kiosks/setup-phone' as Href)}
+              />
+              <View style={{ height: 8 }} />
+            </>
+          ) : null}
+          <View style={{ height: 8 }} />
         </>
       ) : null}
 

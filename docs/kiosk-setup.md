@@ -51,6 +51,25 @@ The QR code holds this text (component, APK link, the SHA-256 of the app's signi
 The signing checksum stays the same for every kiosk build (same EAS key); only the APK link changes. Before the
 pilot, host the APK on our own website so the link doesn't expire.
 
+## Super app way, no laptop (from the Super app build with "Set up kiosk phone", 2026-12-18; not phone-tested yet)
+
+The Super app does the phone-to-phone way below by itself: no Bugjaeger, no APK to download by hand, no command
+to type.
+
+1. Prepare the kiosk phone as in steps 1–2 below (factory reset, Wi-Fi, **no accounts**, USB debugging on).
+2. Connect the super user's phone and the kiosk phone with a USB-C cable.
+3. Super app → **Kiosks** → **Set up a kiosk phone (USB cable)** → **Start**. The first time, the Super app downloads the
+   kiosk app (about 160 MB, use Wi-Fi) and keeps it for the next phones. It refuses any file not signed with our key.
+4. Tap **OK** when the Super app asks to use the USB device, and on the kiosk phone tick **Always allow** and tap
+   **Allow**.
+5. It checks the phone (no accounts, no other managing app), installs the app, makes it Device Owner and checks the
+   internet. Every step shows a tick, or a plain-English problem with **Try again**.
+6. Unplug, check Wi-Fi, open Hello Bheta Kiosk, pair it and set its unlock PIN.
+
+**After every new kiosk build**, put the new APK link in `KIOSK_APP` (`apps/super/src/lib/kioskSetup.ts`) and send a
+Super app EAS Update, or new kiosks get the older app. The code: `apps/super/modules/kiosk-setup` (a small adb client
+over USB) and `apps/super/src/app/kiosks/setup-phone.tsx`.
+
 ## Phone-to-phone way, no laptop (Bugjaeger; tested on Moto G Play 2026, 2026-12-18)
 
 Does the same as the laptop way below, from a second Android phone (the "setup phone"). About 10 minutes per kiosk.

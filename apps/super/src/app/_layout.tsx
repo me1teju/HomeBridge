@@ -48,6 +48,7 @@ function Screens() {
         <Stack.Screen name="kiosks/index" options={{ headerShown: true, title: 'Kiosks' }} />
 
         <Stack.Screen name="kiosks/new" options={{ headerShown: true, title: 'Add kiosk' }} />
+        <Stack.Screen name="kiosks/setup-phone" options={{ headerShown: true, title: 'Set up kiosk phone' }} />
         <Stack.Screen name="kiosks/[id]" options={{ headerShown: true, title: 'Kiosk' }} />
         <Stack.Screen name="zones/index" options={{ headerShown: true, title: 'Campuses' }} />
         <Stack.Screen name="zones/new" options={{ headerShown: true, title: 'Add campus' }} />
