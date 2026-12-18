@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
@@ -20,6 +20,23 @@ type Kiosk = {
   paired_at: string | null;
 };
 
+// How students log in at this kiosk (card login, 2026-12-12). Read separately from the rest, so
+// this page still works on a server without the column (then the card is simply not shown).
+type LoginMode = 'id' | 'card' | 'id_or_card';
+const LOGIN_MODES: { mode: LoginMode; title: string; help: string }[] = [
+  { mode: 'id', title: 'ID only', help: 'Students type their student ID (the old way).' },
+  {
+    mode: 'id_or_card',
+    title: 'ID or card',
+    help: 'Students can type their ID or put their card in the slot. Good while students are getting cards.',
+  },
+  {
+    mode: 'card',
+    title: 'Card only',
+    help: 'Students must put their card in the slot. Taking it out logs them out and ends a call. Typed IDs are refused.',
+  },
+];
+
 function when(iso: string) {
   return new Date(iso).toLocaleString([], {
     day: 'numeric',
@@ -34,6 +51,7 @@ export default function KioskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [kiosk, setKiosk] = useState<Kiosk | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [loginMode, setLoginMode] = useState<LoginMode | null>(null);
 
   const load = useCallback(async () => {
     const { data } = await supabase
@@ -43,6 +61,8 @@ export default function KioskScreen() {
       .maybeSingle();
     if (!data) return setNotFound(true);
     setKiosk(data as Kiosk);
+    const { data: mode } = await supabase.from('kiosks').select('login_mode').eq('id', id).maybeSingle();
+    setLoginMode((mode?.login_mode as LoginMode | undefined) ?? null);
   }, [id]);
 
   useEffect(() => {
@@ -80,6 +100,7 @@ export default function KioskScreen() {
       <PairCard kiosk={kiosk} onPaired={load} />
       <DetailsCard kiosk={kiosk} onSaved={load} />
       <PinCard kiosk={kiosk} onSaved={load} />
+      {loginMode ? <LoginModeCard kiosk={kiosk} mode={loginMode} onSaved={load} /> : null}
       <EnableCard kiosk={kiosk} onSaved={load} />
     </Page>
   );
@@ -300,6 +321,66 @@ function PinCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void }) {
   );
 }
 
+// ---- How students log in (card login, 2026-12-12) ----------------------------
+// The kiosk picks up a change within a minute. "ID only" is the old way: choosing it again
+// switches card login off completely.
+function LoginModeCard({ kiosk, mode, onSaved }: { kiosk: Kiosk; mode: LoginMode; onSaved: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  async function choose(next: LoginMode) {
+    setOpen(false);
+    if (next === mode || busy) return;
+    if (next === 'card') {
+      const ok = await confirm(
+        'Card only?',
+        `${kiosk.name}: students without a card won't be able to log in on this kiosk. The kiosk phone needs NFC and the newest kiosk app.`,
+        'Card only',
+      );
+      if (!ok) return;
+    }
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.rpc('set_kiosk_login_mode', { p_kiosk_id: kiosk.id, p_mode: next });
+    setBusy(false);
+    if (error) return setError(error.message);
+    onSaved();
+  }
+
+  const current = LOGIN_MODES.find((m) => m.mode === mode) ?? LOGIN_MODES[0];
+  return (
+    <Card title="How students log in">
+      {/* The closed box shows the current choice (ID only for every kiosk at first); tap to open */}
+      <Pressable onPress={() => !busy && setOpen(!open)} style={styles.select}>
+        <Text style={styles.selectValue}>{current.title}</Text>
+        {busy ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.selectArrow}>{open ? '▲' : '▼'}</Text>}
+      </Pressable>
+      {open ? (
+        <View style={styles.dropdown}>
+          {LOGIN_MODES.map((m, i) => (
+            <Pressable
+              key={m.mode}
+              onPress={() => choose(m.mode)}
+              style={({ pressed }) => [
+                styles.option,
+                i > 0 && styles.optionBorder,
+                (pressed || m.mode === mode) && styles.optionActive,
+              ]}>
+              <Text style={styles.optionText}>{m.title}</Text>
+              {m.mode === mode ? <Text style={styles.tick}>✓</Text> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      <Text style={[styles.help, { marginTop: 8 }]}>
+        {current.help} Changes reach the kiosk within a minute.
+      </Text>
+      <Message text={error} />
+    </Card>
+  );
+}
+
 // ---- Switch off / on ----------------------------------------------------
 function EnableCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void }) {
   const [error, setError] = useState<string | null>(null);
@@ -349,4 +430,31 @@ const styles = StyleSheet.create({
   help: { fontSize: 14, color: colors.muted, marginBottom: 8 },
   code: { fontSize: 40, fontWeight: '800', letterSpacing: 4, color: colors.primary, textAlign: 'center', marginTop: 12 },
   codeNote: { fontSize: 14, color: colors.muted, textAlign: 'center', marginTop: 4 },
+  // Drop-down (same look as components/OperatorSelect.tsx)
+  select: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+  },
+  selectValue: { flex: 1, fontSize: 16, fontWeight: '700', color: colors.text },
+  selectArrow: { fontSize: 12, color: colors.muted },
+  dropdown: {
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.card,
+    overflow: 'hidden',
+  },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
+  optionBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  optionActive: { backgroundColor: '#f0f4ff' },
+  optionText: { flex: 1, fontSize: 16, fontWeight: '700', color: colors.text },
+  tick: { fontSize: 16, fontWeight: '800', color: colors.primary },
 });

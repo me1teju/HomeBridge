@@ -4,7 +4,7 @@ import { StyleSheet, Text } from 'react-native';
 import { Button, Card, Field, Message, Page } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
-import { cleanZoneId, functionError, randomPin } from '@/lib/zones';
+import { cleanZoneId, functionError, isCampusCode, randomPin } from '@/lib/zones';
 
 // Add a zone: Zone ID + name + 6-digit PIN. The server (create-zone) makes the
 // zone's hidden login and checks everything again.
@@ -15,7 +15,7 @@ export default function NewZoneScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const valid = zoneId.trim().length >= 3 && name.trim() !== '' && /^\d{6}$/.test(pin);
+  const valid = isCampusCode(zoneId.trim()) && name.trim() !== '' && /^\d{6}$/.test(pin);
 
   async function onSave() {
     if (!valid || busy) return;
@@ -35,13 +35,16 @@ export default function NewZoneScreen() {
         <Field
           label="Campus ID (what the team types to log in)"
           value={zoneId}
-          onChangeText={(t) => setZoneId(cleanZoneId(t))}
-          placeholder="e.g. CAMPUS-02"
+          onChangeText={(t) => setZoneId(cleanZoneId(t).replace(/[ -]/g, '').slice(0, 5))}
+          placeholder="e.g. MYP01"
           autoCapitalize="characters"
           autoCorrect={false}
           editable={!busy}
         />
-        <Text style={styles.hint}>3 to 20 capital letters, numbers or dashes.</Text>
+        <Text style={styles.hint}>
+          3 letters for the campus name + 2 numbers (01 if it's the only campus with those letters, then 02, 03…).
+          Every student's roll number starts with it, so it can never be changed later.
+        </Text>
         <Field
           label="Campus name"
           value={name}

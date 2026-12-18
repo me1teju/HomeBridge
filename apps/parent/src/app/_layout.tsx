@@ -1,6 +1,6 @@
 import '@/lib/livekit-setup'; // phones: switch on the calling engine first
 import { router, Stack, usePathname } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { ActivityIndicator, View } from 'react-native';
@@ -87,7 +87,10 @@ function Screens() {
     if (!ready || !loggedIn || !answeredCall) return;
     const open = () => {
       // The setup screen's test call: show "All set!" (open the setup screen if it was closed).
+      // A test call never needs the lock screen (security audit run 2, 2026-12-16): go back
+      // behind it at once, so the parent unlocks the phone to see "All set!".
       if (isTestCall(answeredCall)) {
+        leaveLockScreen();
         if (!testAnswered(answeredCall)) router.push({ pathname: '/setup', params: { only: 'test', tested: '1' } });
         return setAnsweredCall(null);
       }
@@ -107,13 +110,23 @@ function Screens() {
   }, [ready, loggedIn, answeredCall]);
 
   // Safety net (security audit 2026-12-06): Answer on a locked phone lets the app show over
-  // the lock screen. Only the call and setup screens may stay there: on any other screen for
-  // a few seconds (e.g. the call screen never opened), the app goes back behind the lock
-  // screen. (Timers only run while the app is on screen, which is exactly when it matters.)
+  // the lock screen. Only the call screen may stay there: 8 s after leaving it (e.g. the call
+  // screen never opened), the app goes back behind the lock screen. (Timers only run while the
+  // app is on screen, which is exactly when it matters.)
+  // Security audit run 2 (2026-12-16): the 8 s count from the moment the app left the call
+  // screen, and moving between other screens doesn't start it again (before, someone holding a
+  // locked phone could keep the app open by switching screens). The setup screen is no longer
+  // an exception: a test call leaves the lock screen at once (see above).
   const pathname = usePathname();
+  const offCallSince = useRef<number | null>(null);
   useEffect(() => {
-    if (pathname === '/call' || pathname === '/setup' || answeredCall) return;
-    const t = setTimeout(leaveLockScreen, 8000);
+    if (pathname === '/call' || answeredCall) {
+      offCallSince.current = null;
+      return;
+    }
+    if (offCallSince.current === null) offCallSince.current = Date.now();
+    const left = Math.max(0, 8000 - (Date.now() - offCallSince.current));
+    const t = setTimeout(leaveLockScreen, left);
     return () => clearTimeout(t);
   }, [pathname, answeredCall]);
 

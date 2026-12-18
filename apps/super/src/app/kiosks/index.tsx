@@ -62,6 +62,8 @@ export default function KiosksScreen() {
   const [operatorId, setOperatorId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMsg, setBulkMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  // Kiosks using card login (2026-12-12), read on their own so an older server still shows the list.
+  const [cardModes, setCardModes] = useState<Record<string, string>>({});
 
   // The database only returns an operator's own kiosks; super users get all.
   const load = useCallback(async () => {
@@ -73,6 +75,8 @@ export default function KiosksScreen() {
     if (error) return setError(error.message);
     setError(null);
     setKiosks((data ?? []) as unknown as Kiosk[]);
+    const { data: modes } = await supabase.from('kiosks').select('id, login_mode').neq('login_mode', 'id');
+    setCardModes(Object.fromEntries((modes ?? []).map((m) => [m.id as string, m.login_mode as string])));
   }, []);
 
   // Load when the screen opens…
@@ -228,6 +232,9 @@ export default function KiosksScreen() {
                   </Text>
                 ) : null}
                 {isSuper && !k.pin_set_at && k.is_enabled ? <Text style={styles.noPin}>No unlock PIN set</Text> : null}
+                {cardModes[k.id] ? (
+                  <Text style={styles.sub}>Login: {cardModes[k.id] === 'card' ? 'card only' : 'ID or card'}</Text>
+                ) : null}
               </View>
               <Badge
                 text={s === 'active' ? 'Active' : s === 'inactive' ? 'Inactive' : 'Switched off'}

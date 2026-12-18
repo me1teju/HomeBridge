@@ -473,7 +473,7 @@ function StudentFilter({ picked, onPick }: { picked: Picked | null; onPick: (p: 
         style={styles.search}
         value={query}
         onChangeText={setQuery}
-        placeholder="Filter by student ID or name (optional)"
+        placeholder="Filter by roll number or name (optional)"
         placeholderTextColor={colors.muted}
         autoCorrect={false}
         // Enter picks the top match

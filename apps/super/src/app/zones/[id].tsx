@@ -7,7 +7,7 @@ import { confirm } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 import { loadCampusToday, tokens, unlockCampus, type CampusToday } from '@/lib/rechargeLimits';
-import { cleanZoneId, listZones, randomPin, when, type Zone } from '@/lib/zones';
+import { cleanZoneId, isCampusCode, listZones, randomPin, when, type Zone } from '@/lib/zones';
 
 type Msg = { text: string; ok: boolean } | null;
 
@@ -131,14 +131,19 @@ function DetailsCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
   const [name, setName] = useState(zone.name);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
-  const changed = zoneId !== zone.login_id || name.trim() !== zone.name;
+  // A campus code (MYP01) can never change; an old-style ID (ZONE-01) can change once, to a code.
+  const locked = isCampusCode(zone.login_id);
+  const idChanged = zoneId !== zone.login_id;
+  const changed = idChanged || name.trim() !== zone.name;
+  const idOk = !idChanged || isCampusCode(zoneId);
 
   async function onSave() {
     if (!changed || busy) return;
     if (zoneId !== zone.login_id) {
       const ok = await confirm(
         'Change the Campus ID?',
-        `The team must log in with ${zoneId} from now on. They stay logged in on phones that are already logged in.`,
+        `The team must log in with ${zoneId} from now on. They stay logged in on phones that are already logged in. ` +
+          `New roll numbers will start with ${zoneId}, so it can never be changed again.`,
         'Change',
       );
       if (!ok) return;
@@ -161,14 +166,20 @@ function DetailsCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
       <Field
         label="Campus ID"
         value={zoneId}
-        onChangeText={(t) => setZoneId(cleanZoneId(t))}
+        onChangeText={(t) => setZoneId(cleanZoneId(t).replace(/[ -]/g, '').slice(0, 5))}
+        placeholder="e.g. MYP01"
         autoCapitalize="characters"
         autoCorrect={false}
-        editable={!busy}
+        editable={!busy && !locked}
       />
+      <Text style={styles.help}>
+        {locked
+          ? 'Roll numbers start with this Campus ID, so it can’t be changed.'
+          : 'Old-style Campus ID. Change it once to 3 letters + 2 numbers (e.g. MYP01) before adding new students. After that it can’t be changed.'}
+      </Text>
       <Field label="Campus name" value={name} onChangeText={setName} editable={!busy} onSubmitEditing={onSave} />
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
-      <Button title="Save" onPress={onSave} disabled={!changed} busy={busy} />
+      <Button title="Save" onPress={onSave} disabled={!changed || !idOk} busy={busy} />
     </Card>
   );
 }
@@ -348,7 +359,7 @@ function RemoveCard({ zone }: { zone: Zone }) {
   return (
     <Card title="Remove this campus">
       <Text style={styles.help}>
-        For good, e.g. when a campus is closed. The Campus ID becomes free to use again.
+        For good, e.g. when a campus is closed. Its Campus ID can never be used again.
       </Text>
       {zone.kiosks > 0 || zone.students > 0 ? (
         <>

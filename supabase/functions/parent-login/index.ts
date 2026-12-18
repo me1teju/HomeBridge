@@ -30,18 +30,20 @@ Deno.serve(async (req) => {
     const digits = String(phone).replace(/\D/g, '').slice(-10);
     const phoneKey = `parent-phone:${digits}`;
     const phoneIpKey = `parent-phone-ip:${digits}:${clientIp(req)}`;
-    const [{ data: ipOk }, { data: phoneIpOk }, { data: phoneOk }] = await Promise.all([
-      admin.rpc('throttle_ok', { p_key: ipKey, p_max: MAX_PER_IP, p_window: WINDOW }),
-      admin.rpc('throttle_ok', { p_key: phoneIpKey, p_max: MAX_FAILED_PER_PHONE_IP, p_window: WINDOW, p_failures_only: true }),
-      admin.rpc('throttle_ok', { p_key: phoneKey, p_max: MAX_FAILED_PER_PHONE, p_window: WINDOW, p_failures_only: true }),
-    ]);
-    if (ipOk !== true || phoneIpOk !== true || phoneOk !== true) return json({ error: TOO_MANY }, 429);
-    const note = (ok: boolean) =>
-      Promise.all([
-        admin.rpc('throttle_note', { p_key: ipKey, p_ok: ok }),
-        admin.rpc('throttle_note', { p_key: phoneIpKey, p_ok: ok }),
-        admin.rpc('throttle_note', { p_key: phoneKey, p_ok: ok }),
-      ]);
+    // Check all three limits and write this try down in ONE database step, before the password
+    // is checked (security audit run 2, 2026-12-16): tries sent at the same moment used to all
+    // pass the check. The try is written as failed; it's marked OK below if the login works.
+    const { data: tryIds, error: takeError } = await admin.rpc('throttle_take', {
+      p_keys: [ipKey, phoneIpKey, phoneKey],
+      p_maxes: [MAX_PER_IP, MAX_FAILED_PER_PHONE_IP, MAX_FAILED_PER_PHONE],
+      p_failures_only: [false, true, true],
+      p_window: WINDOW,
+    });
+    if (takeError) throw takeError;
+    if (!Array.isArray(tryIds)) return json({ error: TOO_MANY }, 429);
+    const note = async (ok: boolean) => {
+      if (ok) await admin.rpc('throttle_mark_ok', { p_ids: tryIds });
+    };
 
     const { data: email, error } = await admin.rpc('parent_login_email', { p_phone: String(phone) });
     if (error) throw error;
