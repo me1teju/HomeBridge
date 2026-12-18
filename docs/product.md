@@ -30,7 +30,7 @@ The product description: who uses each app, its features and screens. Moved out 
 - Recharge tokens with **three buttons only: 50, 100, 200**. No keypad.
 - Save every recharge as its own entry: operator or super user name, student ID, amount, new balance and time.
 - Block a student ID temporarily; block a lost or damaged card (only a super user can unblock it).
-- Call history for each student (operators and super users). Students see their own last 7 days on the kiosk, parents see calls that rang them (both added later).
+- Call history for each student (operators and super users). Parents see calls that rang them (both added later).
 - Device list that shows each kiosk as active or inactive, based on its regular "still online" signal.
 - Two roles: **operators** see and manage everything above; **super users** also get trends and analysis (later).
 
@@ -73,7 +73,7 @@ The product description: who uses each app, its features and screens. Moved out 
 - **"Call me" notifications** from parents (e.g. "Contact 2 wants to speak with you"):
   - shown only after login, with no limit on how many
   - each one is removed after 7 days
-- **Call history** (added 2026-11-17): a History button at the top of the home screen opens the student's own calls of the last 7 days (who, video/audio, when, how long, tokens; missed/declined/cancelled), from any kiosk (`kiosk_recent_calls`).
+- ~~**Call history** (added 2026-11-17): a History button at the top of the home screen opens the student's own calls of the last 7 days (who, video/audio, when, how long, tokens; missed/declined/cancelled), from any kiosk (`kiosk_recent_calls`).~~ Removed (owner, 2026-12-18): students don't want it. The server functions `kiosk_recent_calls` / `kiosk_recent_recharges` are still there, unused.
 - Logout button, plus automatic logout after 2 minutes of no activity.
 - ~~Languages: Telugu, Hindi and English.~~ Postponed (owner, 2026-11-19): English only for now.
 
@@ -82,7 +82,6 @@ The product description: who uses each app, its features and screens. Moved out 
 2. Contacts and token balance.
 3. Call screen (video, audio, conference).
 4. Notifications.
-5. Call history (last 7 days).
 
 ### App 3: Parent app (parents, Android + iOS)
 

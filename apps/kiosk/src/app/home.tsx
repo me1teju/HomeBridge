@@ -53,12 +53,6 @@ export default function HomeScreen() {
             <Text style={styles.hello}>Hello, {student.name}</Text>
             <Text style={styles.code}>ID: {student.code}</Text>
           </View>
-          <Pressable
-            onPress={() => router.push('/history')}
-            style={({ pressed }) => [styles.history, pressed && { opacity: 0.7 }]}>
-            <MaterialIcons name="history" size={22} color={colors.primary} />
-            <Text style={styles.historyText}>History</Text>
-          </Pressable>
           <Pressable onPress={() => logout()} style={styles.logout}>
             <Text style={styles.logoutText}>Log out</Text>
           </Pressable>
@@ -175,19 +169,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   logoutText: { color: colors.danger, fontWeight: '700', fontSize: 16 },
-  history: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: colors.card,
-    marginRight: 10,
-  },
-  historyText: { color: colors.primary, fontWeight: '700', fontSize: 16 },
   balanceCard: {
     backgroundColor: colors.card,
     borderRadius: radius,
