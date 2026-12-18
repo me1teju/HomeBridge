@@ -1,5 +1,6 @@
 // Spoken confirmation after a recharge (owner 2026-12-07): the phone says the amount and the
-// new balance, e.g. "Recharged 100 tokens. Total balance 560 tokens." Uses the phone's own
+// new balance, e.g. "Recharged 100 rupees. Total balance 560 rupees." (said in rupees since
+// owner 2026-12-18; 1 token = ₹1, the screens still show tokens). Uses the phone's own
 // text-to-speech (expo-speech, an Indian English voice, a little fast) at media volume.
 // Loaded lazily and wrapped: a build without expo-speech (older builds, Expo Go without it)
 // simply says nothing. Same file in the Campus (admin) and Super apps.
@@ -18,8 +19,17 @@ function getSpeech(): SpeechModule | null {
   return speech;
 }
 
-// 560 → "560", 560.5 → "560.5" (the voice reads "560 point 5")
-const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+// 1 token = ₹1. 560 → "560 rupees", 1 → "1 rupee", 560.5 → "560 rupees 50 paise",
+// 0.5 → "50 paise" (balances can be half-tokens).
+function rupees(n: number) {
+  const paise = Math.round(Math.abs(n) * 100);
+  const r = Math.floor(paise / 100);
+  const p = paise % 100;
+  const sign = n < 0 ? 'minus ' : '';
+  const rs = `${r} ${r === 1 ? 'rupee' : 'rupees'}`;
+  if (p === 0) return sign + rs;
+  return sign + (r === 0 ? `${p} paise` : `${rs} ${p} paise`);
+}
 
 // Speed (owner 2026-12-07): 1.5× was far too fast; 1.2× the first speed (0.95) → 1.15.
 const RATE = 1.15;
@@ -47,7 +57,7 @@ async function indianVoice(s: SpeechModule): Promise<string | null> {
 export async function sayRecharge(amount: number, balance: number) {
   const s = getSpeech();
   if (!s) return;
-  const text = `Recharged ${num(amount)} tokens. Total balance ${num(Number(balance))} tokens.`;
+  const text = `Recharged ${rupees(Number(amount))}. Total balance ${rupees(Number(balance))}.`;
   const plain = () => {
     try {
       s.speak(text, { language: 'en-IN', rate: RATE });
