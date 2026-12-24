@@ -20,7 +20,7 @@ import {
   openNotificationSettings,
 } from './incoming';
 import type { StringKey } from './strings';
-import { supabase } from './supabase';
+import { api } from './api';
 
 export const SETUP_SUPPORTED = Ring.available;
 
@@ -285,8 +285,9 @@ export async function startTestCall(): Promise<string | null> {
   } catch {
     return 'setup.noConnect';
   }
-  const { error } = await supabase.rpc('parent_start_test_call', { p_token: token });
-  return error ? error.message : null;
+  const { error } = await api.parent.startTestCall(token);
+  if (!error) return null;
+  return error.status === 0 ? 'setup.noConnect' : error.message;
 }
 
 // The setup screen listens here; the app's Answer handling (_layout.tsx) calls testAnswered.
@@ -297,10 +298,7 @@ export function onTestAnswered(handler: (() => void) | null) {
 // Returns false when the setup screen isn't open (then the app opens it).
 export function testAnswered(callId: string) {
   Ring.cancelIncoming(callId);
-  supabase.rpc('parent_answer_test_call', { p_test_id: callId.replace(/^test-/, '') }).then(
-    () => {},
-    () => {},
-  );
+  api.parent.answerTestCall(callId.replace(/^test-/, '')).catch(() => {});
   if (!testListener) return false;
   testListener();
   return true;

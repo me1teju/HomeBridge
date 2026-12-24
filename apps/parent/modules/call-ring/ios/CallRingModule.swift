@@ -50,8 +50,8 @@ public class CallRingModule: Module {
     // Calls that rang while on another call, not yet reported to the server (builds from 2026-12-01).
     Function("takePendingBusy") { () -> [String] in CallRingManager.shared.takePendingBusy() }
     // App swiped away during a call: tell the server we left (builds from 2026-12-15).
-    Function("setLeaveOnQuit") { (callId: String, url: String, key: String, token: String) in
-      CallRingManager.shared.setLeaveOnQuit(callId: callId, url: url, key: key, token: token)
+    Function("setLeaveOnQuit") { (url: String, token: String) in
+      CallRingManager.shared.setLeaveOnQuit(url: url, token: token)
     }
     Function("clearLeaveOnQuit") { CallRingManager.shared.clearLeaveOnQuit() }
     // This iPhone's VoIP address (null until iOS gives one).

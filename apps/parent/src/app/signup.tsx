@@ -11,6 +11,7 @@ const MIN_PASSWORD = 8;
 // Sign up on one screen (owner, 2026-11-25): mobile number, email, password →
 // "Get sign-up code" (the server first checks the number is a student's contact) →
 // code from the email → "Create account" (logs in and saves the number).
+// The password stays on this screen and is sent together with the code.
 // Later, with WhatsApp: two tabs, "Sign up with WhatsApp" and "Sign up with email".
 // (Messages from the server and the email check are still in English.)
 export default function SignUpScreen() {
@@ -40,7 +41,7 @@ export default function SignUpScreen() {
       if (numberProblem) return setError(numberProblem);
       const emailProblem = await checkEmail(email); // typo or a domain that can't get email?
       if (emailProblem) return setError(emailProblem);
-      const message = await signUp(email, password);
+      const message = await signUp(phone, email);
       if (message === 'exists') {
         setExists(true);
         return setError(t('signup.exists'));
@@ -58,7 +59,7 @@ export default function SignUpScreen() {
     setError(null);
     if (!/^\d{6,10}$/.test(code.trim())) return setError(t('signup.errCode'));
     setBusy(true);
-    const message = await confirmSignUp(email, code, phone);
+    const message = await confirmSignUp(email, code, phone, password);
     setBusy(false);
     if (message) setError(message);
     // On success the layout opens the home screen.
@@ -67,7 +68,7 @@ export default function SignUpScreen() {
   async function onResend() {
     setBusy(true);
     setError(null);
-    const message = await resendSignUpCode(email);
+    const message = await resendSignUpCode(phone, email);
     setBusy(false);
     if (message) setError(message);
     else setInfo(t('signup.resent', { email: email.trim() }));

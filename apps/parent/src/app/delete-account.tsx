@@ -2,13 +2,13 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { Button, CardScreen, Field, Message, Title } from '@/components/ui';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 
 // "Delete my account" (2026-11-20; Apple and Google require it). The parent
-// types their password, confirms, and the server (delete-account Edge Function)
+// types their password, confirms, and the server
 // deletes the login and the parent's details. The student's call history and
 // contact list belong to the college and stay.
 export default function DeleteAccountScreen() {
@@ -29,15 +29,10 @@ export default function DeleteAccountScreen() {
     if (!sure) return;
 
     setBusy(true);
-    const { error } = await supabase.functions.invoke('delete-account', { body: { password } });
+    const { error } = await api.auth.deleteParentAccount(password);
     if (error) {
-      let msg = 'Could not delete your account. Please try again.';
-      try {
-        const body = await (error as { context?: Response }).context?.json();
-        if (body?.error) msg = body.error;
-      } catch {}
       setBusy(false);
-      return setError(msg);
+      return setError(error.message);
     }
     await signOut('Your account has been deleted.');
   }

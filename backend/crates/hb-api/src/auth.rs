@@ -217,7 +217,12 @@ async fn email_code(state: &AppState, ip: &str, email: &str, purpose: Purpose) -
         (format!("code-ip:{ip}"), 20, false),
         (format!("code-email:{email}"), 5, false),
     ];
-    take(state, &limits, HOUR).await?;
+    take(state, &limits, HOUR).await.map_err(|_| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many codes sent. Please wait an hour and try again.",
+        )
+    })?;
     let code = state.codes.issue(&state.pool, email, purpose).await?;
     let message = mail::code_email(&state.mail_from, email, purpose, &code)?;
     mailer.send(message).await?;
@@ -603,9 +608,10 @@ async fn delete_account(
             .bind(claims.sub)
             .fetch_one(&state.pool)
             .await?;
+    // Not 401, which apps read as "your sign-in has ended".
     if check_password(&state, body.password, stored).await? == Verified::No {
         return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
             "Wrong password entered.",
         ));
     }

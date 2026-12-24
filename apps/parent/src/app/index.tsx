@@ -4,13 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Message } from '@/components/ui';
+import { api } from '@/lib/api';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { CALLS_SUPPORTED, answeredHere } from '@/lib/incoming';
 import { useT } from '@/lib/language';
 import type { StringKey } from '@/lib/strings';
 import { callsMayNotRing } from '@/lib/setup';
-import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { versionText } from '@/lib/version';
 
@@ -24,8 +24,8 @@ export default function HomeScreen() {
   // Recent calls (last 7 days), fetched by the server for this parent only.
   const [calls, setCalls] = useState<RecentCall[] | null>(null);
   const loadCalls = useCallback(async () => {
-    const { data } = await supabase.rpc('parent_recent_calls');
-    if (data) setCalls(data as RecentCall[]);
+    const { data } = await api.parent.recentCalls<RecentCall[]>();
+    if (data) setCalls(data);
   }, []);
 
   // Fresh details and call list every time this screen is shown (e.g. after a call).
@@ -41,9 +41,9 @@ export default function HomeScreen() {
   useEffect(() => {
     if (!home) return;
     const check = async () => {
-      const { data } = await supabase.rpc('parent_ringing_calls');
+      const { data } = await api.parent.ringing<Ringing[]>();
       // Leave out a call this phone is already in (it would look like it's ringing again).
-      setRinging(((data ?? []) as Ringing[]).filter((r) => !answeredHere(r.call_id)));
+      setRinging((data ?? []).filter((r) => !answeredHere(r.call_id)));
     };
     check();
     const t = setInterval(check, 4000);
@@ -188,7 +188,7 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
         style={[styles.incomingButton, { backgroundColor: colors.danger }]}
         onPress={async () => {
           onDone();
-          await supabase.rpc('parent_decline_call', { p_call_id: call.call_id });
+          await api.parent.decline(call.call_id);
         }}>
         <MaterialIcons name="call-end" size={24} color="#fff" />
       </Pressable>
@@ -212,10 +212,10 @@ function StudentCard({ student }: { student: Student }) {
   async function callMe() {
     setBusy(true);
     setMsg(null);
-    const { data, error } = await supabase.rpc('parent_call_me', { p_student_id: student.student_id });
+    const { data, error } = await api.parent.callMe<{ ok: boolean; error?: string }>(student.student_id);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
-    if (!data.ok) return setMsg({ text: data.error, ok: false });
+    if (!data.ok) return setMsg({ text: data.error ?? '', ok: false });
     setMsg({ text: t('home.sent', { name: student.name }), ok: true });
   }
 

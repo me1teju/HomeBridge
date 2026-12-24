@@ -84,6 +84,12 @@
             "useFrameworks": "dynamic"
           }
         }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
       ]
     ],
     "experiments": {

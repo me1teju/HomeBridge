@@ -139,12 +139,15 @@ export function createHttp(options: HttpOptions) {
     let token = signedIn ? await accessToken() : null;
     let reply = await exchange(method, url, body, token);
     if (reply.status === 401 && signedIn && token) {
+      // `refresh` itself ends the sign-in when the server says so. A dropped
+      // network must not.
       const fresh = await refresh();
       if (fresh && fresh.access_token !== token) {
         token = fresh.access_token;
         reply = await exchange(method, url, body, token);
+        // A token just issued is refused: the sign-in really is over.
+        if (reply.status === 401) await clear();
       }
-      if (reply.status === 401) await clear();
     }
     if (reply.status >= 200 && reply.status < 300) return { data: reply.data as T, error: null };
     const refusal = reply.data as { error?: string; code?: string } | null;

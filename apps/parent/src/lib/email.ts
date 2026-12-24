@@ -51,5 +51,5 @@ export async function checkEmail(raw: string): Promise<string | null> {
 
   const ok = await domainTakesEmail(domain);
   if (ok === false) return `"${domain}" can't receive email. Please check the part after the @.`;
-  return null; // fine (or we couldn't check: let Supabase try)
+  return null; // fine (or we couldn't check: let the server try)
 }

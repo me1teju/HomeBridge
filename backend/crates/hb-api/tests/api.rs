@@ -332,10 +332,19 @@ async fn emailed_codes_and_second_step_guesses_are_limited(pool: PgPool) {
             .await
             .ok();
     }
-    world
+    let limited = world
         .public("/v1/auth/parent/signup/start", ask)
         .await
         .refused(429);
+    assert_eq!(
+        limited,
+        "Too many codes sent. Please wait an hour and try again."
+    );
+    assert_eq!(
+        world.outside.mail.lock().unwrap().len(),
+        5,
+        "no sixth email was sent"
+    );
     assert_eq!(world.outside.mail.lock().unwrap().len(), 5);
 
     let login = world
@@ -469,7 +478,8 @@ async fn a_parent_can_reset_the_password_and_delete_the_account(pool: PgPool) {
             json!({"password": "nope nope"}),
         )
         .await
-        .refused(401);
+        // Not 401: that would tell the app its sign-in has ended.
+        .refused(403);
     assert_eq!(wrong, "Wrong password entered.");
     world
         .send(

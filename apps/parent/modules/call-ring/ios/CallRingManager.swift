@@ -71,14 +71,14 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
   // ---- App swiped away during a call (2026-12-15) ----
   // Swiping the app away kills it at once, so JS never gets to send "I hung up".
   // The kiosk then only noticed after LiveKit's own ~20 s timeout + our 15 s grace
-  // (~40 s of the call still running). While a call is joined, JS gives us what we
-  // need to send parent_leave_call ourselves; iOS tells running apps (a call keeps
-  // the app running) that they're about to close, and we send it then.
-  private var leaveOnQuit: (url: String, key: String, token: String, callId: String)?
+  // (~40 s of the call still running). While a call is joined, JS gives us the
+  // server's "leave" address for it and the sign-in token; iOS tells running apps
+  // (a call keeps the app running) that they're about to close, and we send it then.
+  private var leaveOnQuit: (url: String, token: String)?
 
-  func setLeaveOnQuit(callId: String, url: String, key: String, token: String) {
+  func setLeaveOnQuit(url: String, token: String) {
     lock.lock()
-    leaveOnQuit = (url, key, token, callId)
+    leaveOnQuit = (url, token)
     lock.unlock()
   }
 
@@ -93,16 +93,10 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     let leave = leaveOnQuit
     leaveOnQuit = nil
     lock.unlock()
-    guard let leave = leave,
-          let endpoint = URL(string: leave.url + "/rest/v1/rpc/parent_leave_call"),
-          let body = try? JSONSerialization.data(withJSONObject: ["p_call_id": leave.callId])
-    else { return }
+    guard let leave = leave, let endpoint = URL(string: leave.url) else { return }
     var req = URLRequest(url: endpoint, timeoutInterval: 3)
     req.httpMethod = "POST"
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.setValue(leave.key, forHTTPHeaderField: "apikey")
     req.setValue("Bearer " + leave.token, forHTTPHeaderField: "Authorization")
-    req.httpBody = body
     // iOS gives a closing app a few seconds: wait up to 3 s for the answer, or
     // the app is gone before the message leaves. No internet: the grace still ends it.
     let done = DispatchSemaphore(value: 0)

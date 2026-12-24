@@ -176,3 +176,17 @@ test('the kiosk socket signs in first, passes events on and reconnects', async (
   stop();
   assert.deepEqual(events, ['notice', 'session_ended']);
 });
+
+test('a 401 while the network drops during the refresh keeps the sign-in', async () => {
+  let drop = false;
+  const s = await server((r) => [401, { error: 'Please sign in again.' }]);
+  const storage = memoryStorage();
+  const failingRefresh: typeof fetch = (input, init) =>
+    String(input).endsWith('/v1/auth/refresh') && drop ? Promise.reject(new Error('offline')) : fetch(input, init);
+  const client = createClient({ baseUrl: s.url, storage, fetch: failingRefresh });
+  await client.auth.setSession({ access_token: jwt(600), refresh_token: 'r1' });
+  drop = true;
+  const { error } = await client.staff.me();
+  assert.equal(error!.status, 401);
+  assert.notEqual(await client.auth.getSession(), null);
+});
