@@ -9,13 +9,11 @@ publish.workspace = true
 [dependencies]
 hb-core.workspace = true
 sqlx.workspace = true
-tokio.workspace = true
 rust_decimal.workspace = true
 uuid.workspace = true
-chrono.workspace = true
-serde.workspace = true
-thiserror.workspace = true
-tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
 
 [lints]
 workspace = true

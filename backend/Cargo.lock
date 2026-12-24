@@ -1118,14 +1118,10 @@ dependencies = [
 name = "hb-db"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "hb-core",
  "rust_decimal",
- "serde",
  "sqlx",
- "thiserror 2.0.24",
  "tokio",
- "tracing",
  "uuid",
 ]
 
