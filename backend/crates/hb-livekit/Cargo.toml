@@ -9,10 +9,13 @@ publish.workspace = true
 [dependencies]
 hb-core.workspace = true
 livekit-api.workspace = true
-uuid.workspace = true
-serde.workspace = true
-thiserror.workspace = true
-tracing.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+base64.workspace = true
+rustls.workspace = true
+sha2.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

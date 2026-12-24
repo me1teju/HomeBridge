@@ -1126,12 +1126,13 @@ dependencies = [
 name = "hb-livekit"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.23.1",
  "hb-core",
  "livekit-api",
- "serde",
- "thiserror 2.0.24",
- "tracing",
- "uuid",
+ "rustls",
+ "sha2 0.11.3",
+ "tokio",
 ]
 
 [[package]]
