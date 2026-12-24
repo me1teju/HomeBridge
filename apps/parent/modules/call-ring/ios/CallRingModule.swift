@@ -7,7 +7,7 @@ import UIKit
 public class CallRingModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CallRing")
-    Events("onAnswer", "onDecline", "onHangUp", "onVoipToken", "onMute")
+    Events("onAnswer", "onDecline", "onHangUp", "onVoipToken", "onMute", "onBusy")
 
     OnCreate {
       DispatchQueue.main.async { CallRingManager.shared.start() } // normally already started by CallRingAppDelegate
@@ -26,6 +26,8 @@ public class CallRingModule: Module {
     }
     Function("takePendingAnswer") { () -> String? in CallRingManager.shared.takePendingAnswer() }
     Function("takePendingDecline") { () -> String? in CallRingManager.shared.takePendingDecline() }
+    // Already on a mobile / WhatsApp call? (Same name as Android.)
+    Function("isOnOtherCall") { () -> Bool in CallRingManager.shared.isOnOtherCall() }
 
     // ---- iPhone only ----
     // The call ended in the app: close Apple's call too.
@@ -40,6 +42,18 @@ public class CallRingModule: Module {
     Function("audioRoutes") { () -> [String] in CallAudio.available() }
     Function("audioRoute") { () -> String in CallAudio.current() }
     Function("setAudioRoute") { (route: String) in CallAudio.select(route) }
+    // Call sound gone silent: is the sound session stopped, and switch it back on (builds from 2026-12-15).
+    Function("isAudioRouteEmpty") { () -> Bool in CallAudio.routeIsEmpty() }
+    Function("repairCallAudio") { () -> Bool in CallAudio.repair() }
+    // Start of a call: earphones if connected, else speaker (video) / earpiece (audio). Builds from 2026-12-15.
+    Function("selectStartAudioRoute") { (video: Bool) -> String in CallAudio.selectStart(video: video) }
+    // Calls that rang while on another call, not yet reported to the server (builds from 2026-12-01).
+    Function("takePendingBusy") { () -> [String] in CallRingManager.shared.takePendingBusy() }
+    // App swiped away during a call: tell the server we left (builds from 2026-12-15).
+    Function("setLeaveOnQuit") { (callId: String, url: String, key: String, token: String) in
+      CallRingManager.shared.setLeaveOnQuit(callId: callId, url: url, key: key, token: token)
+    }
+    Function("clearLeaveOnQuit") { CallRingManager.shared.clearLeaveOnQuit() }
     // This iPhone's VoIP address (null until iOS gives one).
     Function("voipToken") { () -> String? in CallRingManager.shared.voipToken }
 

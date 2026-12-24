@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import CallMedia from '@/components/CallMedia';
 import { endCallScreen, leaveLockScreen, markCallActive, setCallScreenOpen, whenHungUpOutside } from '@/lib/incoming';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseKey, supabaseUrl } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 import * as Ring from '../../modules/call-ring';
 
@@ -125,6 +125,22 @@ export default function CallScreen() {
     endCallScreen(id); // also stops the system call screen
     setEnded(true);
   }, [id]);
+
+  // iPhone: swiping the app away kills it at once, before hangUp can run. While
+  // joined, the native part keeps what it needs to send parent_leave_call itself
+  // as the app closes (the login token is updated whenever it's refreshed).
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !call || ended || !id || !Ring.canLeaveOnQuit()) return;
+    const give = (token?: string | null) => {
+      if (token) Ring.setLeaveOnQuit(id, supabaseUrl, supabaseKey, token);
+    };
+    supabase.auth.getSession().then(({ data }) => give(data.session?.access_token), () => {});
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => give(session?.access_token));
+    return () => {
+      sub.subscription.unsubscribe();
+      Ring.clearLeaveOnQuit();
+    };
+  }, [call, ended, id]);
 
   // iPhone: hung up on Apple's call screen (lock screen) = the End button.
   useEffect(() => {

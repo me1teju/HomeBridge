@@ -84,8 +84,13 @@ export default function CallMedia({
         ios: { defaultOutput: Ring.canChooseAudioRoute() ? 'earpiece' : startOutput(video) },
       });
       await AudioSession.startAudioSession();
-      // Video calls: loudspeaker, unless earphones (Bluetooth or wired) are connected.
-      if (video && Platform.OS === 'ios' && Ring.audioRoute() === 'earpiece') Ring.setAudioRoute('speaker');
+      // iPhone: earphones (Bluetooth or wired) if connected, for audio and video calls;
+      // otherwise loudspeaker for video and earpiece for audio. Done again here because
+      // LiveKit's sound engine starts after CallKit's (and in-app Accept has no CallKit).
+      if (Platform.OS === 'ios') {
+        if (Ring.canSelectStartAudioRoute()) Ring.selectStartAudioRoute(video);
+        else if (video && Ring.audioRoute() === 'earpiece') Ring.setAudioRoute('speaker'); // older iPhone builds
+      }
     })();
     return () => {
       AudioSession.stopAudioSession();
@@ -684,9 +689,54 @@ function Controls({
   // iPhone (builds from 2026-11-30): same idea, but iPhone moves the sound itself
   // (Bluetooth connected → Bluetooth), so the button just shows where it is now.
   const iosRoutes = Platform.OS === 'ios' && Ring.canChooseAudioRoute();
+
+  // iPhone (2026-12-15): switching Bluetooth earphones off mid video call left the call
+  // silent (the button said Speaker; tapping it didn't help). The sound session or the
+  // calling engine had stopped. Once the engine has been seen running, a stop that
+  // lasts 3 s is repaired: session back on, sound to the right output, engine restarted.
+  const engineSeen = useRef(false);
+  const silentSince = useRef(0);
+  const repairing = useRef(false);
+  async function repairSound(why: string) {
+    if (repairing.current || !Ring.canRepairCallAudio()) return;
+    repairing.current = true;
+    try {
+      const sessionWasOff = Ring.repairCallAudio();
+      let engineOn = AudioDeviceModule.isEngineRunning();
+      console.log('HB-audio repair', why, 'sessionWasOff', sessionWasOff, 'engineOn', engineOn);
+      if (!engineOn) {
+        await AudioDeviceModule.stopPlayout().catch(() => {});
+        await AudioDeviceModule.startPlayout().catch((e) => console.log('HB-audio playout', String(e)));
+        if (micOn.current && !AudioDeviceModule.isRecording()) {
+          await AudioDeviceModule.startRecording().catch((e) => console.log('HB-audio recording', String(e)));
+        }
+        engineOn = AudioDeviceModule.isEngineRunning();
+        console.log('HB-audio engine restarted', engineOn);
+      }
+    } catch (e) {
+      console.log('HB-audio repair failed', String(e));
+    } finally {
+      silentSince.current = 0;
+      repairing.current = false;
+    }
+  }
+  function soundLooksStopped() {
+    try {
+      const engineOn = AudioDeviceModule.isEngineRunning();
+      if (engineOn) engineSeen.current = true;
+      return engineSeen.current && (!engineOn || Ring.isAudioRouteEmpty());
+    } catch {
+      return false;
+    }
+  }
+
   useEffect(() => {
     if (!iosRoutes) return;
     const check = () => {
+      if (soundLooksStopped()) {
+        if (!silentSince.current) silentSince.current = Date.now();
+        else if (Date.now() - silentSince.current >= 3000) repairSound('stopped 3 s');
+      } else silentSince.current = 0;
       const list = Ring.audioRoutes();
       const cur = Ring.audioRoute() as Output | null;
       if (list) setAvailable(list);
@@ -724,6 +774,7 @@ function Controls({
     const next = choices[(choices.indexOf(output) + 1) % choices.length];
     if (Platform.OS === 'android') await AudioSession.selectAudioOutput(next);
     else if (iosRoutes) {
+      if (soundLooksStopped()) await repairSound('sound button');
       Ring.setAudioRoute(next); // the loudspeaker is a separate switch, see the start of the call
     } else await AudioSession.selectAudioOutput(next === 'speaker' ? 'force_speaker' : 'default'); // older iPhone builds
     outputRef.current = next;
