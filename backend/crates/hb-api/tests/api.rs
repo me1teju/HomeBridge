@@ -811,8 +811,10 @@ async fn insights_resets_follow_the_campus_filter(pool: PgPool) {
     let (two, _) = world.campus(&boss, "BLR01").await;
     for (campus, code) in [(&one, "A-1"), (&two, "B-1")] {
         sqlx::query(
-            "insert into card_token_resets (card_uid, student_id, student_code, student_name, reason, tokens_removed, zone_id, staff_name)
-             values ('AABBCCDD', gen_random_uuid(), $1, $1, 'card_replaced', 5, $2::uuid, 'Boss')",
+            "with child as (
+               insert into students (student_code, full_name, zone_id) values ($1, $1, $2::uuid) returning id)
+             insert into card_token_resets (card_uid, student_id, student_code, student_name, reason, tokens_removed, zone_id, staff_name)
+             select 'AABBCCDD', id, $1, $1, 'card_replaced', 5, $2::uuid, 'Boss' from child",
         )
         .bind(code)
         .bind(campus)
