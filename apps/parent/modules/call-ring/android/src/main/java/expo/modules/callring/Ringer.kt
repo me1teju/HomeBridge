@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
+import java.util.UUID
 
 // Incoming calls ring with HomeBridge's OWN notification and ringing screen
 // ("self-managed"), not through Android's phone system. The phone system's spam
@@ -33,6 +34,7 @@ object Ringer {
   const val EXTRA_NAME = "homebridge_call_name"
   const val EXTRA_VIDEO = "homebridge_call_video"
   const val EXTRA_ACTION = "homebridge_call_action"
+  const val EXTRA_ANSWER_KEY = "homebridge_answer_key"
   const val ACTION_ANSWER = "answer"
   const val ACTION_DECLINE = "expo.modules.callring.DECLINE"
   const val RING_MS = 60_000L
@@ -42,6 +44,8 @@ object Ringer {
   private const val PENDING_ANSWER_AT = "pending_answer_at"
   private const val PENDING_DECLINE = "pending_decline"
   private const val PENDING_MAX_MS = 2 * 60_000L
+  private const val ANSWER_KEY = "answer_key_"
+  private const val ANSWER_KEY_MAX_MS = 10 * 60_000L
 
   fun notificationId(callId: String) = callId.hashCode()
 
@@ -71,6 +75,7 @@ object Ringer {
     val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return null
     i.putExtra(EXTRA_CALL_ID, callId)
     i.putExtra(EXTRA_ACTION, ACTION_ANSWER)
+    i.putExtra(EXTRA_ANSWER_KEY, answerKey(ctx, callId))
     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     return i
   }
@@ -252,6 +257,41 @@ object Ringer {
   }
 
   private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+  // ---- Secret Answer key (security audit run 2, 2026-12-16) ----
+  // Any other app on the phone could open ours with "answer call <id>" and so show
+  // the app over the lock screen. Our own Answer buttons (notification and ringing
+  // screen) carry a random key that only this app knows, kept per call in its private
+  // storage; an Answer without the right key is ignored. Each key works once.
+  // (A plain "is it still ringing?" check can't be used: the ringing screen stops the
+  // ringing before it opens the app.)
+  private fun answerKey(ctx: Context, callId: String): String {
+    val p = prefs(ctx)
+    val now = System.currentTimeMillis()
+    p.getString(ANSWER_KEY + callId, null)?.let { saved ->
+      val at = saved.substringAfter(':').toLongOrNull() ?: 0
+      if (now - at < ANSWER_KEY_MAX_MS) return saved.substringBefore(':')
+    }
+    val e = p.edit()
+    for ((k, v) in p.all) { // keys of old calls nobody answered
+      if (!k.startsWith(ANSWER_KEY)) continue
+      val at = (v as? String)?.substringAfter(':')?.toLongOrNull() ?: 0
+      if (now - at >= ANSWER_KEY_MAX_MS) e.remove(k)
+    }
+    val key = UUID.randomUUID().toString()
+    e.putString(ANSWER_KEY + callId, "$key:$now").apply()
+    return key
+  }
+
+  // True only for this call's key, and only once.
+  fun takeAnswerKey(ctx: Context, callId: String, given: String?): Boolean {
+    val p = prefs(ctx)
+    val saved = p.getString(ANSWER_KEY + callId, null) ?: return false
+    if (given == null || given != saved.substringBefore(':')) return false
+    p.edit().remove(ANSWER_KEY + callId).apply()
+    val at = saved.substringAfter(':').toLongOrNull() ?: 0
+    return System.currentTimeMillis() - at < ANSWER_KEY_MAX_MS
+  }
 
   // Answer tapped before the app's screens were ready: they pick it up when they start.
   fun savePendingAnswer(ctx: Context, callId: String) {
