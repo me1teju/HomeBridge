@@ -43,6 +43,8 @@ type AuthState = {
   resetPassword: (email: string, code: string, newPassword: string) => Promise<string | null>;
   refresh: () => Promise<void>;
   signOut: (message?: string) => Promise<void>;
+  // null = the account is gone (and this phone is logged out); otherwise why not
+  deleteAccount: (password: string) => Promise<string | null>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -78,6 +80,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNeedsProfile(false);
     setLoggedOutMessage(message ?? null);
   }, []);
+
+  async function deleteAccount(password: string) {
+    // The server ends the login with the account: that is us leaving, not "another phone".
+    leaving.current = true;
+    const { error } = await api.auth.deleteParentAccount(password);
+    if (error) {
+      leaving.current = false;
+      return error.message;
+    }
+    await signOut('Your account has been deleted.');
+    return null;
+  }
 
   // Load the main screen's data, and check this is still the active phone.
   const refresh = useCallback(async () => {
@@ -255,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         resetPassword,
         refresh,
         signOut,
+        deleteAccount,
       }}>
       {children}
     </AuthContext.Provider>

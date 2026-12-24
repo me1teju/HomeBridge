@@ -15,7 +15,10 @@ export type HttpOptions = {
   fetch?: typeof fetch;
 };
 
-export type Tokens = { access_token: string; refresh_token: string };
+export type Tokens = { access_token: string; refresh_token: string; expires_in?: number };
+
+/** Writes wait longer: a slow recharge must not look like it never happened. */
+const WRITE_TIMEOUT_MS = 45_000;
 
 /** The payload of a JWT. Only read, never trusted: the server checks tokens. */
 function payload(token: string): Record<string, unknown> {
@@ -33,27 +36,34 @@ function toSession(tokens: Tokens): Session {
     userId: String(claims.sub ?? ''),
     kind: claims.kind as Session['kind'],
     aal: claims.aal === 'aal2' ? 'aal2' : 'aal1',
-    expiresAt: Number(claims.exp ?? 0),
+    // By this phone's clock, which may be wrong: count from now.
+    expiresAt: tokens.expires_in ? Math.floor(Date.now() / 1000) + tokens.expires_in : Number(claims.exp ?? 0),
   };
 }
+
+type Reply = { status: number; data: unknown };
+
+/** `failed`: why there is no new session, when the old one may still be good. */
+type Refreshed = { session: Session | null; failed: Reply | null };
 
 export function createHttp(options: HttpOptions) {
   const base = options.baseUrl.replace(/\/+$/, '');
   const send = options.fetch ?? fetch;
   const listeners = new Set<(event: AuthEvent, session: Session | null) => void>();
   let cached: Session | null | undefined;
-  let refreshing: Promise<Session | null> | null = null;
+  let refreshing: Promise<Refreshed> | null = null;
 
   const emit = (event: AuthEvent, session: Session | null) =>
     listeners.forEach((listener) => listener(event, session));
 
   async function load(): Promise<Session | null> {
     if (cached !== undefined) return cached;
-    const stored = await options.storage.getItem(STORE_KEY);
     try {
+      const stored = await options.storage.getItem(STORE_KEY);
       cached = stored ? (JSON.parse(stored) as Session) : null;
     } catch {
-      cached = null;
+      // Unreadable storage: signed out for now, and read again next time.
+      return null;
     }
     return cached;
   }
@@ -61,7 +71,11 @@ export function createHttp(options: HttpOptions) {
   async function save(tokens: Tokens, event: AuthEvent): Promise<Session> {
     const session = toSession(tokens);
     cached = session;
-    await options.storage.setItem(STORE_KEY, JSON.stringify(session));
+    try {
+      await options.storage.setItem(STORE_KEY, JSON.stringify(session));
+    } catch {
+      // Kept in memory: the sign-in lasts until the app is closed.
+    }
     emit(event, session);
     return session;
   }
@@ -69,14 +83,19 @@ export function createHttp(options: HttpOptions) {
   async function clear() {
     const had = await load();
     cached = null;
-    await options.storage.removeItem(STORE_KEY);
+    try {
+      await options.storage.removeItem(STORE_KEY);
+    } catch {
+      // Gone from memory, which is what the app uses.
+    }
     if (had) emit('SIGNED_OUT', null);
   }
 
   /** One request on the wire. Never throws. */
   async function exchange(method: string, url: string, body: unknown, token: string | null) {
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), options.timeoutMs ?? 15_000);
+    const limit = options.timeoutMs ?? (method === 'GET' ? 15_000 : WRITE_TIMEOUT_MS);
+    const timer = setTimeout(() => abort.abort(), limit);
     try {
       const headers: Record<string, string> = {};
       if (body !== undefined) headers['content-type'] = 'application/json';
@@ -103,20 +122,30 @@ export function createHttp(options: HttpOptions) {
   }
 
   /** Swaps the refresh token. Many callers at once share one exchange. */
-  function refresh(): Promise<Session | null> {
-    refreshing ??= (async () => {
+  function exchangeRefresh(): Promise<Refreshed> {
+    refreshing ??= (async (): Promise<Refreshed> => {
       const current = await load();
-      if (!current) return null;
+      if (!current) return { session: null, failed: null };
       const reply = await exchange('POST', `${base}/v1/auth/refresh`, { refresh_token: current.refresh_token }, null);
-      if (reply.status === 200) return save(reply.data as Tokens, 'TOKEN_REFRESHED');
+      // Logged out, or in again, while this was on its way: leave that alone.
+      if (cached?.refresh_token !== current.refresh_token) return { session: cached ?? null, failed: null };
+      const tokens = reply.data as Partial<Tokens> | null;
+      if (reply.status === 200 && tokens?.access_token && tokens.refresh_token) {
+        return { session: await save(tokens as Tokens, 'TOKEN_REFRESHED'), failed: null };
+      }
       // Only "no" ends the sign-in: without network it is kept.
-      if (reply.status === 401 && cached?.refresh_token === current.refresh_token) await clear();
-      return null;
+      if (reply.status === 401) {
+        await clear();
+        return { session: null, failed: null };
+      }
+      return { session: null, failed: reply.status === 200 ? { status: 502, data: null } : reply };
     })().finally(() => {
       refreshing = null;
     });
     return refreshing;
   }
+
+  const refresh = async () => (await exchangeRefresh()).session;
 
   async function accessToken(): Promise<string | null> {
     const session = await load();
@@ -137,16 +166,18 @@ export function createHttp(options: HttpOptions) {
     }
     const url = `${base}${path}${search.size ? `?${search}` : ''}`;
     let token = signedIn ? await accessToken() : null;
-    let reply = await exchange(method, url, body, token);
+    let reply: Reply = await exchange(method, url, body, token);
     if (reply.status === 401 && signedIn && token) {
-      // `refresh` itself ends the sign-in when the server says so. A dropped
-      // network must not.
-      const fresh = await refresh();
-      if (fresh && fresh.access_token !== token) {
-        token = fresh.access_token;
+      // The refresh itself ends the sign-in when the server says so.
+      const { session, failed } = await exchangeRefresh();
+      if (session && session.access_token !== token) {
+        token = session.access_token;
         reply = await exchange(method, url, body, token);
         // A token just issued is refused: the sign-in really is over.
         if (reply.status === 401) await clear();
+      } else if (failed) {
+        // Couldn't ask just now: say that, not "you are signed out".
+        reply = failed;
       }
     }
     if (reply.status >= 200 && reply.status < 300) return { data: reply.data as T, error: null };

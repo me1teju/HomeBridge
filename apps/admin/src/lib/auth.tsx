@@ -47,7 +47,8 @@ async function checkLogin(): Promise<Check> {
   // Asks the server (not just the phone): refused (401) if a super user changed the PIN,
   // blocked or removed the zone, which ends all of its logins.
   const { data, error } = await api.staff.me<StaffRow | null>();
-  if (error?.status === 401) return { problem: LOGGED_OUT };
+  // Only when the client has dropped the login: that is the server saying so.
+  if (error?.status === 401 && !(await api.auth.getSession())) return { problem: LOGGED_OUT };
   if (error) return { offline: true }; // no internet (or a server fault): keep going
   if (!data) return { problem: 'This account is not a campus.' };
   if (data.role === 'super_user') return { problem: 'Super users: please use the Hello Bheta Super app.' };
@@ -87,7 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
     (async () => {
-      await recheck();
+      // Whatever happens, leave the loading screen.
+      await recheck().catch(() => {});
       if (!cancelled) setReady(true);
     })();
     const t = setInterval(recheck, CHECK_SECONDS * 1000);

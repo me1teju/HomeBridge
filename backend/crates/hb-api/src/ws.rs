@@ -2,7 +2,7 @@
 //!
 //! The kiosk sends `{"token": "<access token>"}` first (never in the address,
 //! which gets logged), then receives `ready`, `notice`, `call_status` and
-//! `resync` and `session_ended` events. They only say that something changed; the
+//! `resync`, `session_ended` and (every 10 s) `ping` events. They only say that something changed; the
 //! kiosk reads the details from the usual endpoints.
 
 use std::time::Duration;
@@ -130,8 +130,9 @@ async fn listen(state: AppState, session: Uuid, mut socket: WebSocket) {
                     send(&mut socket, &json!({"type": "session_ended"})).await;
                     break;
                 }
-                // Also notices a connection that has silently gone.
-                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                // A message the kiosk can see, so that it too notices a
+                // connection that has silently gone.
+                if !send(&mut socket, &json!({"type": "ping"})).await {
                     break;
                 }
             },

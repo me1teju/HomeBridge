@@ -541,7 +541,7 @@ async fn the_kiosk_hears_about_call_me_and_call_changes_at_once(pool: PgPool) {
         .await
         .unwrap();
     let mut next = async |kind: &str| loop {
-        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        let message = tokio::time::timeout(Duration::from_secs(11), socket.next())
             .await
             .unwrap_or_else(|_| panic!("no {kind} event"))
             .expect("open")
@@ -575,6 +575,11 @@ async fn the_kiosk_hears_about_call_me_and_call_changes_at_once(pool: PgPool) {
         .ok();
     let event = next("call_status").await;
     assert_eq!(event["call_id"], call["call_id"]);
+
+    // A quiet connection still says something, so the kiosk can tell it is alive.
+    tokio::time::timeout(Duration::from_secs(12), next("ping"))
+        .await
+        .expect("a ping within 12 seconds");
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]

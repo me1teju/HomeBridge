@@ -94,7 +94,13 @@ export function RechargeCard({
       recharge?: { amount: number; new_balance: number };
     }>(student.id, cardUid, amount);
     setBusy(false);
-    if (error) return setMsg({ text: error.message, ok: false });
+    if (error) {
+      if (error.status !== 0) return setMsg({ text: error.message, ok: false });
+      // No answer: the recharge may still have gone through.
+      loadRecent();
+      onChanged();
+      return setMsg({ text: 'No answer from the server. Check the recent recharges before trying again.', ok: false });
+    }
     if (!res.ok || !res.recharge) return setMsg({ text: res.message ?? 'Recharge refused.', ok: false });
 
     setMsg({

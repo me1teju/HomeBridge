@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { Button, CardScreen, Field, Message, Title } from '@/components/ui';
-import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { colors } from '@/lib/theme';
@@ -12,7 +11,7 @@ import { colors } from '@/lib/theme';
 // deletes the login and the parent's details. The student's call history and
 // contact list belong to the college and stay.
 export default function DeleteAccountScreen() {
-  const { signOut } = useAuth();
+  const { deleteAccount } = useAuth();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,12 +28,11 @@ export default function DeleteAccountScreen() {
     if (!sure) return;
 
     setBusy(true);
-    const { error } = await api.auth.deleteParentAccount(password);
-    if (error) {
+    const problem = await deleteAccount(password);
+    if (problem) {
       setBusy(false);
-      return setError(error.message);
+      setError(problem);
     }
-    await signOut('Your account has been deleted.');
   }
 
   return (

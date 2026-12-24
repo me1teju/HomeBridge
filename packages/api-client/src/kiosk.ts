@@ -19,28 +19,53 @@ export function kioskApi(http: Http, Socket?: SocketClass) {
    * Live "something changed" events for a student session. Reconnects with
    * growing pauses until stopped or the session ends. Returns a stop function.
    */
-  function watch(sessionId: string, onEvent: (event: KioskEvent) => void, { retryMs = 1000 } = {}) {
+  function watch(
+    sessionId: string,
+    onEvent: (event: KioskEvent) => void,
+    { retryMs = 1000, silenceMs = 35_000 } = {},
+  ) {
     const WebSocketClass = Socket ?? (globalThis as unknown as { WebSocket: SocketClass }).WebSocket;
     let socket: SocketLike | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let silence: ReturnType<typeof setTimeout> | undefined;
     let delay = retryMs;
     let stopped = false;
+    let refused = false;
 
     const retry = () => {
+      clearTimeout(silence);
       if (stopped) return;
       timer = setTimeout(open, delay);
       delay = Math.min(delay * 2, 30_000);
     };
 
+    // The server pings every 10 s. A dead connection can stay "open" for ever.
+    const expectSomething = (next: SocketLike) => {
+      clearTimeout(silence);
+      silence = setTimeout(() => {
+        // Don't wait to be told: a dead connection may never report closing.
+        next.onopen = next.onmessage = next.onclose = null;
+        next.close();
+        retry();
+      }, silenceMs);
+    };
+
     async function open() {
+      // Closed without ever being accepted: the token may have been ended early.
+      if (refused) await http.refresh();
       const token = await http.accessToken();
       if (stopped || !token) return retry();
       const next = new WebSocketClass(`${http.base.replace(/^http/, 'ws')}/v1/ws/kiosk/${sessionId}`);
       socket = next;
+      refused = true;
+      expectSomething(next);
       next.onopen = () => next.send(JSON.stringify({ token }));
       next.onmessage = (message: { data: string }) => {
-        const event = JSON.parse(message.data) as KioskEvent;
+        const event = JSON.parse(message.data) as KioskEvent | { type: 'ping' };
+        refused = false;
         delay = retryMs;
+        expectSomething(next);
+        if (event.type === 'ping') return;
         if (event.type === 'session_ended') stopped = true;
         onEvent(event);
       };
@@ -52,6 +77,7 @@ export function kioskApi(http: Http, Socket?: SocketClass) {
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(silence);
       socket?.close();
     };
   }
