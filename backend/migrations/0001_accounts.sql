@@ -51,7 +51,10 @@ create table public.refresh_sessions (
   replaced_by uuid references public.refresh_sessions (id) on delete set null
 );
 create index refresh_sessions_user on public.refresh_sessions (user_id);
-create index refresh_sessions_family on public.refresh_sessions (family_id);
+-- The sign-in check on every request, and finding rows that point at one being
+-- deleted.
+create index refresh_sessions_family on public.refresh_sessions (family_id) where revoked_at is null;
+create index refresh_sessions_replaced on public.refresh_sessions (replaced_by);
 
 create table public.otp_codes (
   id bigint generated always as identity primary key,

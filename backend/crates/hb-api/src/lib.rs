@@ -20,6 +20,8 @@ pub use workers::start_workers;
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::middleware::map_response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::{Value, json};
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -31,6 +33,17 @@ use crate::error::{ApiError, ApiResult};
 
 /// Nothing the apps send comes near this.
 const MAX_BODY: usize = 64 * 1024;
+/// LiveKit sends participants' own metadata along.
+const MAX_WEBHOOK: usize = 1024 * 1024;
+
+/// The size limit answers in plain text; say it like everything else.
+async fn too_large_as_json(response: Response) -> Response {
+    if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "That is too large.").into_response()
+    } else {
+        response
+    }
+}
 
 async fn healthz() -> axum::Json<Value> {
     axum::Json(json!({"ok": true}))
@@ -65,7 +78,7 @@ pub fn app(state: AppState) -> Router {
             .and_then(|v| v.to_str().ok());
         tracing::info_span!("request", method = %request.method(), path = request.uri().path(), id)
     });
-    let router = Router::new()
+    let apps = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .merge(auth::routes())
@@ -73,8 +86,12 @@ pub fn app(state: AppState) -> Router {
         .merge(ops::routes())
         .merge(ws::routes())
         .fallback(not_found)
+        .layer(RequestBodyLimitLayer::new(MAX_BODY));
+    let livekit = calls::webhook_route().layer(RequestBodyLimitLayer::new(MAX_WEBHOOK));
+    let router = apps
+        .merge(livekit)
         .with_state(state)
-        .layer(RequestBodyLimitLayer::new(MAX_BODY))
+        .layer(map_response(too_large_as_json))
         .layer(PropagateRequestIdLayer::x_request_id())
         .layer(trace)
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid));

@@ -2,15 +2,16 @@
 //!
 //! The kiosk sends `{"token": "<access token>"}` first (never in the address,
 //! which gets logged), then receives `ready`, `notice`, `call_status` and
-//! `session_ended` events. They only say that something changed; the kiosk
-//! reads the details from the usual endpoints.
+//! `resync` and `session_ended` events. They only say that something changed; the
+//! kiosk reads the details from the usual endpoints.
 
 use std::time::Duration;
 
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use hb_auth::{Claims, Role};
 use hb_db::{Caller, Context, begin};
@@ -35,9 +36,16 @@ async fn upgrade(
     Path(session): Path<Uuid>,
     socket: WebSocketUpgrade,
 ) -> Response {
+    let Ok(slot) = state.sockets.clone().try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     socket
         .max_message_size(4096)
-        .on_upgrade(move |socket| listen(state, session, socket))
+        .max_frame_size(4096)
+        .on_upgrade(move |socket| async move {
+            listen(state, session, socket).await;
+            drop(slot);
+        })
 }
 
 #[derive(Deserialize)]
@@ -100,7 +108,8 @@ async fn listen(state: AppState, session: Uuid, mut socket: WebSocket) {
     loop {
         tokio::select! {
             event = events.recv() => match event {
-                Ok(event) if event["session_id"] == wanted.as_str() => {
+                // "resync" is for everyone: events may have been missed.
+                Ok(event) if event["session_id"] == wanted.as_str() || event["type"] == "resync" => {
                     if !send(&mut socket, &event).await {
                         break;
                     }

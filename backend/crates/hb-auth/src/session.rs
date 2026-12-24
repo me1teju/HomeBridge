@@ -11,10 +11,6 @@ use uuid::Uuid;
 
 use crate::Aal;
 
-/// How long an exchanged token may be tried again, for a reply lost on the way
-/// (Supabase's `refresh_token_reuse_interval`).
-const RETRY_SECONDS: f64 = 10.0;
-
 pub struct Session {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -99,9 +95,12 @@ struct Stored {
     exchanged: bool,
 }
 
-/// Exchanges a refresh token for a new one. A token that was already exchanged,
-/// presented again after the retry window, has probably been stolen, so that
-/// sign-in ends. A token that was only logged out is just refused.
+/// Exchanges a refresh token for a new one.
+///
+/// The previous token is accepted again for as long as its replacement is
+/// unused: that is a phone whose reply was lost (Supabase does the same). A
+/// token older than that has probably been copied, so that sign-in ends. A
+/// token that was only logged out is just refused.
 pub async fn rotate(pool: &PgPool, token: &str, lifetime: Duration) -> Result<Session, AppError> {
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     let stored: Stored = sqlx::query_as(
@@ -131,11 +130,9 @@ pub async fn rotate(pool: &PgPool, token: &str, lifetime: Duration) -> Result<Se
         let unused: Option<Uuid> = sqlx::query_scalar(
             "select r.id from refresh_sessions s
                join refresh_sessions r on r.id = s.replaced_by
-              where s.id = $1 and r.revoked_at is null
-                and s.revoked_at > clock_timestamp() - make_interval(secs => $2)",
+              where s.id = $1 and r.revoked_at is null",
         )
         .bind(stored.id)
-        .bind(RETRY_SECONDS)
         .fetch_optional(&mut *tx)
         .await
         .map_err(AppError::internal)?;

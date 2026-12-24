@@ -14,7 +14,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{ClientIp, Signed, Who, context};
+use crate::extract::{Body, ClientIp, Signed, Who, context};
 use crate::state::AppState;
 
 /// Sign-ins last until signed out; each refresh starts the year again.
@@ -155,18 +155,37 @@ async fn account(state: &AppState, email: &str, role: Role) -> ApiResult<Option<
 }
 
 /// Argon2 is deliberately slow, so it runs off the request threads.
-async fn check_password(given: String, stored: Option<String>) -> ApiResult<Verified> {
+async fn check_password(
+    state: &AppState,
+    given: String,
+    stored: Option<String>,
+) -> ApiResult<Verified> {
+    let _worker = state
+        .passwords
+        .acquire()
+        .await
+        .map_err(AppError::internal)?;
     tokio::task::spawn_blocking(move || password::verify(&given, stored.as_deref().unwrap_or("")))
         .await
         .map_err(|e| AppError::internal(e).into())
 }
 
-async fn hash_password(given: String) -> ApiResult<String> {
-    if given.chars().count() < MIN_PASSWORD {
+fn long_enough(password: &str) -> ApiResult<()> {
+    if password.chars().count() < MIN_PASSWORD {
         return Err(ApiError::bad_request(
             "Password must be at least 8 characters",
         ));
     }
+    Ok(())
+}
+
+async fn hash_password(state: &AppState, given: String) -> ApiResult<String> {
+    long_enough(&given)?;
+    let _worker = state
+        .passwords
+        .acquire()
+        .await
+        .map_err(AppError::internal)?;
     Ok(tokio::task::spawn_blocking(move || password::hash(&given))
         .await
         .map_err(AppError::internal)??)
@@ -234,7 +253,7 @@ struct Refresh {
 async fn refresh(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<Refresh>,
+    Body(body): Body<Refresh>,
 ) -> ApiResult<Json<Value>> {
     take(&state, &[(format!("refresh-ip:{ip}"), 60, false)], 60.0).await?;
     let session = session::rotate(&state.pool, &body.refresh_token, SESSION).await?;
@@ -315,7 +334,7 @@ struct SignupStart {
 async fn signup_start(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<SignupStart>,
+    Body(body): Body<SignupStart>,
 ) -> ApiResult<Json<Value>> {
     let email = clean_email(&body.email)?;
     let anonymous = Context::new(Caller::Anonymous).from_ip(Some(&ip));
@@ -363,11 +382,13 @@ struct SignupVerify {
 async fn signup_verify(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<SignupVerify>,
+    Body(body): Body<SignupVerify>,
 ) -> ApiResult<Json<Value>> {
     let email = clean_email(&body.email)?;
-    let hash = hash_password(body.password).await?;
+    long_enough(&body.password)?;
+    // The code first: it carries the rate limit, and hashing is costly.
     check_code(&state, &ip, &email, Purpose::Signup, &body.code).await?;
+    let hash = hash_password(&state, body.password).await?;
     let user = account(&state, &email, Role::Parent)
         .await?
         .ok_or_else(|| ApiError::bad_request(WRONG_CODE))?;
@@ -413,7 +434,7 @@ struct ParentLogin {
 async fn parent_login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<ParentLogin>,
+    Body(body): Body<ParentLogin>,
 ) -> ApiResult<Json<Value>> {
     if body.phone.is_empty() || body.password.is_empty() {
         return Err(ApiError::bad_request(
@@ -448,7 +469,7 @@ async fn parent_login(
         .with_code("no_account"));
     };
 
-    let checked = check_password(body.password.clone(), user.password_hash).await?;
+    let checked = check_password(&state, body.password.clone(), user.password_hash).await?;
     if checked == Verified::No {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -463,7 +484,12 @@ async fn parent_login(
     }
     mark_ok(&state, &tries).await?;
     if checked == Verified::YesRehash {
-        set_password(&state, user.id, &hash_password(body.password).await?).await?;
+        set_password(
+            &state,
+            user.id,
+            &hash_password(&state, body.password).await?,
+        )
+        .await?;
     }
     Ok(Json(
         parent_tokens(&state, &ip, user.id, body.device_id.as_deref()).await?,
@@ -513,8 +539,9 @@ async fn reset_password(
     role: Role,
 ) -> ApiResult<Uuid> {
     let email = clean_email(&body.email)?;
-    let hash = hash_password(body.password.clone()).await?;
+    long_enough(&body.password)?;
     check_code(state, ip, &email, Purpose::Reset, &body.code).await?;
+    let hash = hash_password(state, body.password.clone()).await?;
     let user = account(state, &email, role)
         .await?
         .ok_or_else(|| ApiError::bad_request(WRONG_CODE))?;
@@ -526,7 +553,7 @@ async fn reset_password(
 async fn parent_reset_start(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<ResetStart>,
+    Body(body): Body<ResetStart>,
 ) -> ApiResult<Json<Value>> {
     reset_start(
         &state,
@@ -540,7 +567,7 @@ async fn parent_reset_start(
 async fn parent_reset_verify(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<ResetVerify>,
+    Body(body): Body<ResetVerify>,
 ) -> ApiResult<Json<Value>> {
     let user = reset_password(&state, &ip, &body, Role::Parent).await?;
     Ok(Json(
@@ -558,7 +585,7 @@ struct DeleteAccount {
 async fn delete_account(
     State(state): State<AppState>,
     Signed(claims): Signed,
-    Json(body): Json<DeleteAccount>,
+    Body(body): Body<DeleteAccount>,
 ) -> ApiResult<Json<Value>> {
     Who::Parent.check(claims.role)?;
     take(
@@ -572,7 +599,7 @@ async fn delete_account(
             .bind(claims.sub)
             .fetch_one(&state.pool)
             .await?;
-    if check_password(body.password, stored).await? == Verified::No {
+    if check_password(&state, body.password, stored).await? == Verified::No {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Wrong password entered.",
@@ -615,7 +642,7 @@ struct ZoneLogin {
 async fn zone_login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<ZoneLogin>,
+    Body(body): Body<ZoneLogin>,
 ) -> ApiResult<Json<Value>> {
     let ip_key = format!("zone-ip:{ip}");
     let server = Context::new(Caller::Server).with_zone_pin_key(&state.zone_pin_key);
@@ -681,7 +708,7 @@ async fn create_campus(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Signed(claims): Signed,
-    Json(body): Json<NewCampus>,
+    Body(body): Body<NewCampus>,
 ) -> ApiResult<Json<Value>> {
     Who::Super.check(claims.role)?;
     if body.pin.len() != 6 || !body.pin.bytes().all(|b| b.is_ascii_digit()) {
@@ -729,17 +756,21 @@ struct SuperLogin {
 async fn super_login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<SuperLogin>,
+    Body(body): Body<SuperLogin>,
 ) -> ApiResult<Json<Value>> {
-    let email = body.email.trim().to_lowercase();
+    let wrong = || ApiError::new(StatusCode::UNAUTHORIZED, "Wrong email or password.");
+    let email = clean_email(&body.email).map_err(|_| wrong())?;
+    // Wrong tries count per address and network, so that one network can't lock
+    // the real user out; the wider limit stops guessing from many.
     let limits = [
         (format!("super-ip:{ip}"), 20, false),
-        (format!("super-email:{email}"), 10, true),
+        (format!("super-email-ip:{email}:{ip}"), 10, true),
+        (format!("super-email:{email}"), 50, true),
     ];
     let tries = take(&state, &limits, QUARTER_HOUR).await?;
     let user = account(&state, &email, Role::Super).await?;
     let stored = user.as_ref().and_then(|u| u.password_hash.clone());
-    let checked = check_password(body.password.clone(), stored).await?;
+    let checked = check_password(&state, body.password.clone(), stored).await?;
     let active: bool = match &user {
         None => false,
         Some(user) => {
@@ -754,14 +785,16 @@ async fn super_login(
         }
     };
     let (Some(user), true, false) = (user, active, checked == Verified::No) else {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Wrong email or password.",
-        ));
+        return Err(wrong());
     };
     mark_ok(&state, &tries).await?;
     if checked == Verified::YesRehash {
-        set_password(&state, user.id, &hash_password(body.password).await?).await?;
+        set_password(
+            &state,
+            user.id,
+            &hash_password(&state, body.password).await?,
+        )
+        .await?;
     }
     let enrolled: bool = sqlx::query_scalar(
         "select exists (select 1 from mfa_factors where user_id = $1 and verified_at is not null)",
@@ -817,7 +850,7 @@ struct Code {
 async fn mfa_verify(
     State(state): State<AppState>,
     Signed(claims): Signed,
-    Json(body): Json<Code>,
+    Body(body): Body<Code>,
 ) -> ApiResult<Json<Value>> {
     Who::Super.check(claims.role)?;
     take(
@@ -858,7 +891,7 @@ async fn mfa_verify(
 async fn super_reset_start(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<ResetStart>,
+    Body(body): Body<ResetStart>,
 ) -> ApiResult<Json<Value>> {
     reset_start(
         &state,
@@ -873,7 +906,7 @@ async fn super_reset_start(
 async fn super_reset_verify(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(body): Json<ResetVerify>,
+    Body(body): Body<ResetVerify>,
 ) -> ApiResult<Json<Value>> {
     reset_password(&state, &ip, &body, Role::Super).await?;
     Ok(Json(json!({"ok": true})))

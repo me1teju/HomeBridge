@@ -117,18 +117,36 @@ async fn reusing_an_old_refresh_token_ends_that_sign_in(pool: PgPool) {
         .await
         .unwrap();
     let second = session::rotate(&pool, &first.token, MONTH).await.unwrap();
+    let third = session::rotate(&pool, &second.token, MONTH).await.unwrap();
+
+    // Two exchanges old: only a copied token would turn up now.
+    let reused = session::rotate(&pool, &first.token, MONTH).await;
+
+    assert!(matches!(reused, Err(AppError::Unauthorized(_))));
+    assert!(!session::is_live(&pool, third.id).await.unwrap());
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_reply_lost_hours_ago_can_still_be_asked_for_again(pool: PgPool) {
+    let id = user(&pool, "kiosk").await;
+    let first = session::create(&pool, id, None, Aal::Aal1, MONTH)
+        .await
+        .unwrap();
+    session::rotate(&pool, &first.token, MONTH).await.unwrap();
     sqlx::query(
-        "update refresh_sessions set revoked_at = now() - interval '11 seconds' where id = $1",
+        "update refresh_sessions set revoked_at = now() - interval '6 hours' where id = $1",
     )
     .bind(first.id)
     .execute(&pool)
     .await
     .unwrap();
 
-    let reused = session::rotate(&pool, &first.token, MONTH).await;
+    // The replacement was never used, so this is the same phone trying again.
+    let again = session::rotate(&pool, &first.token, MONTH)
+        .await
+        .expect("retry");
 
-    assert!(matches!(reused, Err(AppError::Unauthorized(_))));
-    assert!(!session::is_live(&pool, second.id).await.unwrap());
+    assert!(session::is_live(&pool, again.id).await.unwrap());
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
@@ -219,14 +237,8 @@ async fn a_stolen_old_token_ends_only_its_own_sign_in(pool: PgPool) {
     let two = session::create(&pool, id, None, Aal::Aal1, MONTH)
         .await
         .unwrap();
-    let next = session::rotate(&pool, &one.token, MONTH).await.unwrap();
-    sqlx::query(
-        "update refresh_sessions set revoked_at = now() - interval '11 seconds' where id = $1",
-    )
-    .bind(one.id)
-    .execute(&pool)
-    .await
-    .unwrap();
+    let middle = session::rotate(&pool, &one.token, MONTH).await.unwrap();
+    let next = session::rotate(&pool, &middle.token, MONTH).await.unwrap();
 
     assert!(session::rotate(&pool, &one.token, MONTH).await.is_err());
 

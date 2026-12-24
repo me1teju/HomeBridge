@@ -41,11 +41,15 @@ async fn serve() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("start-up failed: {e:?}"))?;
     let address = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_owned());
     let listener = tokio::net::TcpListener::bind(&address).await?;
-    let (stop, workers) = hb_api::start_workers(state.clone());
+    let (stop, mut workers) = hb_api::start_workers(state.clone());
     tracing::info!(%address, "listening");
-    axum::serve(listener, hb_api::app(state))
-        .with_graceful_shutdown(stop_signal())
-        .await?;
+    let server = axum::serve(listener, hb_api::app(state)).with_graceful_shutdown(stop_signal());
+    // Billing must never stop quietly: if a job dies, the server exits and is
+    // restarted.
+    tokio::select! {
+        served = server => served?,
+        ended = workers.join_next() => anyhow::bail!("a background job ended: {ended:?}"),
+    }
     stop.send(true)?;
     workers.join_all().await;
     Ok(())

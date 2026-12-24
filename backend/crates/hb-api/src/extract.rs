@@ -1,6 +1,7 @@
 //! Who is asking, and from which network.
 
-use axum::extract::FromRequestParts;
+use axum::body::Bytes;
+use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
@@ -25,6 +26,22 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
             .and_then(|v| v.parse::<std::net::IpAddr>().ok())
             .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
         Ok(Self(ip))
+    }
+}
+
+/// A JSON body. A bad one is refused in the same shape as everything else.
+pub struct Body<T>(pub T);
+
+impl<S: Send + Sync, T: serde::de::DeserializeOwned> FromRequest<S> for Body<T> {
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> ApiResult<Self> {
+        let bytes = Bytes::from_request(request, state)
+            .await
+            .map_err(|refused| ApiError::new(refused.status(), "Invalid request"))?;
+        serde_json::from_slice(&bytes)
+            .map(Self)
+            .map_err(|_| ApiError::bad_request("Invalid request"))
     }
 }
 

@@ -676,3 +676,241 @@ async fn preparing_a_database_gives_the_server_its_login(pool: PgPool) {
         .await
         .unwrap();
 }
+
+// ---- found in review ----
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_request_with_a_field_missing_changes_nothing(pool: PgPool) {
+    let world = World::new(pool).await;
+    let boss = world.super_user().await;
+    hb_api::create_super_user(
+        world.state.pool(),
+        "two@example.test",
+        "Two",
+        "second password 1",
+    )
+    .await
+    .unwrap();
+    let two: uuid::Uuid = sqlx::query_scalar("select id from staff where full_name = 'Two'")
+        .fetch_one(&world.db)
+        .await
+        .unwrap();
+    let (campus_id, campus) = world.campus(&boss, "MYP01").await;
+    let kiosk = world.kiosk(&boss, &campus_id).await;
+    let (student_id, _) = world.student(&campus, "A1B2C3D4", PHONE).await;
+    let parent = token_of(&world.parent(PHONE, "mum@example.test").await);
+    let push = |body: Value| {
+        world.send(
+            Method::PUT,
+            "/v1/parent/push-tokens",
+            Some(&parent),
+            "198.51.100.1",
+            body,
+        )
+    };
+    push(json!({"fcm_token": "tok-mum-1234567890"})).await.ok();
+
+    // Without "active", the database would have read "no" as "deactivate".
+    world
+        .send(
+            Method::PATCH,
+            &format!("/v1/super/staff/{two}/active"),
+            Some(&boss),
+            "198.51.100.1",
+            json!({}),
+        )
+        .await
+        .refused(400);
+    push(json!({})).await.refused(400);
+    world
+        .post(
+            &format!("/v1/staff/students/{student_id}/block"),
+            &campus,
+            json!({}),
+        )
+        .await
+        .refused(400);
+    world
+        .post("/v1/kiosk/pair", &kiosk, json!({"code": null}))
+        .await
+        .refused(400);
+
+    let still: (bool, String, bool) = sqlx::query_as(
+        "select (select is_active from staff where full_name = 'Two'),
+                (select push_token from parents), (select is_blocked from students)",
+    )
+    .fetch_one(&world.db)
+    .await
+    .unwrap();
+    assert_eq!(still, (true, "tok-mum-1234567890".to_owned(), false));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_wrong_code_is_refused_without_doing_the_slow_password_work(pool: PgPool) {
+    let world = World::new(pool).await;
+    // Every password worker is busy.
+    let _busy = world.state.hold_password_workers().await;
+    for path in [
+        "/v1/auth/parent/signup/verify",
+        "/v1/auth/parent/reset/verify",
+        "/v1/auth/super/reset/verify",
+    ] {
+        let body = json!({"email": "x@example.test", "code": "000000", "phone": PHONE, "password": "long enough 1"});
+        let reply = tokio::time::timeout(Duration::from_secs(5), world.public(path, body))
+            .await
+            .unwrap_or_else(|_| panic!("{path} waited for a password worker"));
+        reply.refused(400);
+    }
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_stranger_cannot_lock_a_super_user_out(pool: PgPool) {
+    let world = World::new(pool).await;
+    world.super_user().await;
+    let wrong = json!({"email": "boss@example.test", "password": "guess guess"});
+    for _ in 0..10 {
+        world
+            .send(
+                Method::POST,
+                "/v1/auth/super/login",
+                None,
+                "203.0.113.66",
+                wrong.clone(),
+            )
+            .await
+            .refused(401);
+    }
+    let right = json!({"email": "boss@example.test", "password": "boss password 1"});
+    world
+        .send(
+            Method::POST,
+            "/v1/auth/super/login",
+            None,
+            "203.0.113.66",
+            right.clone(),
+        )
+        .await
+        .refused(429);
+    world
+        .send(
+            Method::POST,
+            "/v1/auth/super/login",
+            None,
+            "198.51.100.9",
+            right,
+        )
+        .await
+        .ok();
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn insights_resets_follow_the_campus_filter(pool: PgPool) {
+    let world = World::new(pool).await;
+    let boss = world.super_user().await;
+    let (one, _) = world.campus(&boss, "MYP01").await;
+    let (two, _) = world.campus(&boss, "BLR01").await;
+    for (campus, code) in [(&one, "A-1"), (&two, "B-1")] {
+        sqlx::query(
+            "insert into card_token_resets (card_uid, student_id, student_code, student_name, reason, tokens_removed, zone_id, staff_name)
+             values ('AABBCCDD', gen_random_uuid(), $1, $1, 'card_replaced', 5, $2::uuid, 'Boss')",
+        )
+        .bind(code)
+        .bind(campus)
+        .execute(&world.db)
+        .await
+        .unwrap();
+    }
+    let today = chrono::Utc::now()
+        .with_timezone(&chrono_tz::Asia::Kolkata)
+        .date_naive();
+    let base = format!("/v1/super/card-token-resets?from={today}&to={today}");
+    assert_eq!(
+        world.get(&base, &boss).await.ok().as_array().map(Vec::len),
+        Some(2)
+    );
+    let filtered = world.get(&format!("{base}&zones={one}"), &boss).await.ok();
+    assert_eq!(filtered.as_array().map(Vec::len), Some(1));
+    assert_eq!(filtered[0]["student_code"], "A-1");
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn odd_requests_get_a_plain_refusal_not_a_fault(pool: PgPool) {
+    let world = World::new(pool).await;
+    let boss = world.super_user().await;
+    let (campus_id, campus) = world.campus(&boss, "MYP01").await;
+    let kiosk = world.kiosk(&boss, &campus_id).await;
+
+    world.get("/v1/staff/students?limit=-1", &campus).await.ok();
+    world
+        .get("/v1/staff/history/calls?limit=-5&offset=-5", &campus)
+        .await
+        .ok();
+    let long =
+        json!({"email": format!("{}@example.test", "x".repeat(10_000)), "password": "whatever 1"});
+    world
+        .public("/v1/auth/super/login", long)
+        .await
+        .refused(401);
+    // A bad body is answered in the same shape as every other refusal.
+    let reply = world
+        .post("/v1/kiosk/calls", &kiosk, json!({"slot": "one"}))
+        .await;
+    assert_eq!(reply.status, 400, "{}", reply.body);
+    assert!(reply.body["error"].is_string(), "{}", reply.body);
+    let huge = world
+        .public(
+            "/v1/auth/refresh",
+            json!({"refresh_token": "x".repeat(200_000)}),
+        )
+        .await;
+    assert_eq!(huge.status, 413);
+    assert!(huge.body["error"].is_string(), "{}", huge.body);
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_large_livekit_event_is_still_accepted(pool: PgPool) {
+    let world = World::new(pool).await;
+    // A participant can set their own metadata, which LiveKit sends along.
+    let body = json!({"event": "participant_left", "room": {"name": "hb-x"},
+                      "participant": {"identity": "parent-1", "sid": "PA_1", "metadata": "m".repeat(100_000)}});
+    assert_eq!(world.webhook(&body.to_string(), LIVEKIT_SECRET).await, 200);
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn old_sign_in_rows_are_cleared_and_can_be_deleted_quickly(pool: PgPool) {
+    let user: uuid::Uuid =
+        sqlx::query_scalar("insert into users (kind) values ('kiosk') returning id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    for (name, revoked) in [(1u8, Some(31)), (2, Some(1)), (3, None)] {
+        sqlx::query(
+            "insert into refresh_sessions (user_id, token_hash, expires_at, revoked_at)
+             values ($1, $2, now() + interval '1 year', now() - make_interval(days => $3))",
+        )
+        .bind(user)
+        .bind(vec![name])
+        .bind(revoked)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    hb_billing::nightly(&pool).await.unwrap();
+
+    let left: Vec<Vec<u8>> =
+        sqlx::query_scalar("select token_hash from refresh_sessions order by token_hash")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, [vec![2], vec![3]]);
+    // Deleting a row looks for rows pointing at it, which needs an index.
+    let indexed: bool = sqlx::query_scalar(
+        "select exists (select 1 from pg_indexes where tablename = 'refresh_sessions'
+                          and indexdef like '%(replaced_by)%')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(indexed);
+}

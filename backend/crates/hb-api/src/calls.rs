@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Signed, Who};
+use crate::extract::{Body, Signed, Who};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -20,7 +20,11 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/kiosk/calls", post(start))
         .route("/v1/kiosk/calls/{id}/participants", post(add))
         .route("/v1/parent/calls/{id}/answer", post(answer))
-        .route("/v1/webhooks/livekit", post(webhook))
+}
+
+/// Apart from the rest: it takes larger bodies.
+pub fn webhook_route() -> Router<AppState> {
+    Router::new().route("/v1/webhooks/livekit", post(webhook))
 }
 
 fn id(text: &str) -> ApiResult<Uuid> {
@@ -46,7 +50,7 @@ struct Start {
 async fn start(
     State(state): State<AppState>,
     Signed(claims): Signed,
-    Json(body): Json<Start>,
+    Body(body): Body<Start>,
 ) -> ApiResult<Json<StartedCall>> {
     Who::Kiosk.check(claims.role)?;
     let call = hb_billing::start_call(
@@ -70,7 +74,7 @@ async fn add(
     State(state): State<AppState>,
     Signed(claims): Signed,
     Path(call): Path<String>,
-    Json(body): Json<Add>,
+    Body(body): Body<Add>,
 ) -> ApiResult<Json<Added>> {
     Who::Kiosk.check(claims.role)?;
     let added =

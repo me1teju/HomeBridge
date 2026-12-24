@@ -384,7 +384,8 @@ pub async fn nightly(pool: &PgPool) -> Result<(), AppError> {
 
     // The account tables belong to the server's own login, not to a role.
     for job in [
-        "delete from refresh_sessions where expires_at < now() - interval '1 day'",
+        "delete from refresh_sessions
+          where expires_at < now() - interval '1 day' or revoked_at < now() - interval '30 days'",
         "delete from otp_codes where expires_at < now() - interval '1 day'",
         "delete from push_outbox where created_at < now() - interval '7 days'",
     ] {

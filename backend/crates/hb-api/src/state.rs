@@ -11,11 +11,19 @@ use hb_push::{Apns, Fcm, Senders};
 use serde_json::Value;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
-use tokio::sync::broadcast;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 
 use crate::config::{Settings, SmtpSettings};
 
+/// Passwords are hashed off the request threads, this many at a time: each
+/// takes about 19 MB and tens of milliseconds.
+const PASSWORD_WORKERS: u32 = 8;
+/// Open kiosk connections this server accepts.
+const MAX_SOCKETS: usize = 5000;
+
 pub struct Inner {
+    pub passwords: Arc<Semaphore>,
+    pub sockets: Arc<Semaphore>,
     pub pool: PgPool,
     pub keys: AuthKeys,
     pub codes: otp::Codes,
@@ -54,12 +62,17 @@ async fn kiosk_events(pool: &PgPool) -> Result<broadcast::Sender<Value>, AppErro
     let sender = events.clone();
     tokio::spawn(async move {
         loop {
-            match listener.recv().await {
-                Ok(notification) => {
+            // `try_recv` says when the connection was lost, which `recv` hides.
+            match listener.try_recv().await {
+                Ok(Some(notification)) => {
                     if let Ok(event) = serde_json::from_str(notification.payload()) {
                         // An error only means nobody is listening just now.
                         let _ = sender.send(event);
                     }
+                }
+                Ok(None) => {
+                    tracing::warn!("the kiosk event listener reconnected");
+                    let _ = sender.send(serde_json::json!({"type": "resync"}));
                 }
                 Err(sqlx::Error::PoolClosed) => break,
                 Err(error) => {
@@ -112,8 +125,19 @@ impl AppState {
             senders: Arc::new(Senders { fcm, apns }),
             cors_origins: settings.cors_origins,
             events: kiosk_events(&pool).await?,
+            passwords: Arc::new(Semaphore::new(PASSWORD_WORKERS as usize)),
+            sockets: Arc::new(Semaphore::new(MAX_SOCKETS)),
             pool,
         })))
+    }
+
+    /// Takes every password worker. For tests of what must not wait for one.
+    pub async fn hold_password_workers(&self) -> OwnedSemaphorePermit {
+        self.passwords
+            .clone()
+            .acquire_many_owned(PASSWORD_WORKERS)
+            .await
+            .expect("the semaphore stays open")
     }
 
     pub fn pool(&self) -> &PgPool {
