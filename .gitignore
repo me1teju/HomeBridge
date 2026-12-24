@@ -43,3 +43,4 @@ Thumbs.db
 
 # Local development database files (infra/dev-postgres.sh)
 infra/.pgdata/
+__pycache__/

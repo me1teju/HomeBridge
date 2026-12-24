@@ -1108,6 +1108,7 @@ name = "hb-db"
 version = "0.1.0"
 dependencies = [
  "hb-core",
+ "hex",
  "rust_decimal",
  "serde_json",
  "sqlx",

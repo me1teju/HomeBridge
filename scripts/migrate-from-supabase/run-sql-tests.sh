@@ -6,6 +6,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$(mktemp -d)}
+mkdir -p "$out"
 PGPASSWORD=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$root/infra/.env")
 export PGPASSWORD
 export PGHOST=127.0.0.1 PGPORT=${HB_PG_PORT:-5433} PGUSER=postgres
