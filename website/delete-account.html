@@ -86,11 +86,11 @@
 </footer>
 
 <script>
-  // Same steps as the app: log in with phone + password (parent-login), then
-  // delete-account (asks for the password again). The key below is the app's
-  // public app key (it is inside every app too); the server checks everything.
-  var URL_BASE = 'https://vcxzqnjvvjvdoxdjjrtk.supabase.co';
-  var KEY = 'sb_publishable_Nsz-xYKC6ABvjfNOsVKl7Q_NmJV1yrj';
+  // Same steps as the app: log in with phone + password, then delete the account
+  // (the server asks for the password again). Logging in here sends no device id,
+  // so it doesn't sign the parent's phone out. The server must allow this page's
+  // origin in CORS_ORIGINS.
+  var API = 'https://api.hellobheta.com';
 
   var $ = function (id) { return document.getElementById(id); };
   var form = $('form'), btn = $('btn'), msg = $('msg');
@@ -100,12 +100,12 @@
 
   function show(text, ok) { msg.textContent = text; msg.className = 'del-msg ' + (ok ? 'ok' : 'err'); msg.hidden = false; }
 
-  async function post(path, body, token) {
-    var headers = { 'Content-Type': 'application/json', apikey: KEY };
+  async function send(method, path, body, token) {
+    var headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
-    var res = await fetch(URL_BASE + '/functions/v1/' + path, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+    var res = await fetch(API + path, { method: method, headers: headers, body: JSON.stringify(body) });
     var data = {};
-    try { data = await res.json(); } catch (_) {}
+    try { data = (await res.json()) || {}; } catch (_) {}
     return { ok: res.ok, data: data };
   }
 
@@ -115,11 +115,11 @@
     var phone = $('phone').value.trim(), password = $('password').value;
     btn.disabled = true; btn.textContent = 'Deleting…'; msg.hidden = true;
     try {
-      var login = await post('parent-login', { phone: phone, password: password });
+      var login = await send('POST', '/v1/auth/parent/login', { phone: phone, password: password });
       if (!login.ok || !login.data.access_token) {
         show(login.data.error || 'Could not log in. Check your mobile number and password.', false);
       } else {
-        var del = await post('delete-account', { password: password }, login.data.access_token);
+        var del = await send('DELETE', '/v1/auth/parent/account', { password: password }, login.data.access_token);
         if (del.ok && del.data.ok) {
           form.reset();
           show('Your Hello Bheta account has been deleted.', true);

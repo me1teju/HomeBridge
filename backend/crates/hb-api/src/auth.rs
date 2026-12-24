@@ -291,7 +291,9 @@ async fn kiosk_anonymous(
 
 // ---- parents ----
 
-/// One phone at a time: remember it and sign the others out.
+/// One phone at a time: an app sends its device id, which is remembered and
+/// the other sign-ins end. A login without one (the account deletion web page)
+/// leaves the phone alone.
 async fn parent_tokens(
     state: &AppState,
     ip: &str,
@@ -321,7 +323,9 @@ async fn parent_tokens(
             .await?;
         tx.commit().await?;
     }
-    session::revoke_others(&state.pool, user, session).await?;
+    if device.is_some() {
+        session::revoke_others(&state.pool, user, session).await?;
+    }
     Ok(tokens)
 }
 

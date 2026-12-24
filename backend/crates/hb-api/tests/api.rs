@@ -916,3 +916,33 @@ async fn old_sign_in_rows_are_cleared_and_can_be_deleted_quickly(pool: PgPool) {
     .unwrap();
     assert!(indexed);
 }
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_login_from_the_website_leaves_the_phone_signed_in(pool: PgPool) {
+    let world = World::new(pool).await;
+    let boss = world.super_user().await;
+    let (_, campus) = world.campus(&boss, "MYP01").await;
+    world.student(&campus, "A1B2C3D4", PHONE).await;
+    let phone = token_of(&world.parent(PHONE, "mum@example.test").await);
+
+    // The "delete my account" page sends no device id.
+    let web = world
+        .public(
+            "/v1/auth/parent/login",
+            json!({"phone": PHONE, "password": "mum password 1"}),
+        )
+        .await
+        .ok();
+
+    world.get("/v1/parent/home", &phone).await.ok();
+    world.get("/v1/parent/home", &token_of(&web)).await.ok();
+    // Another phone's app still takes over, as before.
+    world
+        .public(
+            "/v1/auth/parent/login",
+            json!({"phone": PHONE, "password": "mum password 1", "device_id": "phone-2"}),
+        )
+        .await
+        .ok();
+    world.get("/v1/parent/home", &phone).await.refused(401);
+}
