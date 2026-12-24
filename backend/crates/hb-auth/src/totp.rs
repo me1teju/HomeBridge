@@ -2,7 +2,9 @@
 //! clock drift either way: what Google and Microsoft Authenticator expect).
 
 use hb_core::AppError;
+use sqlx::PgPool;
 use totp_rs::{Builder, Totp};
+use uuid::Uuid;
 
 const ISSUER: &str = "Hello Bheta";
 
@@ -26,7 +28,33 @@ pub fn otpauth_url(secret: &[u8], account: &str) -> Result<String, AppError> {
     totp(secret, account)?.to_url().map_err(AppError::internal)
 }
 
-/// `at` is Unix time in seconds.
-pub fn check(secret: &[u8], code: &str, at: u64) -> bool {
-    totp(secret, "").is_ok_and(|totp| totp.check(code, at).is_some())
+/// The time step a code belongs to, if it is right for the time `at` (Unix
+/// seconds).
+pub fn check(secret: &[u8], code: &str, at: u64) -> Option<u64> {
+    totp(secret, "").ok()?.check(code, at)
+}
+
+/// Accepts a code once: the same or an earlier one is refused afterwards, so a
+/// code seen over a shoulder is useless.
+pub async fn use_code(
+    pool: &PgPool,
+    user: Uuid,
+    secret: &[u8],
+    code: &str,
+    at: u64,
+) -> Result<bool, AppError> {
+    let Some(step) = check(secret, code, at) else {
+        return Ok(false);
+    };
+    let step = i64::try_from(step).map_err(AppError::internal)?;
+    let used = sqlx::query(
+        "update mfa_factors set last_used_step = $2
+          where user_id = $1 and (last_used_step is null or last_used_step < $2)",
+    )
+    .bind(user)
+    .bind(step)
+    .execute(pool)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(used.rows_affected() == 1)
 }

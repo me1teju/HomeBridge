@@ -45,6 +45,21 @@ pub async fn sent(pool: &PgPool, id: i64) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Records a push that was claimed from the database and then not delivered.
+/// It can't be claimed again, so it is not retried.
+pub async fn give_up(pool: &PgPool, id: i64, error: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "update push_outbox set claimed_at = null, last_error = $2, attempts = $3 where id = $1",
+    )
+    .bind(id)
+    .bind(error)
+    .bind(MAX_ATTEMPTS)
+    .execute(pool)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
 /// Puts a job back to be tried again shortly, up to three attempts in all.
 pub async fn failed(pool: &PgPool, id: i64, error: &str) -> Result<(), AppError> {
     sqlx::query(

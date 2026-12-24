@@ -1,7 +1,9 @@
 //! Takes queued pushes and sends each to the right phones. What to send comes
 //! from the database's `claim_*` functions, which hand every push out once: a
 //! forged or repeated job finds nothing. A send that fails after the claim is
-//! recorded but not repeated, as before.
+//! recorded and not repeated, as before; only a failure before the claim is
+//! tried again. Jobs go out side by side, rings first, so one slow phone
+//! doesn't delay the rest.
 
 use hb_core::AppError;
 use hb_db::{Caller, Context, begin, db_error};
@@ -10,11 +12,15 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use sqlx::PgPool;
 use sqlx::types::Json;
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::{Apns, Delivery, Fcm, LimitAlert, messages, outbox};
 
 const BATCH: i64 = 50;
+const AT_ONCE: usize = 16;
 const TEST_CALLER: &str = "Hello Bheta test call";
 
 /// Either may be missing while it isn't set up; those pushes are skipped.
@@ -79,20 +85,84 @@ fn text(value: &Value) -> String {
         .map_or_else(|| value.to_string(), str::to_owned)
 }
 
-/// Sends everything that is due. Returns how many jobs were taken.
-pub async fn run_once(pool: &PgPool, senders: &Senders) -> Result<usize, AppError> {
-    let jobs = outbox::claim(pool, BATCH).await?;
-    for job in &jobs {
-        match deliver(pool, senders, &job.kind, &job.ref_id).await {
-            Ok(true) => outbox::sent(pool, job.id).await?,
-            Ok(false) => outbox::failed(pool, job.id, "not delivered").await?,
-            Err(error) => {
-                tracing::warn!(kind = %job.kind, ?error, "push failed");
-                outbox::failed(pool, job.id, &format!("{error:?}")).await?;
-            }
-        }
+/// One message on its way to one phone.
+enum Push {
+    Firebase {
+        message: Value,
+        /// How to forget the address if it turns out to be dead.
+        forget_with: &'static str,
+    },
+    Apple {
+        device: String,
+        data: Value,
+    },
+}
+
+fn firebase(message: Value) -> Push {
+    Push::Firebase {
+        message,
+        forget_with: FORGET_ANDROID,
     }
-    Ok(jobs.len())
+}
+
+/// Rings go first: they are no use late.
+fn urgency(kind: &str) -> u8 {
+    match kind {
+        "incoming_call" => 0,
+        "call_update" | "participant_update" => 1,
+        "test_call" => 2,
+        _ => 3,
+    }
+}
+
+/// Sends everything that is due. Returns how many jobs were taken. Without
+/// Firebase set up, jobs are left waiting.
+pub async fn run_once(pool: &PgPool, senders: &Arc<Senders>) -> Result<usize, AppError> {
+    if senders.fcm.is_none() {
+        return Ok(0);
+    }
+    let mut jobs = outbox::claim(pool, BATCH).await?;
+    jobs.sort_by_key(|job| (urgency(&job.kind), job.id));
+    let taken = jobs.len();
+
+    let gate = Arc::new(Semaphore::new(AT_ONCE));
+    let mut running = JoinSet::new();
+    for job in jobs {
+        let permit = gate
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(AppError::internal)?;
+        let (pool, senders) = (pool.clone(), senders.clone());
+        running.spawn(async move {
+            let _permit = permit;
+            handle(&pool, &senders, job).await
+        });
+    }
+    while let Some(finished) = running.join_next().await {
+        finished.map_err(AppError::internal)??;
+    }
+    Ok(taken)
+}
+
+async fn handle(pool: &PgPool, senders: &Senders, job: outbox::Job) -> Result<(), AppError> {
+    let pushes = match prepare(pool, senders.apns.is_some(), &job.kind, &job.ref_id).await {
+        Ok(pushes) => pushes,
+        Err(error) => {
+            tracing::warn!(kind = %job.kind, ?error, "push not prepared; trying again");
+            return outbox::failed(pool, job.id, &format!("{error:?}")).await;
+        }
+    };
+    // Every phone is tried, whatever happens to the one before.
+    let mut all = true;
+    for push in pushes {
+        all &= send(pool, senders, push).await;
+    }
+    if all {
+        outbox::sent(pool, job.id).await
+    } else {
+        outbox::give_up(pool, job.id, "not delivered").await
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -133,53 +203,74 @@ const FORGET_IPHONE: &str =
     "update parents set voip_token = null, voip_push_token = null where voip_token = $1";
 const FORGET_STAFF: &str = "select public.forget_staff_push_token($1)";
 
-/// Sends one Firebase message; `false` means it may be worth knowing it failed.
-async fn android(
-    pool: &PgPool,
-    senders: &Senders,
-    message: &Value,
-    forget_with: &'static str,
-) -> Result<bool, AppError> {
-    let Some(fcm) = &senders.fcm else {
-        return Ok(true);
+/// `false` if the message did not get through and is worth recording.
+async fn send(pool: &PgPool, senders: &Senders, push: Push) -> bool {
+    let (result, address, forget_with) = match push {
+        Push::Firebase {
+            message,
+            forget_with,
+        } => {
+            let Some(fcm) = &senders.fcm else {
+                return false;
+            };
+            let address = message["token"].as_str().unwrap_or_default().to_owned();
+            (fcm.send(&message).await, address, forget_with)
+        }
+        Push::Apple { device, data } => {
+            let Some(apns) = &senders.apns else {
+                return false;
+            };
+            (apns.send_voip(&device, &data).await, device, FORGET_IPHONE)
+        }
     };
-    let delivery = fcm.send(message).await?;
-    if delivery == Delivery::DeadToken {
-        let token = message["token"].as_str().unwrap_or_default();
-        forget(pool, forget_with, token).await?;
+    match result {
+        Ok(Delivery::Sent) => true,
+        Ok(Delivery::DeadToken) => {
+            if let Err(error) = forget(pool, forget_with, &address).await {
+                tracing::warn!(?error, "could not forget a dead push address");
+            }
+            true
+        }
+        Ok(Delivery::Failed) => false,
+        Err(error) => {
+            tracing::warn!(?error, "push failed");
+            false
+        }
     }
-    Ok(delivery != Delivery::Failed)
 }
 
 /// An iPhone with a VoIP address rings through Apple; everything else (and every
 /// iPhone until Apple is set up) through Firebase.
-async fn ring(
-    pool: &PgPool,
-    senders: &Senders,
+fn ring(
+    apple: bool,
     token: &str,
-    voip: Option<&str>,
+    voip: Option<String>,
     call_id: &str,
     call_type: &str,
     student_name: &str,
-) -> Result<bool, AppError> {
-    if let (Some(apns), Some(device)) = (&senders.apns, voip) {
-        let data = messages::voip(call_id, call_type, student_name);
-        let delivery = apns.send_voip(device, &data).await?;
-        if delivery == Delivery::DeadToken {
-            forget(pool, FORGET_IPHONE, device).await?;
-        }
-        return Ok(delivery != Delivery::Failed);
+) -> Vec<Push> {
+    match voip {
+        Some(device) if apple => vec![Push::Apple {
+            device,
+            data: messages::voip(call_id, call_type, student_name),
+        }],
+        _ => vec![firebase(messages::incoming_call(
+            token,
+            call_id,
+            call_type,
+            student_name,
+        ))],
     }
-    let message = messages::incoming_call(token, call_id, call_type, student_name);
-    android(pool, senders, &message, FORGET_ANDROID).await
 }
 
-async fn deliver(
+/// Claims the push from the database and builds its messages. Nothing has been
+/// sent if this fails, so the job can be tried again.
+async fn prepare(
     pool: &PgPool,
-    senders: &Senders,
+    apple: bool,
     kind: &str,
     reference: &str,
-) -> Result<bool, AppError> {
+) -> Result<Vec<Push>, AppError> {
     let uuid = || reference.parse().map(Id::Uuid).map_err(AppError::internal);
     let number = || {
         reference
@@ -187,114 +278,121 @@ async fn deliver(
             .map(Id::Number)
             .map_err(AppError::internal)
     };
-    match kind {
+    Ok(match kind {
         "incoming_call" => {
             let sql = "select public.claim_incoming_call_push($1)";
-            let Some(found) = claim::<Ring>(pool, sql, uuid()?).await? else {
-                return Ok(true);
-            };
-            let call = text(&found.call_id);
-            ring(
-                pool,
-                senders,
-                &found.token,
-                found.voip.as_deref(),
-                &call,
-                &found.call_type,
-                &found.student_name,
-            )
-            .await
+            match claim::<Ring>(pool, sql, uuid()?).await? {
+                Some(found) => ring(
+                    apple,
+                    &found.token,
+                    found.voip,
+                    &text(&found.call_id),
+                    &found.call_type,
+                    &found.student_name,
+                ),
+                None => Vec::new(),
+            }
         }
         "test_call" => {
             let sql = "select public.claim_test_call_push($1)";
-            let Some(found) = claim::<TestRing>(pool, sql, uuid()?).await? else {
-                return Ok(true);
-            };
-            // "test-" tells the phone this is the setup test.
-            let call = format!("test-{}", text(&found.test_id));
-            ring(
-                pool,
-                senders,
-                &found.token,
-                found.voip.as_deref(),
-                &call,
-                "audio",
-                TEST_CALLER,
-            )
-            .await
+            match claim::<TestRing>(pool, sql, uuid()?).await? {
+                // "test-" tells the phone this is the setup test.
+                Some(found) => ring(
+                    apple,
+                    &found.token,
+                    found.voip,
+                    &format!("test-{}", text(&found.test_id)),
+                    "audio",
+                    TEST_CALLER,
+                ),
+                None => Vec::new(),
+            }
         }
         "call_update" => {
             let sql = "select public.claim_call_end_push($1)";
-            let Some(found) = claim::<CallEnded>(pool, sql, uuid()?).await? else {
-                return Ok(true);
-            };
-            let iphones = found.ios_tokens.unwrap_or_default();
-            let mut all = true;
-            for token in &found.tokens {
-                let message = messages::call_update(
-                    token,
-                    &found.call_id,
-                    &found.status,
-                    iphones.contains(token),
-                );
-                all &= android(pool, senders, &message, FORGET_ANDROID).await?;
+            match claim::<CallEnded>(pool, sql, uuid()?).await? {
+                Some(found) => {
+                    let iphones = found.ios_tokens.unwrap_or_default();
+                    found
+                        .tokens
+                        .iter()
+                        .map(|token| {
+                            firebase(messages::call_update(
+                                token,
+                                &found.call_id,
+                                &found.status,
+                                iphones.contains(token),
+                            ))
+                        })
+                        .collect()
+                }
+                None => Vec::new(),
             }
-            Ok(all)
         }
         "participant_update" => {
             let sql = "select public.claim_participant_end_push($1)";
-            let Some(found) = claim::<AddedEnded>(pool, sql, uuid()?).await? else {
-                return Ok(true);
-            };
-            let message = messages::call_update(
-                &found.token,
-                &found.call_id,
-                &found.status,
-                found.voip.is_some(),
-            );
-            android(pool, senders, &message, FORGET_ANDROID).await
+            claim::<AddedEnded>(pool, sql, uuid()?)
+                .await?
+                .map(|found| {
+                    firebase(messages::call_update(
+                        &found.token,
+                        &found.call_id,
+                        &found.status,
+                        found.voip.is_some(),
+                    ))
+                })
+                .into_iter()
+                .collect()
         }
         "notice" => {
             let sql = "select public.claim_notice_push($1)";
-            let found = claim::<Notice>(pool, sql, number()?).await?;
             // Only missed calls: parents are never told about tokens.
-            let Some(Notice {
-                token: Some(token),
-                kind,
-                student_name,
-            }) = found
-            else {
-                return Ok(true);
-            };
-            if kind != "missed_call" {
-                return Ok(true);
+            match claim::<Notice>(pool, sql, number()?).await? {
+                Some(Notice {
+                    token: Some(token),
+                    kind,
+                    student_name,
+                }) if kind == "missed_call" => {
+                    vec![firebase(messages::missed_call(&token, &student_name))]
+                }
+                _ => Vec::new(),
             }
-            let message = messages::missed_call(&token, &student_name);
-            android(pool, senders, &message, FORGET_ANDROID).await
         }
         "limit_alert" => {
             let sql = "select public.claim_limit_alert_push($1)";
-            let Some(found) = claim::<Alert>(pool, sql, number()?).await? else {
-                return Ok(true);
-            };
-            let alert = LimitAlert {
-                id: found.alert_id.to_string(),
-                stopped: found.kind == "stopped",
-                campus_code: found.zone,
-                campus_name: found.zone_name,
-                limit: found.limit_value,
-                total_today: found.total_today,
-            };
-            let mut all = true;
-            for token in &found.tokens {
-                let message = messages::limit_alert(token, &alert);
-                all &= android(pool, senders, &message, FORGET_STAFF).await?;
+            match claim::<Alert>(pool, sql, number()?).await? {
+                Some(found) => {
+                    let alert = LimitAlert {
+                        id: found.alert_id.to_string(),
+                        stopped: found.kind == "stopped",
+                        campus_code: found.zone,
+                        campus_name: found.zone_name,
+                        limit: found.limit_value,
+                        total_today: found.total_today,
+                    };
+                    found
+                        .tokens
+                        .iter()
+                        .map(|token| Push::Firebase {
+                            message: messages::limit_alert(token, &alert),
+                            forget_with: FORGET_STAFF,
+                        })
+                        .collect()
+                }
+                None => Vec::new(),
             }
-            Ok(all)
         }
-        other => {
-            tracing::warn!(kind = other, "unknown push kind");
-            Ok(false)
-        }
+        other => return Err(AppError::internal(UnknownKind(other.to_owned()))),
+    })
+}
+
+#[derive(Debug)]
+struct UnknownKind(String);
+
+impl std::fmt::Display for UnknownKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown push kind {}", self.0)
     }
 }
+
+impl std::error::Error for UnknownKind {}

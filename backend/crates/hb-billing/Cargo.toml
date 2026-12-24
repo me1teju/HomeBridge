@@ -17,6 +17,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 axum.workspace = true
 livekit-api.workspace = true
 rustls.workspace = true

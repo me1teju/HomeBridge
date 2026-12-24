@@ -1,6 +1,7 @@
 //! From a change in the database to the right push on the right phone.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use aws_lc_rs::encoding::{AsDer, Pkcs8V1Der};
 use aws_lc_rs::rand::SystemRandom;
@@ -21,6 +22,8 @@ struct Outside {
     /// (path, body) of every push sent.
     sent: Arc<Mutex<Vec<(String, Value)>>>,
     reply: Arc<Mutex<u16>>,
+    /// When each push had been answered, by phone token.
+    answered: Arc<Mutex<Vec<(String, Instant)>>>,
 }
 
 async fn stand_in(State(outside): State<Outside>, request: Request) -> (StatusCode, String) {
@@ -34,11 +37,20 @@ async fn stand_in(State(outside): State<Outside>, request: Request) -> (StatusCo
             r#"{"access_token":"t","expires_in":3600}"#.into(),
         );
     }
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let token = body["message"]["token"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    outside.sent.lock().unwrap().push((path, body));
+    if token == "tok-slow" {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
     outside
-        .sent
+        .answered
         .lock()
         .unwrap()
-        .push((path, serde_json::from_slice(&body).unwrap()));
+        .push((token, Instant::now()));
     let status = *outside.reply.lock().unwrap();
     (
         StatusCode::from_u16(if status == 0 { 200 } else { status }).unwrap(),
@@ -59,7 +71,7 @@ fn pem(der: &[u8]) -> String {
     )
 }
 
-async fn senders() -> (Senders, Outside) {
+async fn senders() -> (Arc<Senders>, Outside) {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let outside = Outside::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -77,13 +89,11 @@ async fn senders() -> (Senders, Outside) {
     let ec = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
         .unwrap();
     let apns = Apns::new(&STANDARD.encode(pem(ec.as_ref())), "K", "T", &url).unwrap();
-    (
-        Senders {
-            fcm: Some(fcm),
-            apns: Some(apns),
-        },
-        outside,
-    )
+    let senders = Senders {
+        fcm: Some(fcm),
+        apns: Some(apns),
+    };
+    (Arc::new(senders), outside)
 }
 
 /// A student with one parent, ringing. Returns the call.
@@ -216,6 +226,70 @@ async fn a_failed_send_is_recorded(pool: PgPool) {
             .unwrap();
     assert!(sent_at_missing);
     assert_eq!(error.as_deref(), Some("not delivered"));
+
+    // The database hands a push out once, so trying again would send nothing
+    // and then call it sent.
+    sqlx::query("update push_outbox set available_at = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(run_once(&pool, &senders).await.unwrap(), 0);
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn one_slow_phone_does_not_hold_up_the_others(pool: PgPool) {
+    let (senders, outside) = senders().await;
+    ringing_call(&pool).await;
+    sqlx::query("update parents set push_token = 'tok-slow'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // A second parent, rung on the same call after the slow one.
+    let other: Uuid = sqlx::query_scalar("insert into users (kind) values ('parent') returning id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into parents (id, phone, push_token) values ($1, '+910000000002', 'tok-fast')",
+    )
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("insert into call_participants (call_id, contact_slot, phone) select id, 2, '+910000000002' from calls")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let start = Instant::now();
+    run_once(&pool, &senders).await.unwrap();
+
+    let answered = outside.answered.lock().unwrap().clone();
+    let fast = answered.iter().find(|a| a.0 == "tok-fast").expect("sent").1;
+    assert!(
+        fast - start < Duration::from_millis(1200),
+        "waited behind the slow one: {:?}",
+        fast - start
+    );
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn pushes_wait_while_firebase_is_not_set_up(pool: PgPool) {
+    ringing_call(&pool).await;
+    let none = Arc::new(Senders {
+        fcm: None,
+        apns: None,
+    });
+
+    assert_eq!(run_once(&pool, &none).await.unwrap(), 0);
+
+    let untouched: i64 = sqlx::query_scalar(
+        "select count(*) from push_outbox where attempts = 0 and sent_at is null",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(untouched, 1);
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
@@ -264,4 +338,31 @@ async fn a_recharge_alert_reaches_every_active_super_user(pool: PgPool) {
         pushes[0].1["message"]["notification"]["title"],
         "Recharge alert: MYP01"
     );
+
+    // Two dead phones, and forgetting an address fails: both are still tried.
+    sqlx::query("insert into staff_push_tokens (token, staff_id) values ('tok-boss-2', $1)")
+        .bind(boss)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "create function refuse() returns trigger language plpgsql as $$ begin raise exception 'no'; end $$;
+         create trigger refuse before delete on staff_push_tokens for each row execute function refuse();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("update recharge_limit_alerts set pushed_at = null")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into push_outbox (kind, ref_id) select 'limit_alert', id::text from recharge_limit_alerts")
+        .execute(&pool)
+        .await
+        .unwrap();
+    *outside.reply.lock().unwrap() = 404;
+
+    run_once(&pool, &senders).await.unwrap();
+
+    assert_eq!(sent(&outside).len(), 2);
 }

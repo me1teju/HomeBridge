@@ -2,10 +2,12 @@
 -- tests only: they write to Supabase's auth tables and read pg_net's queue,
 -- which in the new database are views over its own tables.
 
+-- Only adds columns the tests write. Whatever the functions read must be in the
+-- real views; accounts.rs checks that without these stubs.
 create or replace view auth.users as
   select id, email, password_hash as encrypted_password, email_confirmed_at, created_at,
-         kind, 'authenticated'::text as aud, 'authenticated'::text as role,
-         (kind = 'kiosk') as is_anonymous, created_at as updated_at
+         (kind = 'kiosk') as is_anonymous, updated_at,
+         kind, 'authenticated'::text as aud, 'authenticated'::text as role
     from public.users;
 
 create function auth.test_insert_user() returns trigger language plpgsql as $$

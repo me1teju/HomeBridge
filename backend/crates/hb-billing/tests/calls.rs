@@ -9,7 +9,7 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use hb_billing::{
-    CallType, add_to_call, answer_call, handle_room_event, nightly, start_call, tick,
+    CallType, add_to_call, answer_call, close_rooms, handle_room_event, nightly, start_call, tick,
 };
 use hb_core::AppError;
 use hb_livekit::{LiveKit, RoomEvent, Who};
@@ -347,17 +347,23 @@ async fn joining_a_call_that_is_over_closes_its_room(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
-async fn the_tick_ends_an_unanswered_call_and_closes_its_room_once(pool: PgPool) {
+async fn the_tick_ends_an_unanswered_call_and_its_room_is_closed_once(pool: PgPool) {
     let world = world(pool).await;
     let call = world.start().await;
     world.rang_long_ago(call.call_id).await;
 
-    let report = tick(&world.pool, &world.livekit).await.unwrap();
+    tick(&world.pool).await.unwrap();
 
     assert_eq!(world.status(call.call_id).await, "missed");
+    assert_eq!(
+        world.rooms.count("DeleteRoom"),
+        0,
+        "billing does not wait for LiveKit"
+    );
+    let report = close_rooms(&world.pool, &world.livekit).await.unwrap();
     assert_eq!((report.rooms_closed, report.rooms_failed), (1, 0));
     assert_eq!(
-        tick(&world.pool, &world.livekit)
+        close_rooms(&world.pool, &world.livekit)
             .await
             .unwrap()
             .rooms_closed,
@@ -371,10 +377,11 @@ async fn a_room_that_could_not_be_closed_is_tried_again(pool: PgPool) {
     let world = world(pool).await;
     let call = world.start().await;
     world.rang_long_ago(call.call_id).await;
+    tick(&world.pool).await.unwrap();
 
     *world.rooms.broken.lock().unwrap() = true;
     assert_eq!(
-        tick(&world.pool, &world.livekit)
+        close_rooms(&world.pool, &world.livekit)
             .await
             .unwrap()
             .rooms_failed,
@@ -382,7 +389,7 @@ async fn a_room_that_could_not_be_closed_is_tried_again(pool: PgPool) {
     );
     *world.rooms.broken.lock().unwrap() = false;
     assert_eq!(
-        tick(&world.pool, &world.livekit)
+        close_rooms(&world.pool, &world.livekit)
             .await
             .unwrap()
             .rooms_closed,
@@ -401,7 +408,7 @@ async fn only_one_server_bills_at_a_time(pool: PgPool) {
         .execute(&mut *other)
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), tick(&world.pool, &world.livekit))
+    tokio::time::timeout(Duration::from_secs(5), tick(&world.pool))
         .await
         .expect("does not wait")
         .unwrap();
@@ -411,6 +418,26 @@ async fn only_one_server_bills_at_a_time(pool: PgPool) {
         "ringing",
         "left to the other server"
     );
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn the_kiosk_still_gets_its_pass_if_the_name_cannot_be_read(pool: PgPool) {
+    let world = world(pool).await;
+    sqlx::query("revoke select on students from service_role")
+        .execute(&world.pool)
+        .await
+        .unwrap();
+
+    let call = world.start().await;
+
+    assert_eq!(claims(&call.token).name, "Student");
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn the_price_is_sent_to_the_app_as_a_number(pool: PgPool) {
+    let world = world(pool).await;
+    let json = serde_json::to_value(world.start().await).unwrap();
+    assert_eq!(json["rate"], serde_json::json!(2.5));
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
@@ -445,7 +472,21 @@ async fn the_nightly_job_checks_balances_and_clears_old_attempts(pool: PgPool) {
         .await
         .unwrap();
 
+    sqlx::query(
+        "insert into push_outbox (kind, ref_id, created_at)
+         values ('notice', '1', now() - interval '8 days'), ('notice', '2', now())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
     nightly(&pool).await.unwrap();
+
+    let queued: Vec<String> = sqlx::query_scalar("select ref_id from push_outbox")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queued, ["2"]);
 
     let keys: Vec<String> = sqlx::query_scalar("select key from login_attempts")
         .fetch_all(&pool)

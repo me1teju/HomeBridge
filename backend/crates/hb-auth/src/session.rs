@@ -1,5 +1,6 @@
 //! Long-lived sessions. A refresh token is random, works once and is exchanged
-//! for the next one. Only its SHA-256 is stored.
+//! for the next one. Only its SHA-256 is stored. Each sign-in is a "family" of
+//! tokens, so trouble with one phone doesn't sign out another.
 
 use std::time::Duration;
 
@@ -38,8 +39,10 @@ fn aal_text(aal: Aal) -> &'static str {
     }
 }
 
+/// `family`: the sign-in this continues, or `None` for a new one.
 async fn insert(
     db: &mut PgConnection,
+    family: Option<Uuid>,
     user: Uuid,
     device: Option<&str>,
     aal: Aal,
@@ -49,8 +52,9 @@ async fn insert(
     rand::fill(&mut bytes);
     let token = hex::encode(bytes);
     let id = sqlx::query_scalar(
-        "insert into refresh_sessions (user_id, device_id, aal, token_hash, expires_at)
-         values ($1, $2, $3, $4, now() + make_interval(secs => $5))
+        "insert into refresh_sessions (family_id, user_id, device_id, aal, token_hash, expires_at)
+         values (coalesce($6, gen_random_uuid()), $1, $2, $3, $4,
+                 now() + make_interval(secs => $5))
          returning id",
     )
     .bind(user)
@@ -58,6 +62,7 @@ async fn insert(
     .bind(aal_text(aal))
     .bind(hash_of(&token))
     .bind(lifetime.as_secs_f64())
+    .bind(family)
     .fetch_one(db)
     .await
     .map_err(AppError::internal)?;
@@ -78,39 +83,37 @@ pub async fn create(
     lifetime: Duration,
 ) -> Result<Session, AppError> {
     let mut db = pool.acquire().await.map_err(AppError::internal)?;
-    insert(&mut db, user, device, aal, lifetime).await
+    insert(&mut db, None, user, device, aal, lifetime).await
 }
 
 #[derive(sqlx::FromRow)]
 struct Stored {
     id: Uuid,
+    family_id: Uuid,
     user_id: Uuid,
     device_id: Option<String>,
     aal: String,
     expired: bool,
     revoked: bool,
-    /// Exchanged moments ago and the replacement is still unused: a retry.
-    retry_of: Option<Uuid>,
+    /// Already exchanged for another token.
+    exchanged: bool,
 }
 
-/// Exchanges a refresh token for a new one. A token presented a second time
-/// (after the retry window) has probably been stolen, so every session of that
-/// user ends.
+/// Exchanges a refresh token for a new one. A token that was already exchanged,
+/// presented again after the retry window, has probably been stolen, so that
+/// sign-in ends. A token that was only logged out is just refused.
 pub async fn rotate(pool: &PgPool, token: &str, lifetime: Duration) -> Result<Session, AppError> {
     let mut tx = pool.begin().await.map_err(AppError::internal)?;
     let stored: Stored = sqlx::query_as(
-        "select s.id, s.user_id, s.device_id, s.aal,
-                s.expires_at <= now() as expired,
-                s.revoked_at is not null as revoked,
-                (select r.id from refresh_sessions r
-                  where r.id = s.replaced_by and r.revoked_at is null
-                    and s.revoked_at > now() - make_interval(secs => $2)) as retry_of
-           from refresh_sessions s
-          where s.token_hash = $1
-            for update of s",
+        "select id, family_id, user_id, device_id, aal,
+                expires_at <= now() as expired,
+                revoked_at is not null as revoked,
+                replaced_by is not null as exchanged
+           from refresh_sessions
+          where token_hash = $1
+            for update",
     )
     .bind(hash_of(token))
-    .bind(RETRY_SECONDS)
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::internal)?
@@ -119,19 +122,29 @@ pub async fn rotate(pool: &PgPool, token: &str, lifetime: Duration) -> Result<Se
     if stored.expired {
         return Err(sign_in_again());
     }
-    if let Some(unused) = stored.retry_of {
-        end(&mut tx, unused).await?;
-    } else if stored.revoked {
-        sqlx::query(
-            "update refresh_sessions set revoked_at = now()
-              where user_id = $1 and revoked_at is null",
+    if stored.revoked {
+        if !stored.exchanged {
+            return Err(sign_in_again());
+        }
+        // A second statement, so that it sees what a request we waited for on
+        // the lock has just written.
+        let unused: Option<Uuid> = sqlx::query_scalar(
+            "select r.id from refresh_sessions s
+               join refresh_sessions r on r.id = s.replaced_by
+              where s.id = $1 and r.revoked_at is null
+                and s.revoked_at > clock_timestamp() - make_interval(secs => $2)",
         )
-        .bind(stored.user_id)
-        .execute(&mut *tx)
+        .bind(stored.id)
+        .bind(RETRY_SECONDS)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(AppError::internal)?;
-        tx.commit().await.map_err(AppError::internal)?;
-        return Err(sign_in_again());
+        let Some(unused) = unused else {
+            end_family(&mut tx, stored.id).await?;
+            tx.commit().await.map_err(AppError::internal)?;
+            return Err(sign_in_again());
+        };
+        end(&mut tx, unused).await?;
     }
 
     let aal = if stored.aal == "aal2" {
@@ -141,6 +154,7 @@ pub async fn rotate(pool: &PgPool, token: &str, lifetime: Duration) -> Result<Se
     };
     let next = insert(
         &mut tx,
+        Some(stored.family_id),
         stored.user_id,
         stored.device_id.as_deref(),
         aal,
@@ -172,17 +186,33 @@ async fn end(db: &mut PgConnection, session: Uuid) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Log out.
-pub async fn revoke(pool: &PgPool, session: Uuid) -> Result<(), AppError> {
-    let mut db = pool.acquire().await.map_err(AppError::internal)?;
-    end(&mut db, session).await
+/// Ends every token of the sign-in that `session` belongs to.
+async fn end_family(db: &mut PgConnection, session: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "update refresh_sessions set revoked_at = now()
+          where family_id = (select family_id from refresh_sessions where id = $1)
+            and revoked_at is null",
+    )
+    .bind(session)
+    .execute(db)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
 }
 
-/// One device at a time: ends the user's other sessions.
+/// Log out. Any session id of the sign-in will do, also an older one.
+pub async fn revoke(pool: &PgPool, session: Uuid) -> Result<(), AppError> {
+    let mut db = pool.acquire().await.map_err(AppError::internal)?;
+    end_family(&mut db, session).await
+}
+
+/// One device at a time: ends the user's other sign-ins.
 pub async fn revoke_others(pool: &PgPool, user: Uuid, keep: Uuid) -> Result<(), AppError> {
     sqlx::query(
         "update refresh_sessions set revoked_at = now()
-          where user_id = $1 and id <> $2 and revoked_at is null",
+          where user_id = $1 and revoked_at is null
+            and family_id is distinct from
+                (select family_id from refresh_sessions where id = $2)",
     )
     .bind(user)
     .bind(keep)

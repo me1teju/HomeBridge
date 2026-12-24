@@ -38,7 +38,8 @@ pub struct StartedCall {
     pub call_type: CallType,
     pub contact_name: String,
     pub slot: i32,
-    /// Tokens a minute, fixed for the whole call.
+    /// Tokens a minute, fixed for the whole call. A JSON number, as before.
+    #[serde(serialize_with = "rust_decimal::serde::float::serialize")]
     pub rate: Decimal,
     pub livekit_url: String,
     pub token: String,
@@ -108,15 +109,14 @@ pub async fn start_call(
             .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
 
-    let mut tx = begin(pool, &server()).await?;
-    let student: String = sqlx::query_scalar(
-        "select s.full_name from calls c join students s on s.id = c.student_id where c.id = $1",
-    )
-    .bind(call.call_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
+    // The call exists and the parent is ringing: a name that can't be read
+    // must not fail it.
+    let student = student_name(pool, call.call_id)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(?error, "could not read the student's name");
+            "Student".to_owned()
+        });
 
     Ok(StartedCall {
         token: livekit.kiosk_token(&call.room, &student)?,
@@ -128,6 +128,19 @@ pub async fn start_call(
         slot: call.slot,
         rate: call.rate,
     })
+}
+
+async fn student_name(pool: &PgPool, call: Uuid) -> Result<String, AppError> {
+    let mut tx = begin(pool, &server()).await?;
+    let name = sqlx::query_scalar(
+        "select s.full_name from calls c join students s on s.id = c.student_id where c.id = $1",
+    )
+    .bind(call)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(name)
 }
 
 /// The kiosk rings one more family member into a running call.
@@ -300,23 +313,29 @@ async fn joined(
     Ok(())
 }
 
-/// Every five seconds: missed rings, leave grace, per-minute charges, then
-/// close the rooms of calls that are over.
-pub async fn tick(pool: &PgPool, livekit: &LiveKit) -> Result<TickReport, AppError> {
-    let mut report = TickReport::default();
+/// Every five seconds: missed rings, leave grace and per-minute charges. Only
+/// the database is involved, so a slow LiveKit can't delay billing.
+pub async fn tick(pool: &PgPool) -> Result<(), AppError> {
     let mut tx = begin(pool, &server()).await?;
     let ours: bool = sqlx::query_scalar("select pg_try_advisory_xact_lock($1)")
         .bind(BILLING_LOCK)
         .fetch_one(&mut *tx)
         .await
         .map_err(db_error)?;
-    if !ours {
-        return Ok(report);
+    if ours {
+        sqlx::query("select public.bill_all_calls()")
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
     }
-    sqlx::query("select public.bill_all_calls()")
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)
+}
+
+/// Closes the rooms of calls that are over. Run it beside `tick`; a room that
+/// can't be closed is tried again next time.
+pub async fn close_rooms(pool: &PgPool, livekit: &LiveKit) -> Result<TickReport, AppError> {
+    let mut report = TickReport::default();
+    let mut tx = begin(pool, &server()).await?;
     let rooms: Vec<(Uuid, String)> =
         sqlx::query_as("select call_id, room from public.rooms_to_close()")
             .fetch_all(&mut *tx)
@@ -367,6 +386,7 @@ pub async fn nightly(pool: &PgPool) -> Result<(), AppError> {
     for job in [
         "delete from refresh_sessions where expires_at < now() - interval '1 day'",
         "delete from otp_codes where expires_at < now() - interval '1 day'",
+        "delete from push_outbox where created_at < now() - interval '7 days'",
     ] {
         sqlx::query(job).execute(pool).await.map_err(db_error)?;
     }

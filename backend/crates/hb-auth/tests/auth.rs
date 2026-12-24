@@ -111,7 +111,7 @@ async fn a_refresh_token_works_once_and_is_replaced(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
-async fn reusing_an_old_refresh_token_signs_the_user_out_everywhere(pool: PgPool) {
+async fn reusing_an_old_refresh_token_ends_that_sign_in(pool: PgPool) {
     let id = user(&pool, "parent").await;
     let first = session::create(&pool, id, None, Aal::Aal1, MONTH)
         .await
@@ -165,6 +165,87 @@ async fn a_logged_out_session_cannot_be_refreshed_even_at_once(pool: PgPool) {
         let result = session::rotate(&pool, token, MONTH).await;
         assert!(matches!(result, Err(AppError::Unauthorized(_))));
     }
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn two_refreshes_at_the_same_moment_do_not_sign_the_user_out(pool: PgPool) {
+    for _ in 0..10 {
+        let id = user(&pool, "parent").await;
+        let first = session::create(&pool, id, None, Aal::Aal1, MONTH)
+            .await
+            .unwrap();
+
+        let (a, b) = tokio::join!(
+            session::rotate(&pool, &first.token, MONTH),
+            session::rotate(&pool, &first.token, MONTH)
+        );
+
+        assert!(a.is_ok() && b.is_ok(), "both requests are answered");
+        let live: i64 = sqlx::query_scalar(
+            "select count(*) from refresh_sessions where user_id = $1 and revoked_at is null",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(live, 1);
+    }
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn an_old_or_logged_out_phone_cannot_sign_out_the_others(pool: PgPool) {
+    let id = user(&pool, "parent").await;
+    let old = session::create(&pool, id, Some("old"), Aal::Aal1, MONTH)
+        .await
+        .unwrap();
+    let new = session::create(&pool, id, Some("new"), Aal::Aal1, MONTH)
+        .await
+        .unwrap();
+    session::revoke_others(&pool, id, new.id).await.unwrap();
+
+    // The old phone wakes up and tries to refresh.
+    assert!(session::rotate(&pool, &old.token, MONTH).await.is_err());
+
+    assert!(session::is_live(&pool, new.id).await.unwrap());
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_stolen_old_token_ends_only_its_own_sign_in(pool: PgPool) {
+    // A campus login shared by two phones.
+    let id = user(&pool, "zone").await;
+    let one = session::create(&pool, id, None, Aal::Aal1, MONTH)
+        .await
+        .unwrap();
+    let two = session::create(&pool, id, None, Aal::Aal1, MONTH)
+        .await
+        .unwrap();
+    let next = session::rotate(&pool, &one.token, MONTH).await.unwrap();
+    sqlx::query(
+        "update refresh_sessions set revoked_at = now() - interval '11 seconds' where id = $1",
+    )
+    .bind(one.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(session::rotate(&pool, &one.token, MONTH).await.is_err());
+
+    assert!(!session::is_live(&pool, next.id).await.unwrap());
+    assert!(session::is_live(&pool, two.id).await.unwrap());
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn logging_out_with_an_older_session_id_still_ends_the_sign_in(pool: PgPool) {
+    let id = user(&pool, "parent").await;
+    let first = session::create(&pool, id, None, Aal::Aal1, MONTH)
+        .await
+        .unwrap();
+    let second = session::rotate(&pool, &first.token, MONTH).await.unwrap();
+
+    // An access token issued before the refresh still names the first one.
+    session::revoke(&pool, first.id).await.unwrap();
+
+    assert!(!session::is_live(&pool, second.id).await.unwrap());
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
@@ -240,9 +321,28 @@ fn a_tampered_secret_or_wrong_key_does_not_open() {
 fn an_authenticator_code_is_accepted_only_around_its_time() {
     let secret = b"12345678901234567890";
     // RFC 6238, SHA-1: at T=59 the 8-digit code is 94287082, so 6 digits are 287082.
-    assert!(totp::check(secret, "287082", 59));
-    assert!(!totp::check(secret, "287083", 59));
-    assert!(!totp::check(secret, "287082", 59 + 120));
+    assert!(totp::check(secret, "287082", 59).is_some());
+    assert!(totp::check(secret, "287083", 59).is_none());
+    assert!(totp::check(secret, "287082", 59 + 120).is_none());
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn an_authenticator_code_works_only_once(pool: PgPool) {
+    let secret = b"12345678901234567890";
+    let id = user(&pool, "super").await;
+    sqlx::query("insert into mfa_factors (user_id, secret_encrypted) values ($1, '\\x00')")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let use_code = |code: &'static str, at| totp::use_code(&pool, id, secret, code, at);
+
+    assert!(use_code("287082", 59).await.unwrap());
+    // Seen over someone's shoulder and typed again, even a little later.
+    assert!(!use_code("287082", 59).await.unwrap());
+    assert!(!use_code("287082", 75).await.unwrap());
+    // RFC 6238: at T=1111111109 the code ends 081804.
+    assert!(use_code("081804", 1_111_111_109).await.unwrap());
 }
 
 #[test]

@@ -47,7 +47,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
   "chrono",
   "rust_decimal",
 ] }
-rust_decimal = { version = "1.43.0", features = ["serde-with-str"] }
+rust_decimal = { version = "1.43.0", features = ["serde-with-str", "serde-with-float"] }
 
 # LiveKit. The crate's default features have no TLS, so one must be picked here.
 livekit-api = { version = "0.12.3", default-features = false, features = [

@@ -31,7 +31,8 @@ create table public.users (
   email text,
   password_hash text,
   email_confirmed_at timestamptz,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 create unique index users_email_unique on public.users (lower(email));
 
@@ -44,10 +45,13 @@ create table public.refresh_sessions (
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
   revoked_at timestamptz,
+  -- One per sign-in: every token exchanged from it shares it.
+  family_id uuid not null default gen_random_uuid(),
   -- The session this one was exchanged for, so that a retry is not taken for theft.
   replaced_by uuid references public.refresh_sessions (id) on delete set null
 );
 create index refresh_sessions_user on public.refresh_sessions (user_id);
+create index refresh_sessions_family on public.refresh_sessions (family_id);
 
 create table public.otp_codes (
   id bigint generated always as identity primary key,
@@ -66,6 +70,8 @@ create table public.mfa_factors (
   user_id uuid not null unique references public.users (id) on delete cascade,
   secret_encrypted bytea not null,
   verified_at timestamptz,
+  -- The time step of the last code accepted: each code works once.
+  last_used_step bigint,
   created_at timestamptz not null default now()
 );
 
@@ -99,7 +105,8 @@ as $$ select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
 -- Views under the Supabase names, over the tables above. Only the functions
 -- (which run as their owner) can read them.
 create view auth.users as
-  select id, email, password_hash as encrypted_password, email_confirmed_at, created_at
+  select id, email, password_hash as encrypted_password, email_confirmed_at, created_at,
+         (kind = 'kiosk') as is_anonymous, updated_at
     from public.users;
 create view auth.sessions as
   select id, user_id, created_at from public.refresh_sessions;

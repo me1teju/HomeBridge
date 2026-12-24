@@ -13,4 +13,6 @@ Database tests need `DATABASE_URL` from `.env`:
 set -a; . infra/.env; set +a; cd backend && cargo test --workspace
 ```
 
+The database tests include every rule test from the Supabase system. `scripts/migrate-from-supabase/compare-schema.sh` (after `build-reference-db.sh`) shows how the new schema differs from the old one.
+
 Still to come: the backend service and `Caddyfile` (Phase 3), optional `livekit.yaml` (Phase 7).

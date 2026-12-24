@@ -256,3 +256,24 @@ async fn the_default_prices_and_recharge_limits_are_there(pool: PgPool) {
         .unwrap();
     assert_eq!(limits, (5000, 10000));
 }
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn every_table_with_row_security_lets_the_server_in(pool: PgPool) {
+    // A new table without this policy would be empty to the server. (A local
+    // service_role may bypass row security, which would hide that in tests.)
+    const MISSING: &str = "select c.relname::text from pg_class c
+        where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relrowsecurity
+          and not exists (select 1 from pg_policies p where p.schemaname = 'public'
+                           and p.tablename = c.relname and p.policyname = 'server')";
+    let missing: Vec<String> = sqlx::query_scalar(MISSING).fetch_all(&pool).await.unwrap();
+    assert!(missing.is_empty(), "no server policy on {missing:?}");
+
+    sqlx::raw_sql(
+        "create table forgotten (id int); alter table forgotten enable row level security",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let missing: Vec<String> = sqlx::query_scalar(MISSING).fetch_all(&pool).await.unwrap();
+    assert_eq!(missing, ["forgotten"], "the check does notice one");
+}
