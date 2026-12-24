@@ -1,0 +1,108 @@
+# Checks on every push and pull request. The Android APKs and the iOS simulator
+# build are slow, so they run only when started by hand (Actions → CI → Run
+# workflow).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Public values only: where the apps find the server. Change for your server.
+  EXPO_PUBLIC_API_URL: https://api.hellobheta.com
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # A throwaway database that exists only during this job.
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: API client
+        working-directory: packages/api-client
+        run: npm ci && npm run typecheck && npm test
+      - name: Apps (typecheck, tests, JavaScript bundles)
+        run: |
+          set -e
+          for app in admin super parent; do
+            cd "apps/$app"
+            npm ci
+            npx tsc --noEmit
+            if node -e 'process.exit(require("./package.json").scripts.test ? 0 : 1)'; then npm test; fi
+            npx expo export --platform android --output-dir "$RUNNER_TEMP/$app-android"
+            cd ../..
+          done
+          cd apps/parent && npx expo export --platform ios --output-dir "$RUNNER_TEMP/parent-ios"
+
+  android:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [admin, super, parent]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build a release APK (signed with the debug key; for testing only)
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-apk
+          path: apps/${{ matrix.app }}/android/app/build/outputs/apk/release/*.apk
+
+  ios-simulator:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the parent app for the iOS simulator (no signing)
+        working-directory: apps/parent
+        run: |
+          npm ci
+          npx expo prebuild --platform ios --no-install
+          cd ios && pod install
+          xcodebuild -workspace HelloBheta.xcworkspace -scheme HelloBheta -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build

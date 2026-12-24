@@ -5,6 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # HomeBridge – Video Call Kiosk
 
 Video calling kiosks for college students. Four apps share one server (Supabase): admin (zones), super (super users), kiosk, parent.
+**Rust server (branch `feat/rust-migration`, 2026-12-25).** On that branch the parent, Campus and Super apps talk to a new Rust server (`backend/`) on plain Postgres through `packages/api-client/`, not Supabase; the kiosk app still uses Supabase. Read [docs/SERVER.md](docs/SERVER.md), [docs/BUILD.md](docs/BUILD.md) and the "Rust migration" notes in docs/decisions.md before working there. The sections below describe the current system on `main`. Never send `eas update` from that branch to old builds (the apps are 2.0.0 with their own fingerprint).
+
 **Public name: "Hello Bheta"** (2026-11-23): screen text, store listing and app names (e.g. parent `app.json` `name`) say Hello Bheta (phone app names: "Hello Bheta" parent, "Hello Bheta Kiosk", "Hello Bheta Campus" = admin (renamed in `apps/admin/app.json` in the NFC cards work, merged to `main` 2026-12-02, version 1.1.0 / versionCode 2; installed phones keep the old name "Hello Bheta Zone" until they get a new build), "Hello Bheta Super"). Code, folders, the repo, server names and IDs stay "HomeBridge"; don't rename them.
 **"Campus", not "zone", on screen** (owner, 2026-12-01): every screen and server message says Campus / Campus ID / Campuses. Code, tables, columns, function names, screen paths (`zones/`) and these notes keep "zone"; don't rename them. New screen text says "campus".
 The owner is a **complete beginner** building this with Claude Code. We test on 5–10 kiosks first and aim for about 100 later.

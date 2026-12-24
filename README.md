@@ -1,5 +1,64 @@
-# HomeBridge
+# HomeBridge (public name: Hello Bheta)
 
-Video call kiosks for college students: an Admin app (campus teams; called "zones" in the code), a Super app (super users), a Kiosk app (students) and a Parent app, all sharing one Supabase server.
+Video calls from college students to their parents. Students call from a kiosk; parents answer on their phones; calls are paid with prepaid tokens that campus teams recharge onto student cards.
 
-See **CLAUDE.md** for the full spec, tech stack, rules and build checklist.
+```mermaid
+flowchart LR
+    subgraph apps["Apps"]
+      p["Parent app (Android, iOS)"]
+      c["Campus app (Android)"]
+      s["Super app (Android)"]
+      k["Kiosk app (Android, old)"]
+    end
+    p & c & s -->|"/v1 (packages/api-client)"| api["backend/ (Rust)"]
+    api --> db[("PostgreSQL 17")]
+    api <--> lk["LiveKit (video)"]
+    api --> fcm["Firebase / Apple push"]
+    k --> sb[("Supabase (current system)")]
+```
+
+## Two systems
+
+| | Where | State |
+|---|---|---|
+| **New server** (Rust + plain Postgres) and the parent, Campus and Super apps that use it | branch `feat/rust-migration` | built and tested on a computer; **not deployed**, not tried on phones |
+| **Current system** (Supabase) | branch `main`, `supabase/` | in use; `apps/kiosk` talks only to it |
+
+Still to do before the new system can replace the current one: the web kiosk for students (or moving `apps/kiosk` to the new server), moving the live data across, deployment, and tests on real phones.
+
+## What is where
+
+| Folder | |
+|---|---|
+| `backend/` | the server: `hb-api` (HTTP, WebSocket, background jobs) and its libraries |
+| `database/` | the whole database as one SQL file, for plain Postgres and for Supabase |
+| `packages/api-client/` | the typed client the apps use |
+| `apps/parent`, `apps/admin`, `apps/super` | the parent app, "Hello Bheta Campus" and "Hello Bheta Super" |
+| `apps/kiosk` | the Android kiosk app (current system) |
+| `apps/student-web` | the planned web kiosk (not started) |
+| `infra/` | Docker Compose, local database |
+| `website/` | the public website and account deletion page |
+| `supabase/`, `scripts/` | the current system, its tests and the comparison tools |
+| `docs/` | product, decisions, server, build and test notes |
+
+## Start here
+
+- [Run the server](docs/SERVER.md)
+- [Build the apps](docs/BUILD.md)
+- [Database](database/README.md)
+- [What the apps do](docs/product.md) and [why things are as they are](docs/decisions.md)
+- `CLAUDE.md`: working rules for the project
+
+## Tests
+
+```bash
+set -a && . infra/.env && set +a && cd backend && cargo test --workspace
+```
+
+```bash
+cd packages/api-client && npm ci && npm test
+```
+
+```bash
+cd apps/admin && npm ci && npx tsc --noEmit && npm test
+```
