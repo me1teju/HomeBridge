@@ -44,6 +44,12 @@ begin
   insert into public.student_contacts (student_id, slot, contact_name, phone)
   values (v_student, 1, 'Seed Contact 1', '+910000009001'),
          (v_student, 2, 'Seed Contact 2', '+910000009002');
+  -- One real recharge (by the super user), for the tests that read recharge history.
+  perform set_config('request.jwt.claims',
+    json_build_object('sub', v_super, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  perform public.recharge_student('SEED-STUDENT', 50);
+  perform set_config('request.jwt.claims', '', true);
+
   insert into public.calls (student_id, kiosk_id, call_type, status, ended_at, livekit_room)
   select v_student, id, 'video', 'ended', now(), 'hb-' || gen_random_uuid()
     from public.kiosks order by name limit 1;

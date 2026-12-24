@@ -14,7 +14,8 @@ clean=0 failing=0 stopped=0
 for file in "$root"/scripts/tests/*.sql; do
   name=$(basename "$file" .sql)
   psql -d homebridge_reference -v ON_ERROR_STOP=1 -f "$file" >"$out/$name.out" 2>&1 || true
-  if ! grep -q 'TEST RESULT' "$out/$name.out"; then
+  # A test that skips itself for lack of data has proved nothing.
+  if ! grep -q 'TEST RESULT' "$out/$name.out" || grep -q 'TEST RESULT: SKIPPED' "$out/$name.out"; then
     printf 'STOPPED %-26s %s\n' "$name" "$(grep -m1 -o 'ERROR:.*' "$out/$name.out" | cut -c1-90)"
     stopped=$((stopped + 1))
     continue

@@ -1,15 +1,10 @@
 //! The data rules the database itself must keep, whatever the server does.
 //! Each test gets a fresh database with every migration applied.
 
-use hb_db::balance::{BalanceReason, change_balance, set_actor};
 use rust_decimal::Decimal;
+use sqlx::PgPool;
 use sqlx::postgres::PgListener;
-use sqlx::{PgPool, Row};
 use uuid::Uuid;
-
-fn tokens(n: i64) -> Decimal {
-    Decimal::new(n, 0)
-}
 
 async fn campus(pool: &PgPool, code: &'static str) -> Uuid {
     let id = Uuid::new_v4();
@@ -40,101 +35,54 @@ async fn student(pool: &PgPool, zone: Uuid) -> Uuid {
     .expect("student")
 }
 
-async fn balance_of(pool: &PgPool, student: Uuid) -> Decimal {
-    sqlx::query_scalar("select balance from students where id = $1")
-        .bind(student)
-        .fetch_one(pool)
-        .await
-        .expect("balance")
-}
-
-/// (reason, delta, who) of every logged change, oldest first.
-async fn log_of(pool: &PgPool, student: Uuid) -> Vec<(String, Decimal, Option<Uuid>)> {
-    sqlx::query(
-        "select reason, delta, auth_uid from balance_changes where student_id = $1 order by id",
-    )
-    .bind(student)
-    .fetch_all(pool)
-    .await
-    .expect("log")
-    .iter()
-    .map(|r| (r.get(0), r.get(1), r.get(2)))
-    .collect()
-}
+// Recharges, fees and call charges are covered by original_rules.rs.
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
 async fn a_new_student_starts_with_no_tokens(pool: PgPool) {
     let id = student(&pool, campus(&pool, "MYP01").await).await;
-    assert_eq!(balance_of(&pool, id).await, Decimal::ZERO);
-}
-
-#[sqlx::test(migrator = "hb_db::MIGRATOR")]
-async fn a_balance_change_is_logged_with_its_reason_and_who_did_it(pool: PgPool) {
-    let zone = campus(&pool, "MYP01").await;
-    let id = student(&pool, zone).await;
-
-    let mut tx = pool.begin().await.unwrap();
-    set_actor(&mut tx, zone).await.unwrap();
-    let new = change_balance(&mut tx, id, tokens(100), BalanceReason::Recharge)
-        .await
-        .expect("recharge");
-    tx.commit().await.unwrap();
-
-    assert_eq!(new, tokens(100));
-    assert_eq!(
-        log_of(&pool, id).await,
-        [("recharge".to_owned(), tokens(100), Some(zone))]
-    );
-}
-
-#[sqlx::test(migrator = "hb_db::MIGRATOR")]
-async fn a_change_made_any_other_way_is_logged_as_unexplained(pool: PgPool) {
-    let zone = campus(&pool, "MYP01").await;
-    let id = student(&pool, zone).await;
-
-    // An approved change first, then a bare update in the same transaction:
-    // the reason must not carry over to it.
-    let mut tx = pool.begin().await.unwrap();
-    set_actor(&mut tx, zone).await.unwrap();
-    change_balance(&mut tx, id, tokens(100), BalanceReason::Recharge)
-        .await
-        .expect("recharge");
-    sqlx::query("update students set balance = balance + 7 where id = $1")
+    let balance: Decimal = sqlx::query_scalar("select balance from students where id = $1")
         .bind(id)
-        .execute(&mut *tx)
+        .fetch_one(&pool)
         .await
         .unwrap();
-    tx.commit().await.unwrap();
+    assert_eq!(balance, Decimal::ZERO);
+}
 
-    assert_eq!(
-        log_of(&pool, id).await,
-        [
-            ("recharge".to_owned(), tokens(100), Some(zone)),
-            ("unexplained".to_owned(), tokens(7), Some(zone)),
-        ]
-    );
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_balance_changed_by_hand_is_logged_as_unexplained_and_can_be_seen(pool: PgPool) {
+    let id = student(&pool, campus(&pool, "MYP01").await).await;
+    sqlx::query("update students set balance = 7 where id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let reason: String =
+        sqlx::query_scalar("select reason from balance_changes where student_id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(reason, "unexplained");
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
 async fn a_balance_can_never_go_below_zero(pool: PgPool) {
     let id = student(&pool, campus(&pool, "MYP01").await).await;
-
-    let mut tx = pool.begin().await.unwrap();
-    let result = change_balance(&mut tx, id, tokens(-1), BalanceReason::CallMinute).await;
-
+    let result = sqlx::query("update students set balance = -1 where id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await;
     assert!(result.is_err());
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
 async fn the_balance_log_cannot_be_changed_deleted_or_emptied(pool: PgPool) {
-    let zone = campus(&pool, "MYP01").await;
-    let id = student(&pool, zone).await;
-    let mut tx = pool.begin().await.unwrap();
-    change_balance(&mut tx, id, tokens(100), BalanceReason::Recharge)
+    let id = student(&pool, campus(&pool, "MYP01").await).await;
+    sqlx::query("update students set balance = 7 where id = $1")
+        .bind(id)
+        .execute(&pool)
         .await
         .unwrap();
-    tx.commit().await.unwrap();
-
     for statement in [
         "update balance_changes set delta = 0",
         "delete from balance_changes",
@@ -152,11 +100,11 @@ async fn the_balance_log_cannot_be_changed_deleted_or_emptied(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
-async fn the_server_role_cannot_truncate_or_rewrite_logs(pool: PgPool) {
+async fn the_server_login_has_no_rights_on_app_data_until_it_switches_role(pool: PgPool) {
     for statement in [
+        "select 1 from students",
         "truncate balance_changes",
         "truncate balance_checks",
-        "truncate test_calls",
         "delete from card_events",
     ] {
         let mut tx = pool.begin().await.unwrap();
@@ -172,6 +120,29 @@ async fn the_server_role_cannot_truncate_or_rewrite_logs(pool: PgPool) {
             error.to_string().contains("permission denied"),
             "{statement}: {error}"
         );
+    }
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn the_apps_cannot_read_passwords_or_sessions(pool: PgPool) {
+    for role in ["set local role anon", "set local role authenticated"] {
+        for statement in [
+            "select 1 from public.users",
+            "select 1 from auth.users",
+            "select 1 from refresh_sessions",
+            "select 1 from push_outbox",
+        ] {
+            let mut tx = pool.begin().await.unwrap();
+            sqlx::query(role).execute(&mut *tx).await.unwrap();
+            let error = sqlx::query(statement)
+                .execute(&mut *tx)
+                .await
+                .expect_err(statement);
+            assert!(
+                error.to_string().contains("permission denied"),
+                "{role} {statement}: {error}"
+            );
+        }
     }
 }
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Builds a database from backend/migrations and compares its tables with the
-# reference copy of Supabase. Prints only the differences. Expected: none beyond
-# the new account tables and the three references moved from auth.users.
+# Builds a database from backend/migrations and compares it with the reference
+# copy of Supabase: columns, constraints, indexes, triggers, function bodies, row
+# level security, policies and grants. Prints only the differences. Expected:
+# the changes listed in backend/migrations/0003_own_postgres.sql, and the three
+# foreign keys moved from auth.users.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -31,9 +33,23 @@ select 'index ' || indexdef from pg_indexes where schemaname = 'public';
 select 'trigger ' || pg_get_triggerdef(t.oid)
   from pg_trigger t join pg_class c on c.oid = t.tgrelid
  where not t.tgisinternal and c.relnamespace = 'public'::regnamespace;
+select 'function ' || p.oid::regprocedure || ' body=' || md5(pg_get_functiondef(p.oid))
+  from pg_proc p where p.pronamespace = 'public'::regnamespace;
+select 'function-grants ' || p.oid::regprocedure || ' '
+       || array_to_string(array(select a::text from unnest(coalesce(p.proacl, acldefault('f', p.proowner))) a order by 1), ' ')
+  from pg_proc p where p.pronamespace = 'public'::regnamespace;
+select 'table-grants ' || c.relname || ' rls=' || c.relrowsecurity || ' '
+       || array_to_string(array(select a::text from unnest(coalesce(c.relacl, acldefault('r', c.relowner))) a order by 1), ' ')
+  from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r';
+select 'column-grants ' || c.relname || '.' || a.attname || ' ' || a.attacl::text
+  from pg_attribute a join pg_class c on c.oid = a.attrelid
+ where c.relnamespace = 'public'::regnamespace and a.attacl is not null;
+select 'policy ' || tablename || ' "' || policyname || '" ' || cmd || ' ' || roles::text
+       || ' using=' || coalesce(qual, '-') || ' check=' || coalesce(with_check, '-')
+  from pg_policies where schemaname = 'public' and policyname <> 'server';
 SQL
 }
 
 new_only='users|refresh_sessions|otp_codes|mfa_factors|push_outbox'
 diff <(describe homebridge_reference | sort) \
-  <(describe "$db" | grep -vE "^(column|constraint) ($new_only)[. ]|^index .* ON public\.($new_only) " | sort) || true
+  <(describe "$db" | grep -vE "^(column|constraint|table-grants) ($new_only)[. ]|^index .* ON public\.($new_only) " | sort) || true
