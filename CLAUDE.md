@@ -55,7 +55,7 @@ HomeBridge/
 
 **Folders on this PC (git worktrees of one repo, all under `C:\Video call Kiosk project\`):** `HomeBridge` (the main checkout, usually on a feature branch), `HB-main` (`main`), `HB-ios` (`ios`) and `HB-answer` (`feature/answer-token`, native parent-app work waiting for the next parent build). A branch checked out in one worktree can't be checked out in another, so put `main` forward with `git merge --ff-only <branch>` inside `HB-main`. `HB-main` and `HB-ios` have **no `node_modules`**: run typecheck, export and `eas update` from a folder that has them (`HomeBridge`), on the same commit as `main`.
 
-`apps/hello` is the Phase 1 test app (kept for reference, not used). `apps/admin`, `apps/super`, `apps/kiosk` and `apps/parent` are separate Expo apps (each with its own `package.json`, `node_modules` and `.env`); there is no shared package between them.
+`apps/admin`, `apps/super`, `apps/kiosk` and `apps/parent` are separate Expo apps (each with its own `package.json`, `node_modules` and `.env`); there is no shared package between them.
 
 ### Commands
 
