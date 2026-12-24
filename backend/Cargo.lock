@@ -1111,10 +1111,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "rust_decimal",
- "serde",
- "serde_json",
  "thiserror 2.0.24",
- "uuid",
 ]
 
 [[package]]

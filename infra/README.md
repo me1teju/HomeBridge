@@ -1,5 +1,8 @@
 # Infrastructure
 
-Local and production setup: `docker-compose.yml` (Postgres 17, backend), `Caddyfile`, optional `livekit.yaml`.
+`docker-compose.yml` runs the local Postgres 17 database:
 
-Not started. The Postgres compose file is Phase 1; the rest is Phases 3 and 7.
+1. Copy `.env.example` to `.env` and fill both values.
+2. `docker compose -f infra/docker-compose.yml up -d --wait`
+
+Still to come: the backend service and `Caddyfile` (Phase 3), optional `livekit.yaml` (Phase 7).

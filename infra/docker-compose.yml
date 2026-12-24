@@ -1,0 +1,27 @@
+# Local development database. Copy .env.example to .env and set a password.
+#   docker compose -f infra/docker-compose.yml up -d --wait
+name: homebridge
+
+services:
+  postgres:
+    # 17 is what Supabase runs (supabase/config.toml).
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+      POSTGRES_DB: homebridge
+    ports:
+      # This machine only: ports published by Docker bypass the firewall.
+      # 5433, because a natively installed Postgres usually holds 5432.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d homebridge"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
