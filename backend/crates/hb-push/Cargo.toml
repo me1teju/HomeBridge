@@ -8,17 +8,20 @@ publish.workspace = true
 
 [dependencies]
 hb-core.workspace = true
-hb-db.workspace = true
 sqlx.workspace = true
 reqwest.workspace = true
 jsonwebtoken.workspace = true
 base64.workspace = true
 tokio.workspace = true
+rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-uuid.workspace = true
-thiserror.workspace = true
-tracing.workspace = true
+
+[dev-dependencies]
+hb-db.workspace = true
+aws-lc-rs.workspace = true
+axum.workspace = true
+rustls.workspace = true
 
 [lints]
 workspace = true
