@@ -176,7 +176,7 @@ Every decision made so far, with dates and reasons, and the questions still open
   - **The server names the actor and reason** on each transaction (`hb_db::balance`: `set_actor`, `change_balance`); this replaces `auth.uid()` and the `PG_CONTEXT` check. A bare `update` of a balance still logs "unexplained".
   - **Pushes** go to `push_outbox` (the triggers are unchanged; only `request_push` differs). A student's "Call me" now sends `pg_notify('kiosk_events', …)`.
   - `sqlx-cli` isn't installed: migrations are built into the server (`hb_db::MIGRATOR`) and every database test applies them to a fresh database.
-  - **Not yet checked on Postgres 17**, the target: verified on 18.7.
+  - **Checked on Postgres 17.12** (the target) as well as 18.7: the Rust tests, the 39 SQL tests (287 checks) and the schema comparison give the same result on both.
 
 - **Rust migration, Phase 2 part 1: sign-in, LiveKit, push (2026-12-25):**
   - **`hb-auth`:** Argon2id, old Supabase bcrypt hashes accepted once and then replaced; 15-minute HS256 access tokens; refresh tokens work once, and reuse signs the user out everywhere except within 10 s (a lost reply); TOTP; AES-256-GCM; 6-digit email codes (1 hour, 5 tries). `refresh_sessions` gained `replaced_by`.
