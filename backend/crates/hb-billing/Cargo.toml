@@ -1,0 +1,22 @@
+[package]
+name = "hb-billing"
+description = "Call lifecycle, per-parent meters, recharges, fees and limits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+hb-core.workspace = true
+hb-db.workspace = true
+sqlx.workspace = true
+rust_decimal.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,32 @@
+[package]
+name = "hb-auth"
+description = "Passwords, sessions, TOTP, PIN encryption, email codes and throttling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+hb-core.workspace = true
+hb-db.workspace = true
+sqlx.workspace = true
+argon2.workspace = true
+bcrypt.workspace = true
+jsonwebtoken.workspace = true
+totp-rs.workspace = true
+aes-gcm.workspace = true
+lettre.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hex.workspace = true
+base64.workspace = true
+tokio.workspace = true
+serde.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

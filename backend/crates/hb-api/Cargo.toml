@@ -1,0 +1,31 @@
+[package]
+name = "hb-api"
+description = "HTTP and WebSocket server, background workers and main binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+hb-core.workspace = true
+hb-db.workspace = true
+hb-auth.workspace = true
+hb-billing.workspace = true
+hb-livekit.workspace = true
+hb-push.workspace = true
+axum.workspace = true
+rustls.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+dashmap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+dotenvy.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true

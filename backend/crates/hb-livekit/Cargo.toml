@@ -1,0 +1,18 @@
+[package]
+name = "hb-livekit"
+description = "LiveKit tokens, room service and webhook verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+hb-core.workspace = true
+livekit-api.workspace = true
+uuid.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
