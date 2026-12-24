@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import { supabase } from './supabase';
+import { api } from './api';
 
 // The admin app is used by a TEAM working in a zone, with one shared login per
 // zone: Zone ID + 6-digit PIN (no email, no "forgot password"). Only a super
@@ -31,21 +31,24 @@ const CHECK_SECONDS = 60;
 
 type Check = { staff: Staff } | { problem: string } | { offline: true };
 
+type StaffRow = {
+  id: string;
+  full_name: string;
+  login_id: string;
+  role: 'operator' | 'super_user';
+  is_active: boolean;
+  deleted_at: string | null;
+};
+
+const LOGGED_OUT = 'You were logged out (the PIN was changed or the campus was blocked). Please log in again.';
+
 // Is the saved login still a working, active zone?
 async function checkLogin(): Promise<Check> {
-  // Asks the server (not just the phone): fails if a super user changed the PIN,
+  // Asks the server (not just the phone): refused (401) if a super user changed the PIN,
   // blocked or removed the zone, which ends all of its logins.
-  const { data: u, error } = await supabase.auth.getUser();
-  if (error || !u.user) {
-    if (error && !error.status) return { offline: true }; // no internet: keep going
-    return { problem: 'You were logged out (the PIN was changed or the campus was blocked). Please log in again.' };
-  }
-  const { data, error: readError } = await supabase
-    .from('staff')
-    .select('id, full_name, login_id, role, is_active, deleted_at')
-    .eq('id', u.user.id)
-    .maybeSingle();
-  if (readError) return { offline: true };
+  const { data, error } = await api.staff.me<StaffRow | null>();
+  if (error?.status === 401) return { problem: LOGGED_OUT };
+  if (error) return { offline: true }; // no internet (or a server fault): keep going
   if (!data) return { problem: 'This account is not a campus.' };
   if (data.role === 'super_user') return { problem: 'Super users: please use the Hello Bheta Super app.' };
   if (data.deleted_at) return { problem: 'This campus has been removed. Please contact your super user.' };
@@ -60,15 +63,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loggingIn = useRef(false); // ignore "signed out" events while we're logging in
 
   const endLogin = useCallback(async (message: string | null) => {
-    await supabase.auth.signOut({ scope: 'local' }); // this phone only
+    await api.auth.signOut(); // this phone only
     setStaff(null);
     setLoggedOutMessage(message);
   }, []);
 
   // Check the saved login now and then, and whenever the app comes back to the screen.
   const recheck = useCallback(async () => {
-    const { data } = await supabase.auth.getSession();
-    if (!data.session || loggingIn.current) return;
+    if (!(await api.auth.getSession()) || loggingIn.current) return;
     const r = await checkLogin();
     if ('staff' in r) setStaff(r.staff);
     else if ('problem' in r) await endLogin(r.problem);
@@ -76,47 +78,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    // If the server ends the login (any request can find out), go back to the login screen.
+    // "Log out" also comes through here; endLogin then sets its own message.
+    const unsubscribe = api.auth.onChange((event) => {
+      if (event === 'SIGNED_OUT' && !loggingIn.current) {
+        setStaff(null);
+        setLoggedOutMessage(LOGGED_OUT);
+      }
+    });
     (async () => {
       await recheck();
       if (!cancelled) setReady(true);
     })();
-
-    // If the saved login expires or is removed, go back to the login screen.
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT' && !loggingIn.current) setStaff(null);
-    });
     const t = setInterval(recheck, CHECK_SECONDS * 1000);
     const app = AppState.addEventListener('change', (s) => s === 'active' && recheck());
     return () => {
       cancelled = true;
-      sub.subscription.unsubscribe();
+      unsubscribe();
       clearInterval(t);
       app.remove();
     };
   }, [recheck]);
 
-  // Log in: the server (zone-login) checks the Zone ID + PIN and counts wrong tries.
+  // Log in: the server checks the Zone ID + PIN and counts wrong tries.
   async function signIn(zoneId: string, pin: string) {
     loggingIn.current = true;
     try {
-      const { data, error } = await supabase.functions.invoke('zone-login', {
-        body: { zone_id: zoneId.trim(), pin: pin.trim() },
-      });
-      if (error) {
-        try {
-          const body = await (error as { context?: Response }).context?.json();
-          if (body?.error) return body.error as string;
-        } catch {}
-        return 'Could not log in. Please check your internet and try again.';
-      }
-      const { error: setErr } = await supabase.auth.setSession({
-        access_token: data.access_token,
-        refresh_token: data.refresh_token,
-      });
-      if (setErr) return setErr.message;
+      const { error } = await api.auth.zoneLogin(zoneId.trim(), pin.trim());
+      if (error) return error.message;
       const r = await checkLogin();
       if (!('staff' in r)) {
-        await supabase.auth.signOut({ scope: 'local' });
+        await api.auth.signOut();
         return 'problem' in r ? r.problem : 'Could not log in. Please try again.';
       }
       setLoggedOutMessage(null);

@@ -5,12 +5,12 @@ import { Badge, Button, Card, Message, Page } from '@/components/ui';
 import { DatePickerField } from '@/components/DatePickerField';
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { useAuth } from '@/lib/auth';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors, radius } from '@/lib/theme';
 import { prettyPhone, prettyTokens } from '@/lib/types';
 
 // History screen: recharges, contacts added or changed, calls, and card events.
-// The database rules decide what comes back: a campus sees only its own recharges and its own
+// The server decides what comes back: a campus sees only its own recharges and its own
 // students' contacts, calls and cards; super users see everyone's.
 // (2026-12-02: custom date range; "Contacts" replaces "Contact fees" since contacts are free;
 // call token total; "Cards" tab.)
@@ -43,7 +43,7 @@ type RechargeRow = {
   amount: number;
   new_balance: number;
   created_at: string;
-  recharge_reversals: Reversal | Reversal[] | null;
+  recharge_reversals: Reversal[]; // not empty = undone
 };
 
 type ContactRow = {
@@ -126,11 +126,6 @@ function rangeBounds(range: Range, from: string, to: string): { start: string | 
   return { start: d.toISOString(), end: null };
 }
 
-function reversalOf(r: RechargeRow): Reversal | null {
-  const rev = r.recharge_reversals;
-  return Array.isArray(rev) ? (rev[0] ?? null) : rev;
-}
-
 function dayLabel(iso: string) {
   return new Date(iso).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
@@ -176,90 +171,36 @@ export default function HistoryScreen() {
   const bounds = rangeBounds(range, customFrom, customTo);
   const { start, end, problem } = bounds;
 
+  // The tabs are named like the server's history lists. A student's cards include one moved away
+  // from them; each call also brings the student's ID and name, the kiosk and who was called.
+  // (Calls have no "made by": the server ignores staff_id for them.)
   const fetchPage = useCallback(
-    async (from: number) => {
-      if (tab === 'recharges') {
-        let q = supabase
-          .from('recharges')
-          .select('id, student_code, staff_name, amount, new_balance, created_at, recharge_reversals(staff_name, created_at)')
-          .order('created_at', { ascending: false })
-          .range(from, from + PAGE_SIZE - 1);
-        if (start) q = q.gte('created_at', start);
-        if (end) q = q.lt('created_at', end);
-        if (studentId) q = q.eq('student_id', studentId);
-        if (operatorId) q = q.eq('staff_id', operatorId);
-        const { data, error } = await q;
-        return { rows: (data ?? []) as RechargeRow[], error };
-      }
-      if (tab === 'contacts') {
-        let q = supabase
-          .from('contact_changes')
-          .select('id, student_code, slot, action, contact_name, phone, previous_contact_name, previous_phone, staff_name, created_at')
-          .order('created_at', { ascending: false })
-          .range(from, from + PAGE_SIZE - 1);
-        if (start) q = q.gte('created_at', start);
-        if (end) q = q.lt('created_at', end);
-        if (studentId) q = q.eq('student_id', studentId);
-        if (operatorId) q = q.eq('staff_id', operatorId);
-        const { data, error } = await q;
-        return { rows: (data ?? []) as ContactRow[], error };
-      }
-      if (tab === 'cards') {
-        let q = supabase
-          .from('card_events')
-          .select('id, card_uid, event, student_code, student_name, other_student_code, reason, staff_name, created_at')
-          .order('created_at', { ascending: false })
-          .range(from, from + PAGE_SIZE - 1);
-        if (start) q = q.gte('created_at', start);
-        if (end) q = q.lt('created_at', end);
-        // The student's own events, and a card moved away from them.
-        if (studentId) q = q.or(`student_id.eq.${studentId},other_student_id.eq.${studentId}`);
-        if (operatorId) q = q.eq('staff_id', operatorId);
-        const { data, error } = await q;
-        return { rows: (data ?? []) as CardEventRow[], error };
-      }
-      // Each call also brings the student's ID and name, the kiosk and who was called.
-      let q = supabase
-        .from('calls')
-        .select(
-          'id, call_type, is_conference, status, created_at, connected_at, ended_at, end_reason, ' +
-            'minutes_charged, tokens_charged, students(student_code, full_name, student_contacts(contact_name, phone)), kiosks(name), ' +
-            'call_participants(contact_slot, phone, outcome)',
-        )
-        .order('created_at', { ascending: false })
-        .range(from, from + PAGE_SIZE - 1);
-      if (start) q = q.gte('created_at', start);
-      if (end) q = q.lt('created_at', end);
-      if (studentId) q = q.eq('student_id', studentId);
-      const { data, error } = await q;
-      return { rows: (data ?? []) as unknown as CallRow[], error };
+    async (offset: number) => {
+      const { data, error } = await api.staff.history[tab]<(RechargeRow | ContactRow | CardEventRow | CallRow)[]>({
+        from: start,
+        to: end,
+        student_id: studentId,
+        staff_id: operatorId,
+        limit: PAGE_SIZE,
+        offset,
+      });
+      return { rows: data ?? [], error };
     },
     [tab, start, end, studentId, operatorId],
   );
 
   // Cash total for the whole period (not just the rows shown), leaving out undone recharges.
   const fetchTotal = useCallback(async () => {
-    let q = supabase.from('recharges').select('amount, recharge_reversals(id)').limit(5000);
-    if (start) q = q.gte('created_at', start);
-    if (end) q = q.lt('created_at', end);
-    if (studentId) q = q.eq('student_id', studentId);
-    if (operatorId) q = q.eq('staff_id', operatorId);
-    const { data } = await q;
-    const kept = (data ?? []).filter((r: { recharge_reversals: unknown }) => {
-      const rev = r.recharge_reversals;
-      return Array.isArray(rev) ? rev.length === 0 : rev === null;
-    }) as { amount: number }[];
+    const filter = { from: start, to: end, student_id: studentId, staff_id: operatorId, limit: 5000 };
+    const { data } = await api.staff.history.recharges<RechargeRow[]>(filter);
+    const kept = (data ?? []).filter((r) => r.recharge_reversals.length === 0);
     setTotal({ count: kept.length, cash: kept.reduce((s, r) => s + r.amount, 0) });
   }, [start, end, studentId, operatorId]);
 
   // Tokens earned from calls in the whole period (not just the rows shown).
   const fetchCallTotal = useCallback(async () => {
-    let q = supabase.from('calls').select('tokens_charged').limit(5000);
-    if (start) q = q.gte('created_at', start);
-    if (end) q = q.lt('created_at', end);
-    if (studentId) q = q.eq('student_id', studentId);
-    const { data } = await q;
-    const list = (data ?? []) as { tokens_charged: number }[];
+    const { data } = await api.staff.history.calls<CallRow[]>({ from: start, to: end, student_id: studentId, limit: 5000 });
+    const list = data ?? [];
     setCallTotal({ count: list.length, tokens: list.reduce((s, c) => s + Number(c.tokens_charged), 0) });
   }, [start, end, studentId]);
 
@@ -417,7 +358,7 @@ function StudentFilter({ picked, onPick }: { picked: Picked | null; onPick: (p: 
   const [lookup, setLookup] = useState<'idle' | 'searching' | 'notfound'>('idle');
 
   useEffect(() => {
-    // Only letters, numbers, spaces and dashes, so the search can't break the query.
+    // Only letters, numbers, spaces and dashes (the server cleans it the same way).
     const q = query.trim().replace(/[^A-Za-z0-9 -]/g, '');
     if (q.length < 2) {
       setMatches([]);
@@ -427,15 +368,10 @@ function StudentFilter({ picked, onPick }: { picked: Picked | null; onPick: (p: 
     let cancelled = false;
     const timer = setTimeout(async () => {
       // Deleted students are included: their history still matters.
-      const { data } = await supabase
-        .from('students')
-        .select('id, student_code, full_name, deleted_at')
-        .or(`student_code.ilike.%${q}%,full_name.ilike.%${q}%`)
-        .order('student_code')
-        .limit(8);
+      const { data } = await api.staff.students<Match[]>({ q, all: true, limit: 8 });
       if (cancelled) return;
       const exact = q.toUpperCase();
-      const list = ((data ?? []) as Match[]).sort(
+      const list = (data ?? []).sort(
         (a, b) => Number(b.student_code === exact) - Number(a.student_code === exact),
       );
       setMatches(list);
@@ -509,7 +445,7 @@ function StudentFilter({ picked, onPick }: { picked: Picked | null; onPick: (p: 
 }
 
 function RechargeItem({ r, showStaff }: { r: RechargeRow; showStaff: boolean }) {
-  const rev = reversalOf(r);
+  const rev = r.recharge_reversals[0];
   return (
     <View style={styles.item}>
       <View style={{ flex: 1 }}>

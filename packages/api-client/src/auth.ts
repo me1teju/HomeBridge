@@ -30,6 +30,7 @@ export function authApi(http: Http) {
       if (result.data?.access_token) await http.setSession(result.data);
       return result;
     },
+    superEmailExists: (email: string) => open<{ exists: boolean }>('/v1/auth/super/email-exists', { email }),
     superResetStart: (email: string) => open<{ exists: boolean }>('/v1/auth/super/reset/start', { email }),
     superResetVerify: (email: string, code: string, password: string) =>
       open<{ ok: boolean }>('/v1/auth/super/reset/verify', { email, code, password }),

@@ -1,11 +1,11 @@
 // Daily recharge limits per campus (2026-12-07). The rules live on the server
-// (migration 20261207085752_recharge_limits.sql); this file only reads and calls them.
+// (backend/migrations); this file only reads and calls them.
 //   notify_at: a campus reaching this many tokens today → alert on Super Home.
 //   stop_at:   a recharge that would go above it is refused until a super user allows more
 //              (then no cap for that campus for the rest of the day).
 // Super users' own recharges don't count and are never refused. Undone recharges don't count.
 // "Today" is India time, midnight to midnight.
-import { supabase } from './supabase';
+import { api } from './api';
 
 export type RechargeLimits = {
   notify_at: number;
@@ -52,45 +52,38 @@ export type CampusToday = {
 export const tokens = (n: number) => Number(n).toLocaleString('en-IN');
 
 export async function loadLimits() {
-  const { data, error } = await supabase
-    .from('recharge_limits')
-    .select('notify_at, stop_at, updated_at, updated_by_name')
-    .maybeSingle();
-  return { limits: (data as RechargeLimits | null) ?? null, error: error?.message ?? null };
+  const { data, error } = await api.super.rechargeLimits<RechargeLimits | null>();
+  return { limits: data, error: error?.message ?? null };
 }
 
 export async function loadOpenAlerts() {
-  const { data, error } = await supabase.rpc('super_open_recharge_alerts');
-  return { alerts: (data ?? []) as LimitAlert[], error: error?.message ?? null };
+  const { data, error } = await api.super.rechargeAlerts<LimitAlert[]>();
+  return { alerts: data ?? [], error: error?.message ?? null };
 }
 
 export async function loadLimitChanges() {
-  const { data, error } = await supabase
-    .from('recharge_limit_changes')
-    .select('id, old_notify, old_stop, new_notify, new_stop, staff_name, created_at')
-    .order('created_at', { ascending: false })
-    .limit(10);
-  return { changes: (data ?? []) as LimitChange[], error: error?.message ?? null };
+  const { data, error } = await api.super.rechargeLimitChanges<LimitChange[]>(); // latest 10
+  return { changes: data ?? [], error: error?.message ?? null };
 }
 
 export async function saveLimits(notifyAt: number, stopAt: number) {
-  const { error } = await supabase.rpc('super_set_recharge_limits', { p_notify_at: notifyAt, p_stop_at: stopAt });
+  const { error } = await api.super.setRechargeLimits(notifyAt, stopAt);
   return error?.message ?? null;
 }
 
 export async function unlockCampus(alertId: number) {
-  const { error } = await supabase.rpc('super_unlock_campus_recharges', { p_alert_id: alertId });
+  const { error } = await api.super.unlockRecharges(alertId);
   return error?.message ?? null;
 }
 
 export async function dismissAlert(alertId: number) {
-  const { error } = await supabase.rpc('super_dismiss_recharge_alert', { p_alert_id: alertId });
+  const { error } = await api.super.dismissAlert(alertId);
   return error?.message ?? null;
 }
 
 export async function loadCampusToday(zoneId: string) {
-  const { data, error } = await supabase.rpc('super_campus_recharge_today', { p_zone_id: zoneId });
-  return { today: (data as CampusToday | null) ?? null, error: error?.message ?? null };
+  const { data, error } = await api.super.zoneRechargesToday<CampusToday>(zoneId);
+  return { today: data, error: error?.message ?? null };
 }
 
 // One line describing an alert, e.g. "ZONE-01 · Main campus: paused at 10,000 (3 refused tries)".

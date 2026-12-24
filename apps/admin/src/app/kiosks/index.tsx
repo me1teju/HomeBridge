@@ -2,11 +2,11 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Badge, Card, Message, Page } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 
 // Kiosk devices: which are working right now and which are not.
-// A zone sees only the kiosks assigned to it (the database enforces this), read-only.
+// A zone sees only the kiosks assigned to it (the server enforces this), read-only.
 // Adding kiosks, assigning them and kiosk PINs are done in the Super app.
 // Each kiosk sends a "still online" signal (last_seen_at) about once a minute
 // (the kiosk app part comes in Phase 8). If we haven't heard from it for
@@ -53,16 +53,13 @@ export default function KiosksScreen() {
   const [kiosks, setKiosks] = useState<Kiosk[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
-  // The database only returns an operator's own kiosks; super users get all.
+  // The server only returns an operator's own kiosks; super users get all.
   const load = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('kiosks')
-      .select('id, name, location, is_enabled, last_seen_at, app_version, pin_set_at, operator_id, operator:staff(full_name)')
-      .order('name');
+    const { data, error } = await api.staff.kiosks<Kiosk[]>();
     setNow(Date.now());
     if (error) return setError(error.message);
     setError(null);
-    setKiosks((data ?? []) as unknown as Kiosk[]);
+    setKiosks(data);
   }, []);
 
   // Load when the screen opens…

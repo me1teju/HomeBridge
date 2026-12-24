@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Card } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens } from '@/lib/types';
 
@@ -16,7 +16,7 @@ export const RECHARGE_AMOUNTS = [50, 100, 200] as const;
 export function useContactFee() {
   const [fee, setFee] = useState<number | null>(null);
   const reload = useCallback(async () => {
-    const { data, error } = await supabase.rpc('contact_fee_now');
+    const { data, error } = await api.staff.contactFee();
     setFee(error ? 0 : Number(data ?? 0));
   }, []);
   useEffect(() => {

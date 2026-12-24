@@ -1,6 +1,6 @@
 // Zones: one shared Admin-app login per zone team (Zone ID + 6-digit PIN).
 // Only super users can see or change a zone's PIN (server functions super_*).
-import { supabase } from './supabase';
+import { api } from './api';
 
 export type Zone = {
   id: string;
@@ -16,9 +16,9 @@ export type Zone = {
 };
 
 export async function listZones(): Promise<{ zones: Zone[] | null; error: string | null }> {
-  const { data, error } = await supabase.rpc('super_list_zones');
+  const { data, error } = await api.super.zones<Zone[]>();
   if (error) return { zones: null, error: error.message };
-  return { zones: (data ?? []) as Zone[], error: null };
+  return { zones: data, error: null };
 }
 
 // A random 6-digit PIN (the super user can also type their own).
@@ -41,15 +41,6 @@ export function cleanZoneId(t: string) {
 // start with them, so the server never lets a code change. Same rule as is_campus_code().
 export function isCampusCode(t: string) {
   return /^[A-Z]{3}(0[1-9]|[1-9][0-9])$/.test(t);
-}
-
-// The error text an Edge Function sent back (e.g. "Zone ID ZONE-02 is already used").
-export async function functionError(error: unknown, fallback: string) {
-  try {
-    const body = await (error as { context?: Response }).context?.json();
-    if (body?.error) return body.error as string;
-  } catch {}
-  return fallback;
 }
 
 export function when(iso: string) {

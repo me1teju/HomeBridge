@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { RechargeCard } from '@/components/RechargeCard';
 import { Badge, Button, Card, Message, Page } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
 import { useCardHeld } from '@/services/useCardHeld';
@@ -20,16 +20,11 @@ export default function CardRechargeScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('students')
-      .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
-      .eq('id', id)
-      .is('deleted_at', null)
-      .maybeSingle();
+    const { data, error } = await api.staff.student<{ student: Student | null }>(id);
     if (error) return setError(error.message);
-    if (!data) return setError("This student doesn't exist (it may have been deleted).");
+    if (!data.student) return setError("This student doesn't exist (it may have been deleted).");
     setError(null);
-    setStudent(data as Student);
+    setStudent(data.student);
   }, [id]);
 
   useEffect(() => {

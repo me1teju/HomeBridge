@@ -87,6 +87,10 @@ const OPERATIONS: &[Op] = &[
     op(Post, Anyone, "/v1/auth/parent/signup/check",
        "select public.parent_signup_status($1->>'phone')::jsonb")
     .needs(&["phone"]),
+    // For the super login screen's "wrong password" or "no such account".
+    op(Post, Anyone, "/v1/auth/super/email-exists",
+       "select jsonb_build_object('exists', public.staff_email_exists($1->>'email'))")
+    .needs(&["email"]),
     op(Post, Parent, "/v1/auth/parent/profile",
        "select public.register_parent($1->>'phone', coalesce($1->>'name', ''))::jsonb")
     .needs(&["phone"]),

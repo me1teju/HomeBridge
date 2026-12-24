@@ -7,7 +7,7 @@ import { Button, Card, Field, Message, Page } from '@/components/ui';
 import { cardProblemText, isOffline, useNfcState, type CardResult } from '@/lib/cards';
 import { confirm } from '@/lib/confirm';
 import { sayRecharge } from '@/lib/speak';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 import { prettyTokens } from '@/lib/types';
 import { canSimulate, isCardOnPhone, openNfcSettings } from '@/services/cardReader';
@@ -60,12 +60,11 @@ export default function NewStudentScreen() {
   async function checkCard(uid: string) {
     setTapMsg(null);
     setStep({ kind: 'checking', uid });
-    const { data, error } = await supabase.rpc('lookup_card', { p_uid: uid });
+    const { data: r, error } = await api.staff.lookupCard<CardResult>(uid);
     if (error) {
       setStep({ kind: 'tap' });
       return setTapMsg(isOffline(error) ? 'Could not check the card. Please check your internet and try again.' : error.message);
     }
-    const r = data as CardResult;
     if (!r.ok) {
       setStep({ kind: 'tap' });
       return setTapMsg(r.message ?? 'Could not check the card.');
@@ -129,15 +128,14 @@ export default function NewStudentScreen() {
     setFormMsg(null);
     // One save: roll number + student + recharge + parents + card. The server checks that the
     // card is still free and makes the roll number.
-    const { data, error } = await supabase.rpc('add_student_with_card', {
-      p_full_name: name,
-      p_uid: step.uid,
-      p_parents: parents.map((p) => ({ name: p.name.trim(), phone: p.phone })),
-      p_recharge: feeOn ? recharge : null,
+    const { data: r, error } = await api.staff.addStudent<CardResult>({
+      name,
+      card_uid: step.uid,
+      parents: parents.map((p) => ({ name: p.name.trim(), phone: p.phone })),
+      recharge: feeOn ? recharge : null,
     });
     setBusy(false);
     if (error) return setFormMsg(isOffline(error) ? OFFLINE : error.message);
-    const r = data as CardResult;
     if (!r.ok) {
       if (r.error === 'recharge_needed') reloadFee(); // the fee may have changed meanwhile
       if (r.error && CARD_PROBLEMS.includes(r.error)) {

@@ -4,13 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import { Card, Message, Page } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 import { listZones, type Zone as ZoneInfo } from '@/lib/zones';
 
 // Insights (super users): where money comes from and how busy / healthy the kiosks are,
 // to spot bottlenecks. Everything is counted on the server by super_insights(from, to, zones)
-// and super_spend_per_student(from, to, zones) (migrations 20261120164928 … 20261120172602),
+// and super_spend_per_student(from, to, zones) (backend/migrations),
 // in India days, both ends included. ONE filter bar at the top (time + zones) applies to
 // every chart; no zones ticked = All zones (the default).
 // Chart rules (dataviz skill): colours in a fixed order (app blue, orange, green; checked
@@ -120,14 +120,12 @@ export default function InsightsScreen() {
     useCallback(() => {
       let cancelled = false;
       setLoading(true);
-      supabase
-        .rpc('super_insights', { p_from: range.from, p_to: range.to, p_zones: zones.length ? zones : null })
-        .then(({ data: d, error: e }) => {
-          if (cancelled) return;
-          setLoading(false);
-          setError(e ? e.message : null);
-          if (!e) setData(d as Insights);
-        });
+      api.super.insights<Insights>({ from: range.from, to: range.to, zones }).then(({ data: d, error: e }) => {
+        if (cancelled) return;
+        setLoading(false);
+        setError(e ? e.message : null);
+        if (!e) setData(d);
+      });
       return () => {
         cancelled = true;
       };
@@ -558,19 +556,11 @@ function CardResets({ data, zones }: { data: Insights; zones: string[] }) {
 
   useEffect(() => {
     let cancelled = false;
-    // India days → times: from the start of from_day to the start of the day after to_day.
-    let q = supabase
-      .from('card_token_resets')
-      .select('id, student_code, student_name, reason, tokens_removed, staff_name, created_at')
-      .gte('created_at', `${data.from_day}T00:00:00+05:30`)
-      .lt('created_at', `${addDays(data.to_day, 1)}T00:00:00+05:30`)
-      .order('created_at', { ascending: false })
-      .limit(5000);
-    if (zones.length) q = q.in('zone_id', zones);
-    q.then(({ data: d, error: e }) => {
+    // Both days are included (India time).
+    api.super.cardTokenResets<CardReset[]>({ from: data.from_day, to: data.to_day, zones }).then(({ data: d, error: e }) => {
       if (cancelled) return;
       setError(e ? e.message : null);
-      if (!e) setRows((d ?? []) as CardReset[]);
+      if (!e) setRows(d);
     });
     return () => {
       cancelled = true;
@@ -642,13 +632,13 @@ function SpendPerStudent({ data, zones, allZones }: { data: Insights; zones: str
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    supabase
-      .rpc('super_spend_per_student', { p_from: data.from_day, p_to: data.to_day, p_zones: zones.length ? zones : null })
+    api.super
+      .spendPerStudent<{ per_day: SpendDay[] }>({ from: data.from_day, to: data.to_day, zones })
       .then(({ data: d, error: e }) => {
         if (cancelled) return;
         setLoading(false);
         setError(e ? e.message : null);
-        if (!e) setDays((d as { per_day: SpendDay[] }).per_day);
+        if (!e) setDays(d.per_day);
       });
     return () => {
       cancelled = true;

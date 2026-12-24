@@ -1,12 +1,11 @@
 // Token settings (2026-12-07): call prices, the Free calls switch and the parent contact fee,
-// the same for every campus. The rules live on the server (migrations
-// 20261207103148_token_settings_call_prices and 20261207110408_contact_fee_switch); this file only
+// the same for every campus. The rules live on the server (backend/migrations); this file only
 // reads and calls them. Only super users can read or change them (and every change is logged).
 //   video_rate / audio_rate: tokens a minute, 0 to 100, one decimal; 0 = free. The price is fixed
 //     when a call starts, so a change only affects new calls.
 //   calls_free: every call costs nothing (the prices are kept for when it is switched off).
 //   contact_fee_on / contact_fee: adding a contact or changing its number costs the fee (1 to 1000).
-import { supabase } from './supabase';
+import { api } from './api';
 
 export type TokenSettings = {
   video_rate: number;
@@ -28,11 +27,7 @@ export type SettingChange = {
 };
 
 export async function loadTokenSettings() {
-  const { data, error } = await supabase
-    .from('token_settings')
-    .select('video_rate, audio_rate, calls_free, contact_fee_on, contact_fee, updated_at, updated_by_name')
-    .maybeSingle();
-  const s = data as TokenSettings | null;
+  const { data: s, error } = await api.super.tokenSettings<TokenSettings | null>();
   return {
     settings: s ? { ...s, video_rate: Number(s.video_rate), audio_rate: Number(s.audio_rate) } : null,
     error: error?.message ?? null,
@@ -40,21 +35,17 @@ export async function loadTokenSettings() {
 }
 
 export async function loadSettingChanges() {
-  const { data, error } = await supabase
-    .from('token_setting_changes')
-    .select('id, setting, old_value, new_value, staff_name, created_at')
-    .order('created_at', { ascending: false })
-    .limit(10);
-  return { changes: (data ?? []) as SettingChange[], error: error?.message ?? null };
+  const { data, error } = await api.super.tokenSettingChanges<SettingChange[]>(); // latest 10
+  return { changes: data ?? [], error: error?.message ?? null };
 }
 
 export async function saveCallPrices(video: number, audio: number, free: boolean) {
-  const { error } = await supabase.rpc('super_set_call_prices', { p_video: video, p_audio: audio, p_free: free });
+  const { error } = await api.super.setCallPrices(video, audio, free);
   return error?.message ?? null;
 }
 
 export async function saveContactFee(on: boolean, fee: number) {
-  const { error } = await supabase.rpc('super_set_contact_fee', { p_on: on, p_fee: fee });
+  const { error } = await api.super.setContactFee(on, fee);
   return error?.message ?? null;
 }
 

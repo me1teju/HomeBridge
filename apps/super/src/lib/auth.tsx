@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { forgetThisPhone } from './pushAlerts';
-import { supabase } from './supabase';
+import { api } from './api';
 
 // The Super app is ONLY for super users (email + password, forgot password by
 // email code). Zones log in to the separate Admin app with Zone ID + PIN.
@@ -16,9 +16,7 @@ export type Staff = {
 // authenticator, a password-only login has no super-user rights (staff_mfa_ok()).
 //   enroll: first time; show the setup key, then check one code
 //   verify: authenticator already set up; ask for the code
-export type MfaStep =
-  | { kind: 'enroll'; factorId: string; secret: string; uri: string }
-  | { kind: 'verify'; factorId: string };
+export type MfaStep = { kind: 'enroll'; secret: string; uri: string } | { kind: 'verify' };
 
 // Every function returns an error message to show, or null if it worked.
 type AuthState = {
@@ -34,50 +32,25 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-// true / false, or the server's message when this network asked too often (60 an hour).
-async function isStaffEmail(email: string): Promise<boolean | string> {
-  const { data, error } = await supabase.rpc('staff_email_exists', { p_email: email.trim() });
-  if (error && /too many tries/i.test(error.message)) return error.message;
-  return data === true;
-}
-
-// Look up the staff record for a logged-in user. null = not an active super user.
-async function loadStaff(userId: string): Promise<Staff | null> {
-  const { data } = await supabase
-    .from('staff')
-    .select('id, full_name, role, is_active')
-    .eq('id', userId)
-    .maybeSingle();
+// The logged-in user's staff record. null = not an active super user. Throws if the server
+// can't be asked (no internet).
+async function loadStaff(): Promise<Staff | null> {
+  const { data, error } = await api.staff.me<{ id: string; full_name: string; role: string; is_active: boolean } | null>();
+  if (error) throw error;
   if (!data || !data.is_active || data.role !== 'super_user') return null;
   return { id: data.id, full_name: data.full_name, role: 'super_user' };
 }
 
 // After the password: is the authenticator code still needed? Returns the step, or
-// null when this login already used a code. If the server can't set up an authenticator
-// (switched off in Supabase), the login goes ahead: the server then doesn't require one.
+// null when this login already used a code. Throws if the server can't be asked.
 async function nextMfaStep(): Promise<MfaStep | null> {
-  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aal?.currentLevel === 'aal2') return null;
-
-  const { data: factors, error } = await supabase.auth.mfa.listFactors();
-  if (error) throw error;
-  const verified = factors.totp[0];
-  if (verified) return { kind: 'verify', factorId: verified.id };
-
-  // Left over from a setup that was never finished: remove, then start again.
-  for (const f of factors.all) {
-    if (f.status === 'unverified') await supabase.auth.mfa.unenroll({ factorId: f.id });
-  }
-  const { data: enrolled, error: enrollError } = await supabase.auth.mfa.enroll({
-    factorType: 'totp',
-    friendlyName: 'Hello Bheta Super',
-    issuer: 'Hello Bheta', // the name the authenticator app shows for this entry
-  });
-  if (enrollError || !enrolled) {
-    console.warn('Authenticator setup not available:', enrollError?.message);
-    return null;
-  }
-  return { kind: 'enroll', factorId: enrolled.id, secret: enrolled.totp.secret, uri: enrolled.totp.uri };
+  if ((await api.auth.getSession())?.aal === 'aal2') return null;
+  // Setting up gives a new key (replacing one that was never finished). An account that
+  // already has an authenticator is refused (409): ask for its code instead.
+  const { data, error } = await api.auth.mfaEnroll();
+  if (data) return { kind: 'enroll', secret: data.secret, uri: data.otpauth_url };
+  if (error.status === 409) return { kind: 'verify' };
+  throw error;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -85,20 +58,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [staff, setStaff] = useState<Staff | null>(null);
   const [mfa, setMfa] = useState<MfaStep | null>(null);
   const pendingStaff = useRef<Staff | null>(null); // checked super user, waiting for the code
-  const resetting = useRef(false);
 
   // At start-up: is there a saved login on this device?
   useEffect(() => {
     let cancelled = false;
+    // If the server ends the login (any request can find out), go back to the login screen.
+    const unsubscribe = api.auth.onChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setStaff(null);
+        setMfa(null);
+        pendingStaff.current = null;
+      }
+    });
     (async () => {
-      const { data } = await supabase.auth.getSession();
-      const user = data.session?.user;
-      if (user) {
-        const s = await loadStaff(user.id);
-        if (!s) {
-          await supabase.auth.signOut();
-        } else {
-          try {
+      if (await api.auth.getSession()) {
+        try {
+          const s = await loadStaff();
+          if (!s) {
+            await api.auth.signOut();
+          } else {
             const step = await nextMfaStep();
             if (!cancelled) {
               if (step) {
@@ -108,47 +86,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 setStaff(s);
               }
             }
-          } catch {
-            await supabase.auth.signOut(); // can't check: log in again
           }
+        } catch {
+          // Can't check now (no internet): show the login screen, keep the saved login.
         }
       }
       if (!cancelled) setReady(true);
     })();
-
-    // If the saved login expires or is removed, go back to the login screen.
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT' && !resetting.current) {
-        setStaff(null);
-        setMfa(null);
-        pendingStaff.current = null;
-      }
-    });
     return () => {
       cancelled = true;
-      sub.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
-  async function finishLogin(userId: string) {
-    const s = await loadStaff(userId);
-    if (!s) {
-      await supabase.auth.signOut();
-      return 'This app is for super users only. Campus teams use the Hello Bheta Campus app.';
-    }
+  async function finishLogin() {
     try {
+      const s = await loadStaff();
+      if (!s) {
+        await api.auth.signOut();
+        return 'This app is for super users only. Campus teams use the Hello Bheta Campus app.';
+      }
       const step = await nextMfaStep();
       if (step) {
         pendingStaff.current = s;
         setMfa(step);
         return null; // the layout shows the authenticator screen
       }
+      setStaff(s);
+      return null;
     } catch {
-      await supabase.auth.signOut();
+      await api.auth.signOut();
       return 'Could not check your authenticator. Please try again.';
     }
-    setStaff(s);
-    return null;
   }
 
   // The 6-digit code from the authenticator app. Right → logged in (the login is upgraded
@@ -157,12 +126,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!mfa) return 'Please sign in again.';
     const clean = code.replace(/\D/g, '');
     if (clean.length !== 6) return 'Enter the 6-digit code from your authenticator app.';
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: mfa.factorId, code: clean });
+    const { error } = await api.auth.mfaVerify(clean);
     if (error) {
-      return error.code === 'mfa_verification_failed' || /invalid/i.test(error.message)
+      return error.status === 400
         ? 'That code is wrong or too old. Type the code your app shows now.'
-        : error.code === 'over_request_rate_limit'
-          ? 'Too many tries. Please wait a few minutes and try again.'
+        : error.status === 429
+          ? error.message // too many tries
           : 'Could not check the code. Please try again.';
     }
     const s = pendingStaff.current;
@@ -173,24 +142,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signIn(email: string, password: string) {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    if (error || !data.user) {
-      if (error?.code === 'invalid_credentials') {
-        const known = await isStaffEmail(email);
-        if (typeof known === 'string') return known;
-        return known ? 'Wrong password entered.' : 'No account found with this email.';
-      }
-      return error?.message ?? 'Could not sign in. Please try again.';
-    }
-    return finishLogin(data.user.id);
+    const { error } = await api.auth.superLogin(email.trim(), password);
+    if (!error) return finishLogin();
+    if (error.status !== 401) return error.message;
+    const known = await api.auth.superEmailExists(email.trim());
+    if (known.error) return known.error.message; // e.g. too many tries
+    return known.data.exists ? 'Wrong password entered.' : 'No account found with this email.';
   }
 
   async function signOut() {
     await forgetThisPhone(); // recharge-limit pushes stop reaching this phone (needs the login, so first)
-    await supabase.auth.signOut();
+    await api.auth.signOut();
     setStaff(null);
     setMfa(null);
     pendingStaff.current = null;
@@ -198,43 +160,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Forgot password, step 1: email a 6-digit code.
   async function sendResetCode(email: string) {
-    const known = await isStaffEmail(email);
-    if (typeof known === 'string') return known;
-    if (!known) return 'No account found with this email.';
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
-    if (error) {
-      return error.code === 'over_email_send_rate_limit'
-        ? 'Too many emails sent. Please wait a while and try again.'
-        : error.message;
-    }
-    return null;
+    const { data, error } = await api.auth.superResetStart(email.trim());
+    if (error) return error.status === 429 ? 'Too many emails sent. Please wait a while and try again.' : error.message;
+    return data.exists ? null : 'No account found with this email.';
   }
 
   // Forgot password, step 2: check the code, save the new password, log in.
   async function resetPassword(email: string, code: string, newPassword: string) {
-    resetting.current = true;
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: code.trim(),
-        type: 'recovery',
-      });
-      if (error || !data.user) {
-        console.warn('Reset code rejected:', error?.code, error?.message); // visible in the dev terminal
-        return 'That code is wrong or has expired. Use the code from the newest email.';
-      }
-
-      const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
-      if (updateError) {
-        await supabase.auth.signOut();
-        return updateError.code === 'weak_password' || updateError.code === 'same_password'
-          ? updateError.message
-          : 'Could not save the new password. Please try again.';
-      }
-      return finishLogin(data.user.id);
-    } finally {
-      resetting.current = false;
-    }
+    // The server checks the code and saves the password (and signs out every device).
+    const { error } = await api.auth.superResetVerify(email.trim(), code.trim(), newPassword);
+    if (error) return error.message;
+    return signIn(email, newPassword);
   }
 
   return (

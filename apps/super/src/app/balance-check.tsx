@@ -2,15 +2,15 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 import { prettyTokens } from '@/lib/types';
 
 // Balance check (super users). Every student's balance must equal what the logs add up to:
 // recharges − undone recharges − contact fees + refunded fees − call minutes (+ deletions and
 // accepted differences). The server checks every night at 02:30 and when "Check now" is tapped
-// (balance_check_run, migration 20261120175529). Any balance change made outside the app's
-// approved server functions (Supabase dashboard, a script, a bug) is logged at once as
+// (balance_check_run). Any balance change made outside the app's
+// approved server functions (a database console, a script, a bug) is logged at once as
 // "unexplained". A difference is cleared only by accepting it with a reason; the balance itself
 // is never changed here.
 
@@ -64,9 +64,9 @@ export default function BalanceCheckScreen() {
   const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.rpc('super_balance_status');
+    const { data, error: e } = await api.super.balanceCheck<BalanceStatus>();
     setError(e ? e.message : null);
-    if (!e) setStatus(data as BalanceStatus);
+    if (!e) setStatus(data);
   }, []);
 
   useFocusEffect(
@@ -77,10 +77,10 @@ export default function BalanceCheckScreen() {
 
   const runNow = async () => {
     setRunning(true);
-    const { data, error: e } = await supabase.rpc('super_run_balance_check');
+    const { data, error: e } = await api.super.runBalanceCheck<BalanceStatus>();
     setRunning(false);
     setError(e ? e.message : null);
-    if (!e) setStatus(data as BalanceStatus);
+    if (!e) setStatus(data);
   };
 
   if (!status && !error) return <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />;
@@ -93,8 +93,8 @@ export default function BalanceCheckScreen() {
     <Page>
       <Text style={styles.help}>
         Every student's balance must equal their recharges, minus undos, contact fees and call minutes. The server
-        checks this every night at 2:30 am. Any balance change made outside the app (for example in the Supabase
-        dashboard, or by a bug) is flagged at once.
+        checks this every night at 2:30 am. Any balance change made outside the app (for example directly in the
+        database, or by a bug) is flagged at once.
       </Text>
       <Message text={error} />
 
@@ -173,25 +173,17 @@ function Problem({
   const toggle = async () => {
     onToggle();
     if (!open && !log) {
-      const { data } = await supabase
-        .from('balance_changes')
-        .select('id, reason, delta, new_balance, via, note, staff_name, created_at')
-        .eq('student_id', m.student_id)
-        .order('id', { ascending: false })
-        .limit(15);
-      setLog((data ?? []) as LogRow[]);
+      const { data } = await api.super.balanceChanges<LogRow[]>(m.student_id); // latest 15
+      setLog(data ?? []);
     }
   };
 
   const accept = async () => {
     setBusy(true);
-    const { data, error: e } = await supabase.rpc('super_accept_balance_difference', {
-      p_student_id: m.student_id,
-      p_note: note,
-    });
+    const { data, error: e } = await api.super.acceptDifference<BalanceStatus>(m.student_id, note);
     setBusy(false);
     setError(e ? e.message : null);
-    if (!e) onAccepted(data as BalanceStatus);
+    if (!e) onAccepted(data);
   };
 
   return (

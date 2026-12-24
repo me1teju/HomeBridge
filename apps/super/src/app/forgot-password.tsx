@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth';
 
 const MIN_PASSWORD = 8;
 
-// Two steps: (1) enter email → we email a code (6–10 digits, set in Supabase),
+// Two steps: (1) enter email → we email a 6-digit code,
 //            (2) enter the code + a new password → logged in.
 export default function ForgotPasswordScreen() {
   const { sendResetCode, resetPassword } = useAuth();

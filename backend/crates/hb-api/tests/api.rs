@@ -956,3 +956,20 @@ async fn a_login_from_the_website_leaves_the_phone_signed_in(pool: PgPool) {
         .ok();
     world.get("/v1/parent/home", &phone).await.refused(401);
 }
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn the_super_login_screen_can_say_whether_the_email_is_known(pool: PgPool) {
+    let world = World::new(pool).await;
+    world.super_user().await;
+    for (email, known) in [("boss@example.test", true), ("nobody@example.test", false)] {
+        let reply = world
+            .public("/v1/auth/super/email-exists", json!({"email": email}))
+            .await
+            .ok();
+        assert_eq!(reply, json!({"exists": known}), "{email}");
+    }
+    world
+        .public("/v1/auth/super/email-exists", json!({}))
+        .await
+        .refused(400);
+}
