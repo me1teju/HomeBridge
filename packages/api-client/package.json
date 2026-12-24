@@ -1,0 +1,16 @@
+{
+  "name": "@homebridge/api-client",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REST and WebSocket client for the HomeBridge server, shared by the apps.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test .test-build/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "~6.0.3"
+  }
+}
