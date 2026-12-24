@@ -16,9 +16,11 @@ tokio.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
+hb-db.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
-hb-db.workspace = true
 aws-lc-rs.workspace = true
 axum.workspace = true
 rustls.workspace = true

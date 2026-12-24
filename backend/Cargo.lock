@@ -1089,13 +1089,15 @@ dependencies = [
 name = "hb-billing"
 version = "0.1.0"
 dependencies = [
- "chrono",
+ "axum",
  "hb-core",
  "hb-db",
+ "hb-livekit",
+ "livekit-api",
  "rust_decimal",
+ "rustls",
  "serde",
  "sqlx",
- "thiserror 2.0.24",
  "tokio",
  "tracing",
  "uuid",
@@ -1117,6 +1119,7 @@ version = "0.1.0"
 dependencies = [
  "hb-core",
  "rust_decimal",
+ "serde_json",
  "sqlx",
  "tokio",
  "uuid",
@@ -1152,6 +1155,8 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

@@ -2,11 +2,13 @@
 //! VoIP (iPhone ringing) and the queue the database writes to.
 
 mod apns;
+mod dispatch;
 mod fcm;
 pub mod messages;
 pub mod outbox;
 
 pub use apns::Apns;
+pub use dispatch::{Senders, run_once};
 pub use fcm::Fcm;
 pub use messages::LimitAlert;
 

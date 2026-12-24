@@ -9,10 +9,11 @@ publish.workspace = true
 [dependencies]
 hb-core.workspace = true
 sqlx.workspace = true
-rust_decimal.workspace = true
+serde_json.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rust_decimal.workspace = true
 tokio.workspace = true
 
 [lints]
