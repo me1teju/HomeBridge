@@ -222,6 +222,34 @@ pub async fn revoke_others(pool: &PgPool, user: Uuid, keep: Uuid) -> Result<(), 
     Ok(())
 }
 
+/// Whether the sign-in that `session` belongs to is still going, even if its
+/// refresh token has since been exchanged. Checked on every request, so that
+/// logging out or changing a campus PIN bites at once.
+pub async fn is_signed_in(pool: &PgPool, session: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "select exists (
+           select 1 from refresh_sessions s
+             join refresh_sessions f on f.family_id = s.family_id
+            where s.id = $1 and f.revoked_at is null and f.expires_at > now())",
+    )
+    .bind(session)
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::internal)
+}
+
+/// Signs the user out everywhere, as after a password reset.
+pub async fn revoke_all(pool: &PgPool, user: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "update refresh_sessions set revoked_at = now() where user_id = $1 and revoked_at is null",
+    )
+    .bind(user)
+    .execute(pool)
+    .await
+    .map_err(AppError::internal)?;
+    Ok(())
+}
+
 pub async fn is_live(pool: &PgPool, session: Uuid) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "select exists (select 1 from refresh_sessions

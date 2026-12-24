@@ -23,6 +23,11 @@ fn totp(secret: &[u8], account: &str) -> Result<Totp, AppError> {
         .map_err(AppError::internal)
 }
 
+/// The secret as people type it into an authenticator app.
+pub fn base32(secret: &[u8]) -> String {
+    totp_rs::Secret::from(secret.to_vec()).to_base32()
+}
+
 /// The link an authenticator app reads from a QR code.
 pub fn otpauth_url(secret: &[u8], account: &str) -> Result<String, AppError> {
     totp(secret, account)?.to_url().map_err(AppError::internal)

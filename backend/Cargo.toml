@@ -90,5 +90,12 @@ thiserror = "2.0.24"
 anyhow = "1.0.105"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
-dashmap = "6.2.1"
 dotenvy = "0.15.7"
+tokio-tungstenite = "0.29.0"
+futures-util = "0.3"
+
+# Password hashing is deliberately slow; unoptimised it makes tests crawl.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

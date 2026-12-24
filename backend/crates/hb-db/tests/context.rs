@@ -110,6 +110,12 @@ async fn only_messages_written_for_people_reach_them(pool: PgPool) {
         .unwrap_err();
     assert!(matches!(db_error(written), AppError::Invalid(m) if m == "Campus not found"));
 
+    let badly_written = sqlx::query("select 'x'::uuid")
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(matches!(db_error(badly_written), AppError::Invalid(m) if m == "Invalid request"));
+
     for fault in ["select 1/0", "select * from no_such_table"] {
         let error = db_error(sqlx::query(fault).execute(&pool).await.unwrap_err());
         assert_eq!(error.public_message(), GENERIC_ERROR, "{fault}");

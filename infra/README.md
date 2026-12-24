@@ -15,4 +15,16 @@ set -a; . infra/.env; set +a; cd backend && cargo test --workspace
 
 The database tests include every rule test from the Supabase system. `scripts/migrate-from-supabase/compare-schema.sh` (after `build-reference-db.sh`) shows how the new schema differs from the old one.
 
-Still to come: the backend service and `Caddyfile` (Phase 3), optional `livekit.yaml` (Phase 7).
+## The server
+
+`docker compose -f infra/docker-compose.yml --profile server up -d --build --wait` builds it, creates the tables and listens on `127.0.0.1:8080` (`/readyz` answers when it is up). The values it needs are listed in `.env.example`.
+
+The first super user:
+
+```bash
+docker compose -f infra/docker-compose.yml --profile server run --rm -e SUPER_USER_PASSWORD -e DATABASE_URL=postgres://hb_app:<HB_APP_PASSWORD>@postgres:5432/homebridge api hb-api create-super-user you@example.com "Your Name"
+```
+
+In production the server must be reachable only through Cloudflare: its rate limits trust `cf-connecting-ip`.
+
+Still to come: `Caddyfile` (TLS) and optional `livekit.yaml` (Phase 7).

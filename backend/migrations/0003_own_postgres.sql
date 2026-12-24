@@ -164,6 +164,32 @@ alter default privileges in schema public grant all on tables to service_role;
 alter default privileges in schema public grant all on sequences to service_role;
 alter default privileges in schema public grant execute on functions to service_role;
 
--- ---- 6. The settings rows Supabase's migrations inserted ----
+-- ---- 6. New: tell the kiosk at once when its call changes ----
+-- The kiosk used to ask every two seconds. It still may; this saves the wait.
+create function public.ping_kiosk_on_call() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_call uuid;
+  v_session uuid;
+begin
+  if tg_table_name = 'calls' then
+    v_call := new.id;
+  else
+    v_call := new.call_id;
+  end if;
+  select session_id into v_session from public.calls where id = v_call;
+  if v_session is not null then
+    perform pg_notify('kiosk_events',
+      json_build_object('type', 'call_status', 'session_id', v_session, 'call_id', v_call)::text);
+  end if;
+  return null;
+end;
+$$;
+create trigger calls_ping_kiosk after insert or update of status on public.calls
+  for each row execute function public.ping_kiosk_on_call();
+create trigger call_participants_ping_kiosk after insert or update of outcome, left_at
+  on public.call_participants for each row execute function public.ping_kiosk_on_call();
+
+-- ---- 7. The settings rows Supabase's migrations inserted ----
 insert into public.token_settings default values;
 insert into public.recharge_limits (notify_at, stop_at) values (5000, 10000);

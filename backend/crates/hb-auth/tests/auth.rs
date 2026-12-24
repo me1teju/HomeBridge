@@ -277,6 +277,23 @@ async fn the_database_never_holds_the_refresh_token_itself(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_sign_in_survives_a_refresh_and_ends_with_logout(pool: PgPool) {
+    let id = user(&pool, "parent").await;
+    let first = session::create(&pool, id, None, Aal::Aal1, MONTH)
+        .await
+        .unwrap();
+    let second = session::rotate(&pool, &first.token, MONTH).await.unwrap();
+    // An access token from before the refresh still names the first session.
+    assert!(session::is_signed_in(&pool, first.id).await.unwrap());
+
+    session::revoke_all(&pool, id).await.unwrap();
+
+    for id in [first.id, second.id] {
+        assert!(!session::is_signed_in(&pool, id).await.unwrap());
+    }
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
 async fn one_device_at_a_time_ends_the_other_sessions(pool: PgPool) {
     let id = user(&pool, "parent").await;
     let old = session::create(&pool, id, Some("old"), Aal::Aal1, MONTH)

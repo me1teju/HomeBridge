@@ -96,9 +96,16 @@ pub async fn begin(
 /// Messages from `raise exception` are written for people and are passed on;
 /// every other database fault stays private.
 pub fn db_error(error: sqlx::Error) -> AppError {
-    match error.as_database_error() {
-        Some(raised) if raised.code().as_deref() == Some("P0001") => {
-            AppError::Invalid(raised.message().to_owned())
+    let Some(raised) = error.as_database_error() else {
+        return AppError::internal(error);
+    };
+    match raised.code().as_deref() {
+        Some("P0001") => AppError::Invalid(raised.message().to_owned()),
+        // A role that may not call the function or read the table.
+        Some("42501") => AppError::Forbidden("You don't have access to this.".to_owned()),
+        // A badly written id, date or number in the request.
+        Some("22P02" | "22007" | "22008" | "22003") => {
+            AppError::Invalid("Invalid request".to_owned())
         }
         _ => AppError::internal(error),
     }
