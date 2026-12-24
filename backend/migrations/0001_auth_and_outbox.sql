@@ -19,7 +19,9 @@ create table public.refresh_sessions (
   aal text not null default 'aal1' check (aal in ('aal1', 'aal2')),
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
-  revoked_at timestamptz
+  revoked_at timestamptz,
+  -- The session this one was exchanged for, so that a retry is not taken for theft.
+  replaced_by uuid references public.refresh_sessions (id) on delete set null
 );
 create index refresh_sessions_user on public.refresh_sessions (user_id);
 
