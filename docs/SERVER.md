@@ -80,12 +80,12 @@ The database can also be set up by hand from one file, `database/homebridge-post
 
 ## Going to production
 
+[PRODUCTION.md](PRODUCTION.md) sets up the server; [CUTOVER.md](CUTOVER.md) moves the live data and switches over. Two things the code relies on:
+
 - **Cloudflare in front, and only Cloudflare.** Rate limits trust the `cf-connecting-ip` header. If the server is reachable directly, anyone can forge it.
-- **TLS** terminates at Cloudflare or a reverse proxy (a `Caddyfile` is not written yet).
 - **LiveKit webhook:** `https://api.hellobheta.com/v1/webhooks/livekit`, events `participant_joined`, `participant_left`, `participant_connection_aborted`, `room_finished`.
-- **Google Play:** declare the full-screen intent permission (calling app).
-- **Backups:** nightly `pg_dump` or your provider's point-in-time recovery. Keep the four keys above with them: without `ZONE_PIN_MASTER_KEY` and `SECRETBOX_KEY_B64` a restored database can't read PINs or authenticators.
-- **Not written yet:** moving the live data from Supabase (accounts, campus PIN re-encryption, sequences). Until then the current apps on Supabase stay in use.
+
+Also for Google Play: declare the full-screen intent permission (calling app).
 
 ## What runs in the background
 

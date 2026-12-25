@@ -38,6 +38,20 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # pg_dump must not be older than the server it backs up.
+      - name: Database tools 17
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - name: Data move from Supabase, backup and restore
+        working-directory: .
+        env:
+          PGPORT: "5432"
+          PGPASSWORD: ci-only
+          HB_APP_PASSWORD: ci-only-app-password
+        run: cargo build --manifest-path backend/Cargo.toml --locked -p hb-api && scripts/migrate-from-supabase/test-data-move.sh
 
   javascript:
     runs-on: ubuntu-latest

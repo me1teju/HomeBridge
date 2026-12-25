@@ -7,7 +7,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 db=homebridge_reference
-PGPASSWORD=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$root/infra/.env")
+PGPASSWORD=${PGPASSWORD:-$(sed -n 's/^POSTGRES_PASSWORD=//p' "$root/infra/.env")}
 export PGPASSWORD
 export PGHOST=127.0.0.1 PGPORT=${HB_PG_PORT:-5433} PGUSER=postgres
 export PGOPTIONS='-c client_min_messages=warning'

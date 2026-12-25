@@ -25,7 +25,7 @@ flowchart LR
 | **New server** (Rust + plain Postgres) and the parent, Campus, Super and student web apps that use it | branch `feat/rust-migration` | built and tested on a computer; **not deployed**, not tried on phones |
 | **Current system** (Supabase) | branch `main`, `supabase/` | in use; `apps/kiosk` talks only to it |
 
-Still to do before the new system can replace the current one: moving the live data across, deployment, and tests on real phones and kiosk hardware.
+Still to do before the new system can replace the current one: tests on real phones and kiosk hardware, then setting up the server and the switch-over ([PRODUCTION.md](docs/PRODUCTION.md), [CUTOVER.md](docs/CUTOVER.md)). The data move is written and tested on sample data, not yet on the live data.
 
 ## What is where
 
@@ -44,7 +44,7 @@ Still to do before the new system can replace the current one: moving the live d
 
 ## Start here
 
-- [Run the server](docs/SERVER.md)
+- [Run the server](docs/SERVER.md), [set up production](docs/PRODUCTION.md), [switch over from Supabase](docs/CUTOVER.md)
 - [Build the apps](docs/BUILD.md)
 - [Set up a web kiosk](apps/student-web/README.md)
 - [Database](database/README.md)
