@@ -71,12 +71,19 @@ async fn outside_world(State(outside): State<Outside>, request: Request) -> impl
         .await
         .unwrap();
     if path == "/token" {
-        let token = r#"{"access_token":"g","expires_in":3600}"#;
+        let token: &str = r#"{"access_token":"g","expires_in":3600}"#;
         return ([(header::CONTENT_TYPE, "application/json")], token);
     }
     let value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    // The kiosk is in the room, as it is long before anyone answers. This is
+    // LiveKit's list with that one participant (sid "PA_k", identity "kiosk", connected).
+    let reply: &str = if path.ends_with("/ListParticipants") {
+        "\x0a\x0f\x0a\x04PA_k\x12\x05kiosk\x18\x02"
+    } else {
+        ""
+    };
     outside.requests.lock().unwrap().push((path, value));
-    ([(header::CONTENT_TYPE, "application/protobuf")], "")
+    ([(header::CONTENT_TYPE, "application/protobuf")], reply)
 }
 
 async fn mail_server(outside: Outside, listener: tokio::net::TcpListener) {

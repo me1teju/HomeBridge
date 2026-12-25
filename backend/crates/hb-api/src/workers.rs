@@ -53,6 +53,10 @@ async fn rooms(state: AppState, mut stopped: watch::Receiver<bool>) {
         if let Err(error) = hb_billing::close_rooms(&state.pool, &state.livekit).await {
             tracing::error!(?error, "closing rooms failed");
         }
+        // Here, not in the billing tick: a slow LiveKit must not delay charges.
+        if let Err(error) = hb_billing::start_waiting(&state.pool, &state.livekit).await {
+            tracing::error!(?error, "starting waiting parents failed");
+        }
     }
 }
 

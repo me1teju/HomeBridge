@@ -257,6 +257,103 @@ pub async fn handle_room_event(
     }
 }
 
+/// Whether a parent's clock may start. Until someone has been charged, the
+/// kiosk must be in the room too: a parent who answers a call whose kiosk never
+/// got there (its reply was lost) pays nothing and simply waits.
+async fn kiosk_is_there(pool: &PgPool, livekit: &LiveKit, room: &str) -> Result<bool, AppError> {
+    let mut tx = begin(pool, &server()).await?;
+    let known: bool = sqlx::query_scalar(
+        "select status <> 'ringing' or (kiosk_sid is not null and kiosk_left_at is null)
+           from public.calls where livekit_room = $1",
+    )
+    .bind(room)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    // Its own message may still be on the way: LiveKit knows who is there.
+    Ok(known
+        || livekit
+            .participants(room)
+            .await?
+            .iter()
+            .any(|p| p.who == Who::Kiosk))
+}
+
+/// Starts anyone who is waiting in the room, if the kiosk is there now, and puts
+/// out anyone who may no longer stay. Safe to run any number of times.
+async fn start_waiting_parents(
+    pool: &PgPool,
+    livekit: &LiveKit,
+    room: &str,
+) -> Result<(), AppError> {
+    let present = livekit.participants(room).await?;
+    // Asked of LiveKit itself: a message saying the kiosk joined can be late.
+    if !present.iter().any(|p| p.who == Who::Kiosk) {
+        return Ok(());
+    }
+    for parent in present {
+        let Who::Parent { slot, ring } = parent.who else {
+            continue;
+        };
+        let mut tx = begin(pool, &server()).await?;
+        let mut allowed: bool = sqlx::query_scalar("select public.call_parent_allowed($1, $2, $3)")
+            .bind(room)
+            .bind(i32::from(slot))
+            .bind(ring)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        if !allowed {
+            sqlx::query("select public.call_parent_joined($1, $2, $3, $4)")
+                .bind(room)
+                .bind(i32::from(slot))
+                .bind(parent.sid)
+                .bind(ring)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            allowed = sqlx::query_scalar("select public.call_parent_allowed($1, $2, $3)")
+                .bind(room)
+                .bind(i32::from(slot))
+                .bind(ring)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        }
+        tx.commit().await.map_err(db_error)?;
+        if !allowed {
+            livekit.remove_participant(room, &parent.identity).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Every five seconds: in calls where someone is still being rung, starts anyone
+/// already waiting. Makes up for a kiosk message that was lost or failed.
+pub async fn start_waiting(pool: &PgPool, livekit: &LiveKit) -> Result<(), AppError> {
+    let mut tx = begin(pool, &server()).await?;
+    let rooms: Vec<String> = sqlx::query_scalar(
+        "select distinct c.livekit_room
+           from public.calls c
+           join public.call_participants cp on cp.call_id = c.id
+          where c.status in ('ringing', 'connected') and cp.outcome = 'ringing'
+            and c.livekit_room is not null",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
+    // One room that can't be asked about must not hold up the others.
+    let mut result = Ok(());
+    for room in rooms {
+        if let Err(error) = start_waiting_parents(pool, livekit, &room).await {
+            result = Err(error);
+        }
+    }
+    result
+}
+
 async fn joined(
     pool: &PgPool,
     livekit: &LiveKit,
@@ -275,20 +372,47 @@ async fn joined(
             .fetch_one(&mut *tx)
             .await
             .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
     if !ours {
         return Ok(());
     }
+    // LiveKit is never asked while a database transaction is open.
+    let start_the_clock = match who {
+        Who::Parent { .. } => kiosk_is_there(pool, livekit, room).await?,
+        Who::Kiosk | Who::Other => false,
+    };
+    let mut tx = begin(pool, &server()).await?;
     match who {
         Who::Parent { slot, ring } => {
-            sqlx::query("select public.call_parent_joined($1, $2, $3, $4)")
-                .bind(room)
-                .bind(i32::from(slot))
-                .bind(sid)
-                .bind(ring)
-                .execute(&mut *tx)
-                .await
-                .map_err(db_error)?;
-            let allowed: bool = sqlx::query_scalar("select public.call_parent_allowed($1, $2, $3)")
+            // The kiosk may have arrived while LiveKit was being asked. The row
+            // is locked, so nothing can change before the answer is used.
+            let arrived: bool = sqlx::query_scalar(
+                "select status <> 'ringing' or (kiosk_sid is not null and kiosk_left_at is null)
+                   from public.calls where livekit_room = $1 for update",
+            )
+            .bind(room)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            let may_stay = if start_the_clock || arrived {
+                sqlx::query("select public.call_parent_joined($1, $2, $3, $4)")
+                    .bind(room)
+                    .bind(i32::from(slot))
+                    .bind(sid)
+                    .bind(ring)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+                "select public.call_parent_allowed($1, $2, $3)"
+            } else {
+                // Waiting for the kiosk: only someone being rung with this pass.
+                "select ($3 is null or $3 = public.call_parent_ring($1, $2)) and exists (
+                   select 1 from public.calls c
+                     join public.call_participants cp on cp.call_id = c.id
+                    where c.livekit_room = $1 and c.status = 'ringing'
+                      and cp.contact_slot = $2 and cp.outcome = 'ringing')"
+            };
+            let allowed: bool = sqlx::query_scalar(may_stay)
                 .bind(room)
                 .bind(i32::from(slot))
                 .bind(ring)
@@ -314,6 +438,9 @@ async fn joined(
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
 
+    if who == Who::Kiosk && open {
+        start_waiting_parents(pool, livekit, room).await?;
+    }
     // LiveKit is asked only after the database has committed.
     if put_out {
         livekit.remove_participant(room, identity).await?;

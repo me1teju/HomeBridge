@@ -57,6 +57,18 @@ pub enum RoomEvent {
     Ignored,
 }
 
+/// Someone connected to a room right now.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Present {
+    pub identity: String,
+    pub who: Who,
+    pub sid: Option<String>,
+}
+
+/// LiveKit's number for a participant whose sound and picture are through.
+/// Joining, half-connected and gone ones don't count.
+const ACTIVE: i32 = 2;
+
 /// `parent-<1..5>` or `parent-<1..5>-<ring>`.
 fn parent_identity(identity: &str) -> Option<Who> {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -184,6 +196,28 @@ impl LiveKit {
             "room_finished" => RoomEvent::Finished { room },
             _ => RoomEvent::Ignored,
         })
+    }
+
+    /// Who is in the room. A room that doesn't exist has nobody in it.
+    pub async fn participants(&self, room: &str) -> Result<Vec<Present>, AppError> {
+        let list = match self.rooms.list_participants(room).await {
+            Ok(list) => list,
+            Err(ServiceError::Twirp(ServerError::Twirp(error)))
+                if error.code == ServerErrorCode::NOT_FOUND =>
+            {
+                Vec::new()
+            }
+            Err(other) => return Err(AppError::internal(other)),
+        };
+        Ok(list
+            .into_iter()
+            .filter(|p| p.state == ACTIVE)
+            .map(|p| Present {
+                who: who(&p.identity),
+                identity: p.identity,
+                sid: Some(p.sid).filter(|sid| !sid.is_empty()),
+            })
+            .collect())
     }
 
     pub async fn remove_participant(&self, room: &str, identity: &str) -> Result<(), AppError> {

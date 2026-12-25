@@ -9,7 +9,8 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use hb_billing::{
-    CallType, add_to_call, answer_call, close_rooms, handle_room_event, nightly, start_call, tick,
+    CallType, add_to_call, answer_call, close_rooms, handle_room_event, nightly, start_call,
+    start_waiting, tick,
 };
 use hb_core::AppError;
 use hb_livekit::{LiveKit, RoomEvent, Who};
@@ -26,6 +27,16 @@ struct Rooms {
     /// Paths asked for, such as `.../DeleteRoom`.
     calls: Arc<Mutex<Vec<String>>>,
     broken: Arc<Mutex<bool>>,
+    /// The kiosk is not connected to the room. (Normally it is, long before
+    /// anyone answers.)
+    kiosk_away: Arc<Mutex<bool>>,
+    /// Parents connected to the room, as `(identity, sid)`.
+    parents: Arc<Mutex<Vec<(String, String)>>>,
+    /// The kiosk is connected but its sound and picture are not through yet.
+    kiosk_half: Arc<Mutex<bool>>,
+    /// Run once while the server is asking who is in the room: what another
+    /// message, handled at the same moment, would have done.
+    meanwhile: Arc<Mutex<Option<(PgPool, String)>>>,
 }
 
 impl Rooms {
@@ -50,14 +61,66 @@ async fn stand_in(State(rooms): State<Rooms>, request: Request) -> impl IntoResp
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             [(header::CONTENT_TYPE, "application/json")],
-            body,
+            body.as_bytes().to_vec(),
         );
+    }
+    let mut body = Vec::new();
+    if request.uri().path().ends_with("/ListParticipants") {
+        let mut present: Vec<(String, String, u8)> = rooms
+            .parents
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(identity, sid)| (identity.clone(), sid.clone(), ACTIVE))
+            .collect();
+        if !*rooms.kiosk_away.lock().unwrap() {
+            let state = if *rooms.kiosk_half.lock().unwrap() {
+                JOINED
+            } else {
+                ACTIVE
+            };
+            present.push(("kiosk".to_owned(), "PA_kiosk".to_owned(), state));
+        }
+        body = participants(&present);
+        let other = rooms.meanwhile.lock().unwrap().take();
+        if let Some((pool, sql)) = other {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
     }
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "application/protobuf")],
-        "",
+        body,
     )
+}
+
+/// LiveKit's connection states.
+const JOINED: u8 = 1;
+const ACTIVE: u8 = 2;
+
+/// LiveKit's `ListParticipantsResponse`, written out by hand: field 1 is each
+/// participant, whose field 1 is the sid, 2 the identity and 3 the state.
+fn participants(present: &[(String, String, u8)]) -> Vec<u8> {
+    let field = |number: u8, bytes: &[u8]| {
+        let mut out = vec![number << 3 | 2, u8::try_from(bytes.len()).unwrap()];
+        out.extend_from_slice(bytes);
+        out
+    };
+    present
+        .iter()
+        .flat_map(|(identity, sid, state)| {
+            let one = [
+                field(1, sid.as_bytes()),
+                field(2, identity.as_bytes()),
+                vec![3 << 3, *state],
+            ]
+            .concat();
+            field(1, &one)
+        })
+        .collect()
 }
 
 struct World {
@@ -495,4 +558,301 @@ async fn the_nightly_job_checks_balances_and_clears_old_attempts(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(checks, 1);
+}
+
+// ---- nobody at the kiosk ----
+
+/// The first parent being rung, as LiveKit will name them.
+async fn mum(world: &World) -> (String, Who) {
+    let ring: i64 = sqlx::query_scalar("select max(id) from call_rings")
+        .fetch_one(&world.pool)
+        .await
+        .unwrap();
+    let who = Who::Parent {
+        slot: 1,
+        ring: Some(ring),
+    };
+    (format!("parent-1-{ring}"), who)
+}
+
+/// A parent answers while the kiosk never got the reply that started the call.
+async fn answered_with_nobody_at_the_kiosk(world: &World) -> hb_billing::StartedCall {
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+    let call = world.start().await;
+    let (identity, who) = mum(world).await;
+    let sid = format!("PA_{identity}");
+    world
+        .rooms
+        .parents
+        .lock()
+        .unwrap()
+        .push((identity.clone(), sid));
+    world.join(&call.room, who, &identity).await;
+    call
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn nothing_is_charged_while_nobody_is_at_the_kiosk(pool: PgPool) {
+    let world = world(pool).await;
+    let call = answered_with_nobody_at_the_kiosk(&world).await;
+
+    assert_eq!(world.status(call.call_id).await, "ringing");
+    assert_eq!(world.balance().await, Decimal::from(100));
+    assert_eq!(
+        world.rooms.count("RemoveParticipant"),
+        0,
+        "they may wait for the kiosk"
+    );
+
+    // And if it never arrives, the call is simply not answered.
+    world.rang_long_ago(call.call_id).await;
+    tick(&world.pool).await.unwrap();
+    assert_eq!(world.status(call.call_id).await, "missed");
+    assert_eq!(world.balance().await, Decimal::from(100));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn the_clock_starts_when_the_kiosk_joins_a_waiting_parent(pool: PgPool) {
+    let world = world(pool).await;
+    let call = answered_with_nobody_at_the_kiosk(&world).await;
+
+    *world.rooms.kiosk_away.lock().unwrap() = false;
+    world.join(&call.room, Who::Kiosk, "kiosk").await;
+
+    assert_eq!(world.status(call.call_id).await, "connected");
+    assert_eq!(world.balance().await, Decimal::new(975, 1));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_kiosk_already_in_the_room_counts_before_its_own_message_arrives(pool: PgPool) {
+    let world = world(pool).await;
+    let call = world.start().await;
+    let (identity, who) = mum(&world).await;
+    world.join(&call.room, who, &identity).await;
+    assert_eq!(world.status(call.call_id).await, "connected");
+    assert_eq!(world.balance().await, Decimal::new(975, 1));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn the_usual_order_needs_no_question_to_livekit(pool: PgPool) {
+    let world = world(pool).await;
+    let call = world.start().await;
+    world.join(&call.room, Who::Kiosk, "kiosk").await;
+    let asked = world.rooms.count("ListParticipants");
+    let (identity, who) = mum(&world).await;
+    world.join(&call.room, who, &identity).await;
+    assert_eq!(world.status(call.call_id).await, "connected");
+    assert_eq!(world.rooms.count("ListParticipants"), asked);
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_kiosk_that_dropped_while_ringing_is_not_there(pool: PgPool) {
+    let world = world(pool).await;
+    let call = world.start().await;
+    world.join(&call.room, Who::Kiosk, "kiosk").await;
+    let dropped = RoomEvent::Left {
+        room: call.room.clone(),
+        who: Who::Kiosk,
+        sid: Some("PA_kiosk".to_owned()),
+    };
+    handle_room_event(&world.pool, &world.livekit, &dropped)
+        .await
+        .unwrap();
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+
+    let (identity, who) = mum(&world).await;
+    world.join(&call.room, who, &identity).await;
+    assert_eq!(world.status(call.call_id).await, "ringing");
+    assert_eq!(world.balance().await, Decimal::from(100));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn if_livekit_cannot_be_asked_the_message_is_retried_and_nothing_charged(pool: PgPool) {
+    let world = world(pool).await;
+    let call = world.start().await;
+    let (identity, who) = mum(&world).await;
+    *world.rooms.broken.lock().unwrap() = true;
+
+    let event = RoomEvent::Joined {
+        room: call.room.clone(),
+        identity,
+        who,
+        sid: Some("PA_1".to_owned()),
+    };
+    assert!(
+        handle_room_event(&world.pool, &world.livekit, &event)
+            .await
+            .is_err()
+    );
+    assert_eq!(world.balance().await, Decimal::from(100));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn an_old_pass_is_still_put_out_while_nobody_is_at_the_kiosk(pool: PgPool) {
+    let world = world(pool).await;
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+    let call = world.start().await;
+    let old = Who::Parent {
+        slot: 1,
+        ring: Some(999_999),
+    };
+    world.join(&call.room, old, "parent-1-999999").await;
+    assert_eq!(world.rooms.count("RemoveParticipant"), 1);
+}
+
+// ---- found in the review of the rule above ----
+
+/// The ring of the parent in `slot`, as LiveKit will name them.
+async fn ring_of(world: &World, slot: u8) -> (String, Who, i64) {
+    let ring: i64 = sqlx::query_scalar(
+        "select max(r.id) from call_rings r
+           join call_participants p on p.id = r.participant_id where p.contact_slot = $1",
+    )
+    .bind(i32::from(slot))
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    let who = Who::Parent {
+        slot,
+        ring: Some(ring),
+    };
+    (format!("parent-{slot}-{ring}"), who, ring)
+}
+
+fn connected(world: &World, identity: &str) {
+    let sid = format!("PA_{identity}");
+    world
+        .rooms
+        .parents
+        .lock()
+        .unwrap()
+        .push((identity.to_owned(), sid));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_parent_the_kiosk_started_meanwhile_is_not_put_out(pool: PgPool) {
+    let world = world(pool).await;
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+    let call = world.start().await;
+    let (identity, who, ring) = ring_of(&world, 1).await;
+    // The kiosk's own message is handled while this one is asking LiveKit.
+    *world.rooms.meanwhile.lock().unwrap() = Some((
+        world.pool.clone(),
+        format!(
+            "select public.call_kiosk_joined('{room}', 'PA_kiosk');
+             select public.call_parent_joined('{room}', 1, 'PA_{identity}', {ring})",
+            room = call.room
+        ),
+    ));
+
+    world.join(&call.room, who, &identity).await;
+
+    assert_eq!(world.status(call.call_id).await, "connected");
+    assert_eq!(world.balance().await, Decimal::new(975, 1));
+    assert_eq!(world.rooms.count("RemoveParticipant"), 0);
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_late_message_from_a_kiosk_that_left_charges_nothing(pool: PgPool) {
+    let world = world(pool).await;
+    let call = world.start().await;
+    world.join(&call.room, Who::Kiosk, "kiosk").await;
+    let dropped = RoomEvent::Left {
+        room: call.room.clone(),
+        who: Who::Kiosk,
+        sid: Some("PA_kiosk".to_owned()),
+    };
+    handle_room_event(&world.pool, &world.livekit, &dropped)
+        .await
+        .unwrap();
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+    let (identity, who, _) = ring_of(&world, 1).await;
+    connected(&world, &identity);
+    world.join(&call.room, who, &identity).await;
+
+    world.join(&call.room, Who::Kiosk, "kiosk").await; // delivered again, late
+
+    assert_eq!(world.status(call.call_id).await, "ringing");
+    assert_eq!(world.balance().await, Decimal::from(100));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_waiting_parent_is_started_even_if_someone_else_connected_the_call(pool: PgPool) {
+    let world = world(pool).await;
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+    let call = world.start().await;
+    let (mum_id, mum_who, _) = ring_of(&world, 1).await;
+    connected(&world, &mum_id);
+    world.join(&call.room, mum_who, &mum_id).await;
+
+    add_to_call(&world.pool, world.kiosk, call.call_id, 2)
+        .await
+        .expect("add Dad");
+    *world.rooms.kiosk_away.lock().unwrap() = false;
+    let (dad_id, dad_who, _) = ring_of(&world, 2).await;
+    connected(&world, &dad_id);
+    world.join(&call.room, dad_who, &dad_id).await; // his arrives first
+    world.join(&call.room, Who::Kiosk, "kiosk").await;
+
+    let joined: i64 = sqlx::query_scalar(
+        "select count(*) from call_participants where call_id = $1 and outcome = 'joined'",
+    )
+    .bind(call.call_id)
+    .fetch_one(&world.pool)
+    .await
+    .unwrap();
+    assert_eq!(joined, 2);
+    assert_eq!(world.balance().await, Decimal::from(95));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_lost_kiosk_message_is_made_up_for(pool: PgPool) {
+    let world = world(pool).await;
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+    let call = world.start().await;
+    let (identity, who, _) = ring_of(&world, 1).await;
+    connected(&world, &identity);
+    world.join(&call.room, who, &identity).await;
+
+    // Still nobody: the regular check charges nothing.
+    start_waiting(&world.pool, &world.livekit).await.unwrap();
+    assert_eq!(world.balance().await, Decimal::from(100));
+    // The kiosk is in the room, but its message never comes.
+    *world.rooms.kiosk_away.lock().unwrap() = false;
+    start_waiting(&world.pool, &world.livekit).await.unwrap();
+
+    assert_eq!(world.status(call.call_id).await, "connected");
+    assert_eq!(world.balance().await, Decimal::new(975, 1));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_half_connected_kiosk_does_not_count(pool: PgPool) {
+    let world = world(pool).await;
+    *world.rooms.kiosk_half.lock().unwrap() = true;
+    let call = world.start().await;
+    let (identity, who, _) = ring_of(&world, 1).await;
+    connected(&world, &identity);
+    world.join(&call.room, who, &identity).await;
+    assert_eq!(world.balance().await, Decimal::from(100));
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_waiting_parent_who_declined_meanwhile_is_put_out(pool: PgPool) {
+    let world = world(pool).await;
+    *world.rooms.kiosk_away.lock().unwrap() = true;
+    let call = world.start().await;
+    let (identity, who, _) = ring_of(&world, 1).await;
+    connected(&world, &identity);
+    world.join(&call.room, who, &identity).await;
+    sqlx::query("update call_participants set outcome = 'declined' where call_id = $1")
+        .bind(call.call_id)
+        .execute(&world.pool)
+        .await
+        .unwrap();
+
+    *world.rooms.kiosk_away.lock().unwrap() = false;
+    world.join(&call.room, Who::Kiosk, "kiosk").await;
+
+    assert_eq!(world.balance().await, Decimal::from(100));
+    assert_eq!(world.rooms.count("RemoveParticipant"), 1);
 }
