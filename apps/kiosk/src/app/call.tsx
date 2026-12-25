@@ -192,6 +192,7 @@ export default function CallScreen() {
     }
     callScreenOpen = true;
     setInCall(true);
+    let left = false; // the student left this screen before the reply came
     (async () => {
       const { data, error } = await supabase.functions.invoke('start-call', {
         body: { session_id: session.id, slot, call_type: type },
@@ -206,10 +207,16 @@ export default function CallScreen() {
         setError(msg);
         return;
       }
+      if (left) {
+        // Nobody is here to talk: end it, so the family's phone stops ringing.
+        endCallOnServer((data as Started).call_id, 'hung_up');
+        return;
+      }
       startedAt.current = Date.now();
       setCall(data as Started);
     })();
     return () => {
+      left = true;
       callScreenOpen = false;
       setInCall(false);
     };

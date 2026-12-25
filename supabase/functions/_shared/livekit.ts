@@ -29,6 +29,28 @@ export async function removeParticipant(room: string, identity: string) {
   }
 }
 
+// Is the kiosk really in this call's room? Asks LiveKit itself, for up to about 10
+// seconds, because the kiosk may still be connecting. Says no only when LiveKit says
+// so: if LiveKit can't be asked, the answer is yes, so this never blocks a real call.
+export async function kioskInRoom(room: string, seconds = 10) {
+  const host = LIVEKIT_URL.replace(/^wss:/, 'https:');
+  const svc = new RoomServiceClient(host, API_KEY, API_SECRET);
+  for (let waited = 0; ; waited++) {
+    try {
+      const people = await svc.listParticipants(room);
+      if (people.some((p) => p.identity === 'kiosk')) return true;
+    } catch (e) {
+      // "not_found": no room yet, so nobody is in it.
+      if ((e as { code?: string }).code !== 'not_found') {
+        console.warn('could not look in the room', room, e);
+        return true;
+      }
+    }
+    if (waited >= seconds) return false;
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
 // Shut a room (everyone in it is disconnected). "Not found" is fine: already gone.
 export async function deleteRoom(room: string) {
   const host = LIVEKIT_URL.replace(/^wss:/, 'https:');
