@@ -22,7 +22,7 @@ flowchart LR
 
 | | Where | State |
 |---|---|---|
-| **New server** (Rust + plain Postgres) and the parent, Campus, Super and student web apps that use it | branch `feat/rust-migration` | built and tested on a computer; **not deployed**, not tried on phones |
+| **New server** (Rust + plain Postgres) and the parent, Campus, Super and student web apps that use it | branch `jinx` | built and tested on a computer; **not deployed**, not tried on phones |
 | **Current system** (Supabase) | branch `main`, `supabase/` | in use; `apps/kiosk` talks only to it |
 
 Still to do before the new system can replace the current one: tests on real phones and kiosk hardware, then setting up the server and the switch-over ([PRODUCTION.md](docs/PRODUCTION.md), [CUTOVER.md](docs/CUTOVER.md)). The data move is written and tested on sample data, not yet on the live data.
@@ -46,7 +46,8 @@ Still to do before the new system can replace the current one: tests on real pho
 
 - [Run the server](docs/SERVER.md), [set up production](docs/PRODUCTION.md), [switch over from Supabase](docs/CUTOVER.md)
 - [Build the apps](docs/BUILD.md)
-- [The system in pictures](docs/OVERVIEW.md), [try it with a real phone](docs/TESTING.md), [student kiosk on a Raspberry Pi](docs/RASPBERRY-PI.md)
+- [Student and parent portals](docs/PORTALS.md), [Raspberry Pi kiosk](docs/RASPBERRY-PI.md), [Supabase (current system)](docs/SUPABASE.md)
+- [The system in pictures](docs/OVERVIEW.md), [try it with a real phone](docs/TESTING.md)
 - [Set up a web kiosk](apps/student-web/README.md)
 - [Database](database/README.md)
 - [What the apps do](docs/product.md) and [why things are as they are](docs/decisions.md)
@@ -68,4 +69,8 @@ cd apps/admin && npm ci && npx tsc --noEmit && npm test
 
 ```bash
 cd apps/student-web && npm ci && npm test && npm run build
+```
+
+```bash
+scripts/raspberry-pi/test-setup.sh
 ```

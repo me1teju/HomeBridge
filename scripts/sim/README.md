@@ -1,6 +1,8 @@
 # Simulation tests
 
-Tests Hello Bheta on one computer with stand-in servers: no phone, no keys, no real data.
+Tests the Supabase server functions and the Android kiosk app on one computer with stand-in
+servers, and type-checks and bundles all four apps: no phone, no keys, no real data. The new
+server's tests are in `backend/` (docs/SERVER.md).
 
 ```bash
 scripts/sim/run-all.sh

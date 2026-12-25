@@ -25,6 +25,8 @@ cd apps/student-web && npm test && npm run build
 
 ## Set up a kiosk computer
 
+On a Raspberry Pi one script does it all: [docs/RASPBERRY-PI.md](../../docs/RASPBERRY-PI.md). Otherwise:
+
 - Open the page in Chrome's kiosk mode: `google-chrome --kiosk --autoplay-policy=no-user-gesture-required https://<address>`
 - **Don't use `--incognito`:** the kiosk would forget its pairing at every restart.
 - Allow camera and microphone for the address ahead of time (Chrome policies `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls`), or answer the browser's question during pairing.

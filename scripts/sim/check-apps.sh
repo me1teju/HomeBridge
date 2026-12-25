@@ -16,6 +16,7 @@ trap 'rm -rf "$OUT"' EXIT
 export CI=1 EXPO_NO_TELEMETRY=1 EXPO_OFFLINE=1
 export EXPO_PUBLIC_SUPABASE_URL="http://127.0.0.1:54321"
 export EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY="sb_publishable_placeholder"
+export EXPO_PUBLIC_API_URL="http://127.0.0.1:8080"
 
 apps=("$@")
 [ ${#apps[@]} -eq 0 ] && apps=(admin super kiosk parent)

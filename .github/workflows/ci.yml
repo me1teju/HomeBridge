@@ -66,6 +66,8 @@ jobs:
       - name: Student web app
         working-directory: apps/student-web
         run: npm ci && npm test && npm run build
+      - name: Raspberry Pi setup script
+        run: scripts/raspberry-pi/test-setup.sh
       - name: Apps (typecheck, tests, JavaScript bundles)
         run: |
           set -e
@@ -78,6 +80,13 @@ jobs:
             cd ../..
           done
           cd apps/parent && npx expo export --platform ios --output-dir "$RUNNER_TEMP/parent-ios"
+
+  advisories:
+    # Known security faults in the server's libraries.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked && cargo audit --file backend/Cargo.lock
 
   android:
     if: github.event_name == 'workflow_dispatch'

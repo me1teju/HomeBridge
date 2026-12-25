@@ -1,5 +1,7 @@
 # Agent guide: system map, invariants, tests
 
+> On this branch the Campus, Super and parent apps use the new Rust server ([OVERVIEW.md](OVERVIEW.md), [SERVER.md](SERVER.md)). This page describes the system that is **live today** (Supabase, all four apps), which the Android kiosk app still uses.
+
 Read `CLAUDE.md` first; it wins on any conflict. The written test report is kept outside this public repository.
 
 ## Map

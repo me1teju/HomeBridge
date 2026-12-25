@@ -60,6 +60,7 @@ services:
       APNS_KEY_P8_B64: ${APNS_KEY_P8_B64:-}
       APNS_KEY_ID: ${APNS_KEY_ID:-}
       APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-}
     ports:
       # This machine only. In production it must be reachable through
       # Cloudflare alone, which sets cf-connecting-ip for the rate limits.

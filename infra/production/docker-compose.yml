@@ -65,6 +65,7 @@ services:
       APNS_KEY_P8_B64: ${APNS_KEY_P8_B64:-}
       APNS_KEY_ID: ${APNS_KEY_ID:-}
       APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

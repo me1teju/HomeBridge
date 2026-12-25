@@ -232,3 +232,11 @@ Every decision made so far, with dates and reasons, and the questions still open
 - ~~**Conference size**~~: decided 2026-11-18, at most 4 people per call (student + 3 family members), see "Conference calls" above.
 
 **Later, not now:** calling hours, maximum call length, UPI recharge.
+
+## Hardening before the pull request (2026-12-26, branch `jinx`)
+
+- **Student logins are capped at 30 per kiosk in 10 minutes** (ID and card together), counted in the server before the database is asked. Roll numbers are sequential, so a cap only slows guessing: **kiosks should be Card only for real use**. Typed ID stays available (owner: card or ID).
+- **No student passkey or password.** The only extra step is enrolling a kiosk once with a pairing code, which the Raspberry Pi script passes in a `#pair=` link. Removing enrolment would let anyone on the internet try roll numbers.
+- **Recharges are numbered** (`request_id`, table `recharge_requests`): the apps resend the same number after a lost reply or a 5xx, and the server adds the money once.
+- Pairing and campus PIN tries are counted before they are checked; IPv6 is limited per /64; switching a kiosk off ends its sessions; the server listens on `127.0.0.1` unless `BIND_ADDR` says otherwise; the web page has a Content-Security-Policy.
+- Not done: the kiosk unlock PIN hash is still sent to the kiosk at bcrypt cost 6; student sessions still end after 2 idle minutes in the browser only; parent phone numbers are still not verified.

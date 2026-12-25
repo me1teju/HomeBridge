@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the browser version of the kiosk and parent apps, pointed at the
-# stand-in server on this computer. Needed by the journey tests (e2e/).
+# Builds the browser version of the Android kiosk app, pointed at the stand-in
+# server on this computer. Needed by its journey tests (e2e/). The other apps
+# use the new server, which is tested in backend/.
 # Rebuild after changing app code.
 set -eu
 SIM="$(cd "$(dirname "$0")" && pwd)"
@@ -16,13 +17,6 @@ build() { # build <app> <port> [extra expo options]
       npx --no-install expo export --platform web --clear ${3:-} --output-dir "$SIM/.build/$1" >/dev/null)
 }
 
-# The ports must match e2e/ports.mjs.
+# The port must match e2e/ports.mjs.
 build kiosk 47801
-build parent 47802
-build super 47804
-# The Campus app is built as a test build (--dev): only then does it show the
-# "Simulate card" button, which stands in for tapping a student card.
-# (No splitting: a --dev build otherwise makes one file per screen, under names
-# that overwrite each other.)
-EXPO_NO_BUNDLE_SPLITTING=1 build admin 47803 --dev
 echo "done: scripts/sim/.build/"

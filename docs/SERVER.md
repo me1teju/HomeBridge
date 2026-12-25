@@ -78,7 +78,23 @@ The database can also be set up by hand from one file, `database/homebridge-post
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | for sign-up | Google Workspace: `smtp.gmail.com` with an app password |
 | `FIREBASE_SERVICE_ACCOUNT_B64` | for push | base64 of the Firebase service account JSON. Without it pushes wait in the queue |
 | `APNS_KEY_P8_B64`, `APNS_KEY_ID`, `APNS_TEAM_ID` | iPhone ringing | without them iPhones get Firebase pushes |
-| `BIND_ADDR` | no | default `0.0.0.0:8080` |
+| `BIND_ADDR` | no | default `127.0.0.1:8080` (this computer only). The container image uses `0.0.0.0:8080`; compose decides what can reach it |
+| `DB_MAX_CONNECTIONS` | no | default 20. 40 to 50 shortens queues on a dedicated server |
+
+## Limits against guessing
+
+| What | Limit |
+|---|---|
+| Student logins (ID or card) | 30 per kiosk in 10 minutes |
+| Wrong pairing codes | 10 per network in 10 minutes |
+| Campus login tries | 20 per network in 15 minutes, and 5 wrong PINs lock a campus |
+| Parent and super sign-in, emailed codes | per account and per network |
+
+Every try is counted before it is checked, so requests sent at once count too. IPv6 addresses are counted per /64. A recharge carries a `request_id`: the same request is added once. Switching a kiosk off logs its student out.
+
+## Speed
+
+On a 20-core laptop with the database on the same machine (test LiveKit stand-in): 100 kiosks logging in and calling at the same moment, with 50 phones polling, finished 2,300 requests in about 1 second with no errors; starting a call took about 0.2 to 0.3 s in that burst. It has not been measured on a small server or over a real network.
 
 ## Going to production
 
@@ -99,6 +115,6 @@ Every 5 s: missed rings, per-minute charging, then closing finished rooms. As th
 set -a && . infra/.env && set +a && cd backend && cargo test --workspace
 ```
 
-The tests create their own databases. They include every rule test of the Supabase system (`scripts/tests/*.sql`). Load test: `cargo test --release -p hb-api --test load -- --ignored --nocapture`.
+The tests create their own databases. They include every rule test of the Supabase system (`scripts/tests/*.sql`). Load tests (status polls, webhooks, and 100 kiosks at once): `cargo test --release -p hb-api --test load -- --ignored --nocapture`.
 
 `scripts/migrate-from-supabase/` compares this database with the Supabase one (`build-reference-db.sh`, `run-sql-tests.sh`, `compare-schema.sh`).

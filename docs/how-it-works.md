@@ -1,5 +1,7 @@
 # How Hello Bheta works (plain English)
 
+> On this branch the Campus, Super and parent apps use the new Rust server ([OVERVIEW.md](OVERVIEW.md), [SERVER.md](SERVER.md)). This page describes the system that is **live today** (Supabase, all four apps), which the Android kiosk app still uses.
+
 For a person who is new to the project. Words used:
 
 - **Server:** Supabase. It holds the database, the logins and small server programs.

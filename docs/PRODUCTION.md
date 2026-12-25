@@ -20,6 +20,34 @@ flowchart LR
 
 Moving the live data and switching over is a separate step: [CUTOVER.md](CUTOVER.md).
 
+## The whole path, in order
+
+```mermaid
+flowchart TD
+    a["1. Server online (sections 1-4)"] --> b["2. Test campus, student, kiosk<br/>with a test LiveKit project"]
+    b --> c["3. Kiosk web page online (section 5)"]
+    c --> d["4. One Raspberry Pi set up and called from"]
+    d --> e["5. Parent, Campus, Super apps built (preview)<br/>and tried on real phones"]
+    e -->|"anything fails"| x["Fix first. Do not switch over"]
+    e --> f["6. Backups and a restore check (section 6)"]
+    f --> g["7. Switch over (CUTOVER.md)"]
+    g --> h["8. Store builds and pilot with 5-10 kiosks"]
+```
+
+**Not yet proven, so test before real families rely on it:** ringing on a closed phone, a Raspberry Pi, the data move on live data, weak mobile networks, and iPhone.
+
+### Before going live: safety list
+
+- [ ] Secrets exist only in `infra/production/.env` on the server (and your safe copy). Nothing secret is committed: the repository is **public**.
+- [ ] No server port is open to the internet; only Cloudflare reaches it.
+- [ ] Every super user has set up an authenticator; campus PINs are not `123456` or similar.
+- [ ] Kiosks set to **Card only** (typed roll numbers can be guessed).
+- [ ] LiveKit: separate keys for testing and for live.
+- [ ] Firebase and Google Cloud: the app keys in `google-services.json` restricted to your app IDs.
+- [ ] Backups are copied to a second place, and one restore has been checked.
+- [ ] Cloudflare: a rate-limiting rule on `/v1/auth/*` as a second line of defence.
+
+
 ## You need
 
 | | |
@@ -99,7 +127,7 @@ docker compose -f infra/production/docker-compose.yml exec postgres psql -U post
 cd apps/student-web && npm ci && VITE_API_URL=https://api.hellobheta.com npm run build
 ```
 
-Cloudflare → Workers & Pages → Create → Pages → **Upload assets**: upload the `apps/student-web/dist` folder, then give the project the custom domain `kiosk.hellobheta.com`. Setting up a kiosk computer: [apps/student-web/README.md](../apps/student-web/README.md).
+Cloudflare → Workers & Pages → Create → Pages → **Upload assets**: upload the `apps/student-web/dist` folder, then give the project the custom domain `kiosk.hellobheta.com`. Then set up each booth: [RASPBERRY-PI.md](RASPBERRY-PI.md) (any other computer: [apps/student-web/README.md](../apps/student-web/README.md)). What students and parents do: [PORTALS.md](PORTALS.md).
 
 ## 6. Backups
 
