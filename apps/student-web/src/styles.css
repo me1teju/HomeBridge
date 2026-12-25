@@ -1,0 +1,49 @@
+@import 'tailwindcss';
+
+/* The same colours as the kiosk app. */
+@theme {
+  --color-page: #f4f6f9;
+  --color-ink: #1b2a41;
+  --color-muted: #5b6b80;
+  --color-line: #d9dee6;
+  --color-primary: #1b4dd6;
+  --color-tint: #e3ebff;
+  --color-danger: #c62828;
+  --color-danger-bg: #fdecec;
+  --color-success: #1f9d55;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-ink);
+  user-select: none;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+input {
+  user-select: text;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+button:active:not(:disabled) {
+  opacity: 0.7;
+}
+
+video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
