@@ -1,5 +1,7 @@
 //! Who is asking, and from which network.
 
+use std::net::{IpAddr, Ipv6Addr};
+
 use axum::body::Bytes;
 use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::StatusCode;
@@ -10,6 +12,14 @@ use hb_db::{Caller, Context};
 
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
+
+/// One customer usually holds a whole IPv6 /64, so it is limited as one.
+fn network(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & (!0 << 64)).to_string(),
+    }
+}
 
 /// Only Cloudflare's `cf-connecting-ip`: callers can write anything into
 /// `x-forwarded-for`. Without it, everyone shares the "unknown" bucket.
@@ -23,8 +33,8 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
             .headers
             .get("cf-connecting-ip")
             .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<std::net::IpAddr>().ok())
-            .map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
+            .and_then(|v| v.parse::<IpAddr>().ok())
+            .map_or_else(|| "unknown".to_owned(), network);
         Ok(Self(ip))
     }
 }
@@ -108,4 +118,24 @@ pub fn context<'a>(claims: &Claims, ip: &'a str) -> Context<'a> {
         two_step: claims.aal == Aal::Aal2,
     })
     .from_ip(Some(ip))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(text: &str) -> String {
+        network(text.parse().expect("an address"))
+    }
+
+    #[test]
+    fn an_ipv6_network_is_limited_as_one() {
+        assert_eq!(
+            of("2001:db8:1:2:aaaa::1"),
+            of("2001:db8:1:2:ffff:ffff:ffff:ffff")
+        );
+        assert_ne!(of("2001:db8:1:2::1"), of("2001:db8:1:3::1"));
+        assert_eq!(of("203.0.113.9"), "203.0.113.9");
+        assert_eq!(of("::ffff:203.0.113.9"), "203.0.113.9");
+    }
 }

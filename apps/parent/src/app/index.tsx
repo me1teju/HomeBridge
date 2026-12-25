@@ -1,9 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Message } from '@/components/ui';
+import { Message, pressedStyle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
@@ -76,12 +76,15 @@ export default function HomeScreen() {
           </View>
           <Pressable
             onPress={() => router.push('/language')}
-            style={[styles.bell, { marginRight: 10 }]}
+            style={({ pressed }) => [styles.bell, { marginRight: 10 }, pressed && pressedStyle]}
             accessibilityRole="button"
             accessibilityLabel={t('lang.button')}>
             <MaterialIcons name="translate" size={24} color={colors.primary} />
           </Pressable>
-          <Pressable onPress={() => router.push('/notifications')} style={styles.bell}>
+          <Pressable
+            onPress={() => router.push('/notifications')}
+            style={({ pressed }) => [styles.bell, pressed && pressedStyle]}
+            accessibilityRole="button">
             <MaterialIcons name="notifications-none" size={26} color={colors.primary} />
             {home.unread > 0 ? (
               <View style={styles.badge}>
@@ -111,7 +114,7 @@ export default function HomeScreen() {
                   <Pressable
                     key={s.student_id}
                     onPress={() => setSelectedId(s.student_id)}
-                    style={[styles.tab, selected.student_id === s.student_id && styles.tabOn]}>
+                    style={({ pressed }) => [styles.tab, selected.student_id === s.student_id && styles.tabOn, pressed && pressedStyle]}>
                     <Text style={[styles.tabText, selected.student_id === s.student_id && styles.tabTextOn]}>
                       {s.name}
                     </Text>
@@ -185,7 +188,7 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
         <Text style={styles.incomingSub}>{t(call.call_type === 'video' ? 'home.videoCall' : 'home.audioCall')}</Text>
       </View>
       <Pressable
-        style={[styles.incomingButton, { backgroundColor: colors.danger }]}
+        style={({ pressed }) => [styles.incomingButton, { backgroundColor: colors.danger }, pressed && pressedStyle]}
         onPress={async () => {
           onDone();
           await api.parent.decline(call.call_id);
@@ -193,7 +196,7 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
         <MaterialIcons name="call-end" size={24} color="#fff" />
       </Pressable>
       <Pressable
-        style={[styles.incomingButton, { backgroundColor: '#fff' }]}
+        style={({ pressed }) => [styles.incomingButton, { backgroundColor: '#fff' }, pressed && pressedStyle]}
         onPress={() => {
           onDone();
           router.push({ pathname: '/call', params: { id: call.call_id } });
@@ -233,8 +236,12 @@ function StudentCard({ student }: { student: Student }) {
       <Pressable
         disabled={busy}
         onPress={callMe}
-        style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
-        <MaterialIcons name="notifications-active" size={26} color="#fff" style={{ flexShrink: 0 }} />
+        style={({ pressed }) => [styles.callMe, (pressed || busy) && pressedStyle]}>
+        {busy ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <MaterialIcons name="notifications-active" size={26} color="#fff" style={{ flexShrink: 0 }} />
+        )}
         <Text style={styles.callMeText}>{t('home.askCall', { name: student.name })}</Text>
       </Pressable>
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
@@ -276,7 +283,7 @@ function when(iso: string, t: T) {
 // The calls of the last 7 days: name, how long, date and time.
 function RecentCalls({ calls }: { calls: RecentCall[] | null }) {
   const t = useT();
-  if (!calls) return null;
+  if (!calls) return <ActivityIndicator style={{ marginTop: 28 }} color={colors.primary} />;
   return (
     <View style={{ marginTop: 28 }}>
       <Text style={styles.section}>{t('home.recent')}</Text>

@@ -141,7 +141,7 @@ async function seed(mail) {
   });
   data.studentId = added.student_id;
   data.roll = added.student_code;
-  await send('POST', '/v1/staff/recharges/by-card', campus, { student_id: added.student_id, card_uid: data.card, amount: 200 });
+  await send('POST', '/v1/staff/recharges/by-card', campus, { student_id: added.student_id, card_uid: data.card, amount: 200, request_id: randomUUID() });
 
   // The parent account, exactly as the app makes it: a code by email.
   await send('POST', '/v1/auth/parent/signup/start', null, { phone: data.parentPhone, email: data.parentEmail });
@@ -409,7 +409,7 @@ if (command === 'start') {
       card_uid: uid,
       parents: [{ name: 'Amma', phone: data.parentPhone }],
     });
-    await send('POST', '/v1/staff/recharges/by-card', campus, { student_id: added.student_id, card_uid: uid, amount: 100 });
+    await send('POST', '/v1/staff/recharges/by-card', campus, { student_id: added.student_id, card_uid: uid, amount: 100, request_id: randomUUID() });
     console.log(`Card ${uid} is roll number ${added.student_code}; 100 tokens added.`);
   } catch (error) {
     die(error.message);

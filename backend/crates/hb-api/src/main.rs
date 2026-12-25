@@ -36,10 +36,14 @@ async fn stop_signal() {
 
 async fn serve() -> anyhow::Result<()> {
     let settings = Settings::from_env()?;
-    let state = AppState::new(settings, pool("DATABASE_URL", 20).await?)
+    let connections = match std::env::var("DB_MAX_CONNECTIONS") {
+        Ok(n) if !n.is_empty() => n.parse().context("DB_MAX_CONNECTIONS must be a number")?,
+        _ => 20,
+    };
+    let state = AppState::new(settings, pool("DATABASE_URL", connections).await?)
         .await
         .map_err(|e| anyhow::anyhow!("start-up failed: {e:?}"))?;
-    let address = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_owned());
+    let address = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
     let listener = tokio::net::TcpListener::bind(&address).await?;
     let (stop, mut workers) = hb_api::start_workers(state.clone());
     tracing::info!(%address, "listening");

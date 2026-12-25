@@ -1,7 +1,9 @@
 // Student login. How, is set per kiosk by a super user: typed ID, card, or both.
 import CreditCard from 'lucide-solid/icons/credit-card';
 import { createEffect, createSignal, on, Show } from 'solid-js';
+import Keypad from '../components/Keypad.tsx';
 import { Button, Center, Message, Panel, SecretTap } from '../components/ui.tsx';
+import { pressKey } from '../lib/keypad.ts';
 import { cardError, cardReads, kioskStatus, nfcOn, nfcSupported, session, sessionState, setCardError, startNfc } from '../lib/app.ts';
 
 export default function Login() {
@@ -14,6 +16,8 @@ export default function Login() {
   };
   const showId = () => status()?.loginMode !== 'card';
   const showCard = () => status()?.loginMode !== 'id';
+  // Touch screens get the keys on the page; anything else can switch them on.
+  const [keys, setKeys] = createSignal(window.matchMedia('(pointer: coarse)').matches);
   // A card reader types too: empty the box it typed into.
   createEffect(on(cardReads, () => setCode(''), { defer: true }));
 
@@ -30,7 +34,7 @@ export default function Login() {
 
   return (
     <Center>
-      <Panel>
+      <Panel class={showId() && keys() ? '!max-w-[620px]' : ''}>
         <SecretTap>
           <p class="text-base font-extrabold tracking-wide text-primary">Hello Bheta</p>
         </SecretTap>
@@ -69,13 +73,20 @@ export default function Login() {
               }}
               autocapitalize="characters"
               autocomplete="off"
+              inputmode={keys() ? 'none' : 'text'}
               spellcheck={false}
               maxlength={20}
               disabled={busy()}
             />
             <Message text={error()} />
+            <Show when={keys()}>
+              <Keypad onKey={(key) => setCode(pressKey(code(), key))} disabled={busy()} />
+            </Show>
             <Button title="Log in" onClick={login} disabled={!code().trim()} busy={busy()} />
           </form>
+          <button type="button" class="mt-3 w-full text-[15px] font-bold text-primary" onClick={() => setKeys(!keys())}>
+            {keys() ? 'Hide on-screen keys' : 'Show on-screen keys'}
+          </button>
         </Show>
         <Message text={error() || code() || cardError() ? null : sessionState().endedMessage} />
       </Panel>

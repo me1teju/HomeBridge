@@ -95,11 +95,15 @@ export function RechargeCard({
     }>(student.id, cardUid, amount);
     setBusy(false);
     if (error) {
-      if (error.status !== 0) return setMsg({ text: error.message, ok: false });
-      // No answer: the recharge may still have gone through.
+      if (error.status !== 0 && error.status < 500) return setMsg({ text: error.message, ok: false });
+      // No real answer: the recharge may still have gone through. Tapping the same
+      // amount again sends the same numbered request, so it is added only once.
       loadRecent();
       onChanged();
-      return setMsg({ text: 'No answer from the server. Check the recent recharges before trying again.', ok: false });
+      return setMsg({
+        text: 'No answer from the server. It is safe to tap the same amount again: it will not be added twice.',
+        ok: false,
+      });
     }
     if (!res.ok || !res.recharge) return setMsg({ text: res.message ?? 'Recharge refused.', ok: false });
 

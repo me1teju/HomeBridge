@@ -1,4 +1,4 @@
-import { lazy, onMount, Match, Show, Suspense, Switch } from 'solid-js';
+import { createEffect, lazy, onMount, Match, Show, Suspense, Switch } from 'solid-js';
 import Maintenance from './components/Maintenance.tsx';
 import NoticeBanner from './components/NoticeBanner.tsx';
 import { Button, Center, SecretTap } from './components/ui.tsx';
@@ -11,7 +11,10 @@ import Notifications from './routes/Notifications.tsx';
 import Setup from './routes/Setup.tsx';
 
 // Video calling is the big part: loaded on the first call (and kept for offline).
-const Call = lazy(() => import('./routes/Call.tsx'));
+const loadCall = () => import('./routes/Call.tsx');
+// The video library is the big download, so it is fetched with the screen.
+const loadCallParts = () => Promise.all([loadCall(), import('./components/CallMedia.tsx')]);
+const Call = lazy(loadCall);
 
 export default function App() {
   const state = () => kioskStatus().state;
@@ -20,6 +23,9 @@ export default function App() {
     const s = screen();
     return s.name === 'call' ? s : null;
   };
+
+  // Once someone is logged in, fetch the call screen before it is needed.
+  createEffect(() => loggedIn() && void loadCallParts().catch(() => {}));
 
   onMount(() =>
     watchForUpdates(

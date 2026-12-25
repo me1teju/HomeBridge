@@ -1,7 +1,7 @@
 // First start only: a super user makes an 8-digit pairing code in the Super app.
 import { createSignal } from 'solid-js';
 import { Button, Center, Message, Panel } from '../components/ui.tsx';
-import { kiosk } from '../lib/app.ts';
+import { kiosk, pairError } from '../lib/app.ts';
 
 export default function Setup() {
   const [code, setCode] = createSignal('');
@@ -47,7 +47,7 @@ export default function Setup() {
             autocomplete="off"
             disabled={busy()}
           />
-          <Message text={error()} />
+          <Message text={error() ?? pairError()} />
           <Button title="Register this kiosk" onClick={register} disabled={code().length !== 8} busy={busy()} />
         </form>
       </Panel>

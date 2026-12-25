@@ -90,7 +90,7 @@ fn tokens(state: &AppState, session: &session::Session, role: Role) -> ApiResult
 
 /// Counts this try against each key; refuses if any is over. `failures_only`
 /// keys count only the tries not later marked good.
-async fn take(
+pub(crate) async fn take(
     state: &AppState,
     limits: &[(String, i32, bool)],
     seconds: f64,
@@ -111,7 +111,7 @@ async fn take(
     tries.ok_or_else(ApiError::too_many)
 }
 
-async fn mark_ok(state: &AppState, tries: &[i64]) -> ApiResult<()> {
+pub(crate) async fn mark_ok(state: &AppState, tries: &[i64]) -> ApiResult<()> {
     let mut tx = begin(&state.pool, &Context::new(Caller::Server)).await?;
     sqlx::query("select public.throttle_mark_ok($1)")
         .bind(tries)
@@ -655,21 +655,27 @@ async fn zone_login(
     Body(body): Body<ZoneLogin>,
 ) -> ApiResult<Json<Value>> {
     let ip_key = format!("zone-ip:{ip}");
+    // Counted before the PIN is looked at, so guesses sent at once count too.
+    // Each counts as wrong until it is marked right.
+    let limits = [
+        (ip_key.clone(), 20, false),
+        ("zone-all".to_owned(), i32::MAX, false),
+    ];
+    let tries = take(&state, &limits, 900.0).await?;
     let server = Context::new(Caller::Server).with_zone_pin_key(&state.zone_pin_key);
     let mut tx = begin(&state.pool, &server).await?;
-    let (ip_ok, all_ok, ip_clean): (bool, bool, bool) = sqlx::query_as(
-        "select public.throttle_ok($1, 20, interval '15 minutes'),
-                public.throttle_ok('zone-all', 60, interval '15 minutes', true),
-                public.throttle_ok($1, 3, interval '15 minutes', true)",
+    // This try is already in the counts, hence one more than the limit itself.
+    let (all_ok, ip_clean): (bool, bool) = sqlx::query_as(
+        "select public.throttle_ok('zone-all', 61, interval '15 minutes', true),
+                public.throttle_ok($1, 4, interval '15 minutes', true)",
     )
     .bind(&ip_key)
     .fetch_one(&mut *tx)
     .await?;
-    if !ip_ok {
-        return Err(ApiError::too_many());
-    }
     // A flood of wrong logins stops unfamiliar networks, not clean ones.
     if !all_ok && !ip_clean {
+        // Refused without a look, so it is not another wrong one.
+        mark_ok(&state, &tries).await?;
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many wrong Campus logins right now. Please wait 15 minutes and try again.",
@@ -681,13 +687,6 @@ async fn zone_login(
         .fetch_one(&mut *tx)
         .await?;
     let ok = check["ok"] == true;
-    for key in [ip_key.as_str(), "zone-all"] {
-        sqlx::query("select public.throttle_note($1, $2)")
-            .bind(key)
-            .bind(ok)
-            .execute(&mut *tx)
-            .await?;
-    }
     tx.commit().await?;
     if !ok {
         return Err(ApiError::new(
@@ -695,6 +694,7 @@ async fn zone_login(
             check["error"].as_str().unwrap_or("Could not log in."),
         ));
     }
+    mark_ok(&state, &tries).await?;
     let user: Uuid = check["user_id"]
         .as_str()
         .and_then(|id| id.parse().ok())

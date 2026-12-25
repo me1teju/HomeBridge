@@ -8,13 +8,14 @@ use std::collections::HashMap;
 
 use axum::body::Bytes;
 use axum::extract::{Query, RawPathParams, State};
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
 use axum::routing::{MethodFilter, on};
 use axum::{Json, Router};
 use hb_core::input::sanitize_search;
 use hb_db::{Caller, Context, begin};
 use serde_json::{Map, Value};
 
+use crate::auth::{mark_ok, take};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ClientIp, Signed, Who, context};
 use crate::state::AppState;
@@ -31,7 +32,40 @@ struct Op {
     sql: &'static str,
     /// The statement reads or writes campus PINs.
     pin_key: bool,
+    limit: Option<&'static Limit>,
 }
+
+/// How often one caller may try. Counted in the database, before the work, so
+/// that tries sent at the same moment count too.
+struct Limit {
+    name: &'static str,
+    max: i32,
+    seconds: f64,
+    /// Counted by network address instead of by account.
+    per_ip: bool,
+    /// A reply with `"ok": true` gives the try back.
+    failures_only: bool,
+    refused: &'static str,
+}
+
+/// Roll numbers count up: without this one kiosk could walk through them all.
+const STUDENT_LOGINS: Limit = Limit {
+    name: "kiosk-login",
+    max: 30,
+    seconds: 600.0,
+    per_ip: false,
+    failures_only: false,
+    refused: "Too many logins on this kiosk. Please wait 10 minutes, or see the operator.",
+};
+
+const PAIRING: Limit = Limit {
+    name: "pair-try",
+    max: 10,
+    seconds: 600.0,
+    per_ip: true,
+    failures_only: true,
+    refused: "Too many wrong codes. Wait 10 minutes and try again.",
+};
 
 #[derive(Clone, Copy)]
 enum Method2 {
@@ -63,12 +97,20 @@ const fn op(method: Method2, who: Who, path: &'static str, sql: &'static str) ->
         needs: &[],
         sql,
         pin_key: false,
+        limit: None,
     }
 }
 
 impl Op {
     const fn needs(self, needs: &'static [&'static str]) -> Op {
         Op { needs, ..self }
+    }
+
+    const fn limited(self, limit: &'static Limit) -> Op {
+        Op {
+            limit: Some(limit),
+            ..self
+        }
     }
 }
 
@@ -98,7 +140,8 @@ const OPERATIONS: &[Op] = &[
     // ---- kiosk ----
     op(Post, Kiosk, "/v1/kiosk/pair",
        "select public.pair_kiosk($1->>'code')::jsonb")
-    .needs(&["code"]),
+    .needs(&["code"])
+    .limited(&PAIRING),
     op(Get, Kiosk, "/v1/kiosk/status",
        "select public.kiosk_status($1->>'app_version')::jsonb"),
     op(Post, Kiosk, "/v1/kiosk/unlock-log",
@@ -106,10 +149,12 @@ const OPERATIONS: &[Op] = &[
     .needs(&["unlocked_at"]),
     op(Post, Kiosk, "/v1/kiosk/sessions/login",
        "select public.kiosk_student_login($1->>'student_code')::jsonb")
-    .needs(&["student_code"]),
+    .needs(&["student_code"])
+    .limited(&STUDENT_LOGINS),
     op(Post, Kiosk, "/v1/kiosk/sessions/login-card",
        "select public.kiosk_card_login($1->>'uid')::jsonb")
-    .needs(&["uid"]),
+    .needs(&["uid"])
+    .limited(&STUDENT_LOGINS),
     op(Get, Kiosk, "/v1/kiosk/sessions/{id}",
        "select public.kiosk_session_view(($1->>'id')::uuid)::jsonb"),
     op(Post, Kiosk, "/v1/kiosk/sessions/{id}/logout",
@@ -245,8 +290,9 @@ const OPERATIONS: &[Op] = &[
        "select public.block_card($1->>'roll_number', $1->>'reason')")
     .needs(&["roll_number", "reason"]),
     op(Post, Staff, "/v1/staff/recharges/by-card",
-       "select public.campus_recharge_by_card(($1->>'student_id')::uuid, $1->>'card_uid', ($1->>'amount')::int)")
-    .needs(&["student_id", "card_uid", "amount"]),
+       "select public.campus_recharge_once(($1->>'request_id')::uuid, ($1->>'student_id')::uuid,
+                                           $1->>'card_uid', ($1->>'amount')::int)")
+    .needs(&["request_id", "student_id", "card_uid", "amount"]),
     op(Post, Staff, "/v1/staff/recharges/{id}/revert",
        "select to_jsonb(public.revert_recharge(($1->>'id')::bigint, $1->>'reason'))"),
 
@@ -498,6 +544,23 @@ async fn run(
     Ok(Json(result.flatten().unwrap_or(Value::Null)))
 }
 
+async fn try_once(state: &AppState, limit: &Limit, by: &str) -> ApiResult<Vec<i64>> {
+    let key = format!("{}:{by}", limit.name);
+    take(
+        state,
+        &[(key, limit.max, limit.failures_only)],
+        limit.seconds,
+    )
+    .await
+    .map_err(|error| {
+        if error.status() != StatusCode::TOO_MANY_REQUESTS {
+            return error;
+        }
+        tracing::warn!(limit = limit.name, by, "limit reached");
+        ApiError::new(StatusCode::TOO_MANY_REQUESTS, limit.refused)
+    })
+}
+
 pub fn routes() -> Router<AppState> {
     OPERATIONS.iter().fold(Router::new(), |router, &op| {
         let method = op.method.filter();
@@ -521,7 +584,25 @@ pub fn routes() -> Router<AppState> {
                                 body: Bytes| async move {
                 op.who.check(claims.role)?;
                 let args = arguments(&path, query, &body)?;
-                run(&state, op, context(&claims, &ip), args).await
+                let tries = match op.limit {
+                    None => None,
+                    Some(limit) => {
+                        let by = if limit.per_ip {
+                            ip.clone()
+                        } else {
+                            claims.sub.to_string()
+                        };
+                        Some(try_once(&state, limit, &by).await?)
+                    }
+                };
+                let reply = run(&state, op, context(&claims, &ip), args).await?;
+                if let (Some(limit), Some(tries)) = (op.limit, tries)
+                    && limit.failures_only
+                    && reply.0["ok"] == true
+                {
+                    mark_ok(&state, &tries).await?;
+                }
+                Ok::<_, ApiError>(reply)
             };
             router.route(op.path, on(method, handler))
         }

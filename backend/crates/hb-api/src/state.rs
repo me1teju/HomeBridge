@@ -20,10 +20,13 @@ use crate::config::{Settings, SmtpSettings};
 const PASSWORD_WORKERS: u32 = 8;
 /// Open kiosk connections this server accepts.
 const MAX_SOCKETS: usize = 5000;
+/// Connections that have not yet shown who they are.
+const MAX_GREETINGS: usize = 500;
 
 pub struct Inner {
     pub passwords: Arc<Semaphore>,
     pub sockets: Arc<Semaphore>,
+    pub greetings: Arc<Semaphore>,
     pub pool: PgPool,
     pub keys: AuthKeys,
     pub codes: otp::Codes,
@@ -127,6 +130,7 @@ impl AppState {
             events: kiosk_events(&pool).await?,
             passwords: Arc::new(Semaphore::new(PASSWORD_WORKERS as usize)),
             sockets: Arc::new(Semaphore::new(MAX_SOCKETS)),
+            greetings: Arc::new(Semaphore::new(MAX_GREETINGS)),
             pool,
         })))
     }

@@ -4,6 +4,7 @@ import { createSignal } from 'solid-js';
 import { api, appVersion } from './api.ts';
 import { createNfc, createWedge } from './cardInput.ts';
 import { createKiosk } from './kiosk.ts';
+import { pairFromLink, takePairCode } from './pairLink.ts';
 import { createPinGate, createUnlockLog } from './pin.ts';
 import { unlockAudio } from './ringback.ts';
 import { createSessionStore } from './session.ts';
@@ -117,7 +118,15 @@ export async function startNfc() {
   }
 }
 
+/** Why the setup link's code was refused, shown on the setup screen. */
+export const [pairError, setPairError] = createSignal<string | null>(null);
+
 export function startApp() {
+  const hash = location.hash;
+  if (takePairCode(hash)) {
+    history.replaceState(null, '', location.pathname + location.search); // used once
+    void pairFromLink(hash, kiosk).then(setPairError);
+  }
   void kiosk.refresh();
   void session.restore();
   void unlocks.flush();

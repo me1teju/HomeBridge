@@ -17,6 +17,7 @@ use hb_auth::{Claims, Role};
 use hb_db::{Caller, Context, begin};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
@@ -36,15 +37,16 @@ async fn upgrade(
     Path(session): Path<Uuid>,
     socket: WebSocketUpgrade,
 ) -> Response {
-    let Ok(slot) = state.sockets.clone().try_acquire_owned() else {
+    // A kiosk's own slot is taken only once it has shown its token, so that
+    // strangers can't use them all up.
+    let Ok(greeting) = state.greetings.clone().try_acquire_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     socket
         .max_message_size(4096)
         .max_frame_size(4096)
         .on_upgrade(move |socket| async move {
-            listen(state, session, socket).await;
-            drop(slot);
+            listen(state, session, socket, greeting).await;
         })
 }
 
@@ -91,8 +93,17 @@ async fn send(socket: &mut WebSocket, event: &Value) -> bool {
         .is_ok()
 }
 
-async fn listen(state: AppState, session: Uuid, mut socket: WebSocket) {
+async fn listen(
+    state: AppState,
+    session: Uuid,
+    mut socket: WebSocket,
+    greeting: OwnedSemaphorePermit,
+) {
     let Some(claims) = hello(&state, &mut socket).await else {
+        return;
+    };
+    drop(greeting);
+    let Ok(_slot) = state.sockets.clone().try_acquire_owned() else {
         return;
     };
     // Subscribed before the check, so nothing falls between the two.

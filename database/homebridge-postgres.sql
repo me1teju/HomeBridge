@@ -7217,6 +7217,82 @@ language sql immutable set search_path = ''
 as $$ select true $$;
 
 -- ==========================================================================
+-- Part 5: 0005_hardening.sql
+-- ==========================================================================
+-- Security hardening (2026-12-26 review).
+
+-- ---- A recharge sent twice is added once ----
+-- The app numbers each recharge. If the reply is lost and the same request
+-- arrives again, the first answer is given back and no money is added.
+create table public.recharge_requests (
+    staff_id uuid not null,
+    request_id uuid not null,
+    student_id uuid not null,
+    amount integer not null,
+    result jsonb,
+    created_at timestamptz not null default now(),
+    primary key (staff_id, request_id)
+);
+alter table public.recharge_requests enable row level security;
+revoke all on public.recharge_requests from anon, authenticated;
+create policy server on public.recharge_requests for all to service_role using (true) with check (true);
+
+create function public.campus_recharge_once(p_request_id uuid, p_student_id uuid, p_uid text, p_amount integer)
+    returns jsonb
+    language plpgsql security definer
+    set search_path = ''
+    as $$
+declare
+  v_caller public.staff := public.card_caller();
+  v_before public.recharge_requests;
+  v_result jsonb;
+begin
+  if v_caller.id is null then
+    -- Refused there, with its own message; nothing is recorded.
+    return public.campus_recharge_by_card(p_student_id, p_uid, p_amount);
+  end if;
+  -- A second copy arriving at the same moment waits here for the first.
+  insert into public.recharge_requests (staff_id, request_id, student_id, amount)
+  values (v_caller.id, p_request_id, p_student_id, p_amount)
+  on conflict do nothing;
+  if not found then
+    select * into v_before from public.recharge_requests
+     where staff_id = v_caller.id and request_id = p_request_id;
+    if v_before.student_id <> p_student_id or v_before.amount <> p_amount then
+      raise exception 'This recharge was already sent for something else. Please start again.';
+    end if;
+    return v_before.result;
+  end if;
+  -- An error here also undoes the row above, so the same request may be retried.
+  v_result := public.campus_recharge_by_card(p_student_id, p_uid, p_amount);
+  update public.recharge_requests set result = v_result
+   where staff_id = v_caller.id and request_id = p_request_id;
+  return v_result;
+end;
+$$;
+revoke all on function public.campus_recharge_once(uuid, uuid, text, integer) from public;
+grant execute on function public.campus_recharge_once(uuid, uuid, text, integer) to authenticated;
+
+-- ---- Switching a kiosk off also logs its student out ----
+create function public.end_sessions_of_disabled_kiosk() returns trigger
+    language plpgsql security definer
+    set search_path = ''
+    as $$
+begin
+  update public.kiosk_sessions
+     set ended_at = now(), end_reason = 'logout'
+   where kiosk_id = new.id and ended_at is null;
+  return new;
+end;
+$$;
+revoke all on function public.end_sessions_of_disabled_kiosk() from public;
+
+create trigger kiosks_end_sessions_when_disabled
+    after update of is_enabled on public.kiosks
+    for each row when (old.is_enabled and not new.is_enabled)
+    execute function public.end_sessions_of_disabled_kiosk();
+
+-- ==========================================================================
 -- Record the migrations, so the server knows they are applied
 -- ==========================================================================
 create table public._sqlx_migrations (
@@ -7232,6 +7308,7 @@ insert into public._sqlx_migrations (version, description, success, checksum, ex
   (1, 'accounts', true, '\xb591815661e193d7078caa49a862a2147b354ca7097d5c6eded2c1083937167d2d29aa4005408ad0598aedba63b5de3b', 0),
   (2, 'schema', true, '\xd5e6cde937b17d1ca307008de5e2fbd92c6aab510d614651563e76a09c2de01ae324c0145c5b0e4d835192e306e2e096', 0),
   (3, 'own postgres', true, '\x182008fc1e23f8a4be7eb9f76cd84e9df245db9799ded641917986b505055bbcb95d2c76825f2ef2a873afae52467bd9', 0),
-  (4, 'super authenticator required', true, '\xcd0ee0b88ba7f98bfea2f3ac1d56c6b4409bf0c0f2bb0adbd7a02fe7cc7cbe1a21a17c825f75ed06885ea188d2426cbc', 0);
+  (4, 'super authenticator required', true, '\xcd0ee0b88ba7f98bfea2f3ac1d56c6b4409bf0c0f2bb0adbd7a02fe7cc7cbe1a21a17c825f75ed06885ea188d2426cbc', 0),
+  (5, 'hardening', true, '\xa8f495e46ede89d29186098b21dc95f7d19333716276b3932d44ac2ac89d2a8c1aa011199445481acc6835fc47b7c79d', 0);
 
 commit;

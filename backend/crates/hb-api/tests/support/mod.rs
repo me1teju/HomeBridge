@@ -181,6 +181,11 @@ pub struct World {
 
 impl World {
     pub async fn new(db: PgPool) -> World {
+        World::with_connections(db, 8).await
+    }
+
+    /// `connections`: the server's database pool, as in production or smaller.
+    pub async fn with_connections(db: PgPool, connections: u32) -> World {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let outside = Outside::default();
         let (listener, address) = local().await;
@@ -192,7 +197,7 @@ impl World {
         tokio::spawn(mail_server(outside.clone(), mail));
 
         let pool = PgPoolOptions::new()
-            .max_connections(8)
+            .max_connections(connections)
             .after_connect(|connection, _| {
                 Box::pin(async move {
                     sqlx::query("set session authorization hb_app")
@@ -399,7 +404,7 @@ impl World {
             .post(
                 "/v1/staff/recharges/by-card",
                 campus,
-                json!({"student_id": id, "card_uid": card, "amount": 100}),
+                json!({"student_id": id, "card_uid": card, "amount": 100, "request_id": uuid::Uuid::new_v4()}),
             )
             .await
             .ok();

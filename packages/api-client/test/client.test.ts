@@ -284,3 +284,17 @@ test('the kiosk socket gives up on a silent connection and opens another', async
   assert.ok(sockets.length >= 2, 'reconnected after silence');
   assert.deepEqual(events, [], 'pings are not passed on');
 });
+
+test('a recharge repeated after a lost answer keeps its number', async () => {
+  const answers: Reply[] = [[502, {}], [200, { ok: true }], [200, { ok: true }], [400, { error: 'No.' }], [200, { ok: true }]];
+  const s = await server(() => answers.shift()!);
+  const client = await signedIn(s.url, 600);
+  const recharge = () => client.staff.rechargeByCard('student', 'A1B2C3D4', 100);
+  for (let i = 0; i < 5; i++) await recharge();
+  const numbers = s.seen.map((r) => r.body.request_id as string);
+  assert.match(numbers[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(numbers[1], numbers[0], 'no real answer: the same request again');
+  assert.notEqual(numbers[2], numbers[1], 'it was answered: the next tap is new money');
+  assert.notEqual(numbers[3], numbers[2]);
+  assert.notEqual(numbers[4], numbers[3], 'a refusal is an answer too');
+});

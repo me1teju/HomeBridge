@@ -20,7 +20,14 @@ export function Button(props: {
         props.secondary ? 'border border-line bg-white text-primary' : 'bg-primary text-white'
       } ${props.class ?? ''}`}
     >
-      {props.busy ? 'Please wait…' : props.title}
+      {props.busy ? (
+        <span class="flex items-center justify-center gap-2">
+          <span class="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
+          Please wait…
+        </span>
+      ) : (
+        props.title
+      )}
     </button>
   );
 }
