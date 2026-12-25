@@ -1,11 +1,13 @@
 // A banner over any screen, also during a call, when a parent presses "Call me".
 import BellRing from 'lucide-solid/icons/bell-ring';
-import { createEffect, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, onCleanup, Show } from 'solid-js';
 import { session, sessionState } from '../lib/app.ts';
 
 export default function NoticeBanner() {
+  // The session changes every second; the 10 seconds must start only for a new message.
+  const current = createMemo(() => sessionState().alert);
   createEffect(() => {
-    if (!sessionState().alert) return;
+    if (!current()) return;
     const timer = setTimeout(() => session.dismissAlert(), 10_000);
     onCleanup(() => clearTimeout(timer));
   });

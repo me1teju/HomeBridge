@@ -25,13 +25,21 @@ const status = (over: Partial<CallStatus> = {}): CallStatus => ({
 
 function setup() {
   const clock = clockAt();
-  const server = { status: status(), startError: null as string | null, hold: null as Promise<void> | null };
+  const server = {
+    status: status(),
+    startError: null as string | null,
+    hold: null as Promise<void> | null,
+    endFails: [] as number[], // HTTP statuses the next End requests answer
+    statusHeld: [] as ((reply: CallStatus) => void)[],
+    holdStatus: false,
+  };
   const ended: string[] = [];
   const call = createCall({
     sessionId: 's1',
     slot: 1,
     type: 'video',
     now: clock.now,
+    sleep: () => Promise.resolve(),
     api: {
       startCall: async () => {
         await server.hold;
@@ -39,9 +47,15 @@ function setup() {
           ? refused(server.startError)
           : ok({ call_id: 'c1', contact_name: 'Amma', call_type: 'video', livekit_url: 'ws://lk', token: 't' });
       },
-      callStatus: () => ok({ ...server.status, server_now: new Date(clock.now()).toISOString() }),
+      callStatus: () => {
+        const reply = (from: CallStatus) => ({ data: { ...from, server_now: new Date(clock.now()).toISOString() }, error: null });
+        if (server.holdStatus) return new Promise<any>((done) => server.statusHeld.push((r) => done(reply(r))));
+        return Promise.resolve(reply(server.status));
+      },
       endCall: (_id: string, reason: string) => {
         ended.push(reason);
+        const fail = server.endFails.shift();
+        if (fail !== undefined) return refused('No internet connection.', fail);
         server.status = status({ status: 'ended', end_reason: reason });
         return ok(null);
       },
@@ -161,4 +175,85 @@ test('if this kiosk cannot join the call, it ends at once and says why', async (
   await wait(3);
   assert.deepEqual(ended, ['hung_up']);
   assert.deepEqual([call.state().phase, call.state().error], ['error', 'Could not connect the call.']);
+});
+
+// ---- found in review ----
+
+test('a failed End is tried again until the server has it', async () => {
+  const { call, server, ended } = setup();
+  await call.start();
+  server.endFails = [0, 500, 429];
+  const ending = call.hangUp();
+  assert.equal(call.state().phase, 'ending'); // the camera and microphone stop at once
+  await ending;
+  assert.equal(ended.length, 4);
+  assert.equal(call.state().phase, 'over');
+});
+
+test('leaving the screen does not stop the retries', async () => {
+  const { call, server, ended } = setup();
+  await call.start();
+  server.endFails = [0, 0];
+  const ending = call.hangUp();
+  call.dispose();
+  await ending;
+  assert.equal(ended.length, 3);
+});
+
+test('a server that says no is not asked again', async () => {
+  const { call, server, ended } = setup();
+  await call.start();
+  server.endFails = [400];
+  await call.hangUp();
+  assert.equal(ended.length, 1);
+});
+
+test('if End never gets through, the status still finishes the screen', async () => {
+  const { call, server, ended, wait } = setup();
+  await call.start();
+  server.endFails = Array(100).fill(0);
+  await call.hangUp();
+  assert.ok(ended.length >= 10 && ended.length <= 60, `gave up after ${ended.length}`);
+  server.status = status({ status: 'ended', end_reason: 'room_finished' }); // the server's own clean-up
+  await wait(3);
+  assert.equal(call.state().phase, 'over');
+});
+
+test('a late status reply cannot bring a finished call back', async () => {
+  const { call, server } = setup();
+  await call.start();
+  server.holdStatus = true;
+  const first = call.poll();
+  const second = call.poll();
+  server.statusHeld[1](status({ status: 'ended', end_reason: 'parent_left' }));
+  await second;
+  server.statusHeld[0](status({ status: 'connected' }));
+  await first;
+  assert.equal(call.state().phase, 'over');
+  assert.equal(call.state().status!.status, 'ended');
+});
+
+test('a status reply on its way cannot undo "the kiosk could not join"', async () => {
+  const { call, server } = setup();
+  await call.start();
+  server.holdStatus = true;
+  const late = call.poll();
+  server.holdStatus = false;
+  await call.mediaFailed('No microphone.');
+  server.statusHeld[0](status({ status: 'connected' }));
+  await late;
+  assert.equal(call.state().phase, 'error');
+});
+
+test('only a starting or running call counts as using the kiosk', async () => {
+  const { call, server } = setup();
+  assert.equal(call.inProgress(), true);
+  await call.start();
+  assert.equal(call.inProgress(), true);
+  await call.hangUp();
+  assert.equal(call.inProgress(), false);
+  const refusedCall = setup();
+  refusedCall.server.startError = 'Amma is on another call.';
+  await refusedCall.call.start();
+  assert.equal(refusedCall.call.inProgress(), false);
 });

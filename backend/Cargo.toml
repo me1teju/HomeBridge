@@ -29,7 +29,6 @@ hb-push = { path = "crates/hb-push" }
 # Runtime and HTTP
 tokio = { version = "1.55.0", features = ["full"] }
 axum = { version = "0.8.9", features = ["ws", "macros"] }
-tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["cors", "trace", "compression-gzip", "limit", "request-id"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "json", "form"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }

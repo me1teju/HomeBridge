@@ -1,10 +1,10 @@
-import { createEffect, lazy, Match, Show, Suspense, Switch } from 'solid-js';
+import { lazy, onMount, Match, Show, Suspense, Switch } from 'solid-js';
 import Maintenance from './components/Maintenance.tsx';
 import NoticeBanner from './components/NoticeBanner.tsx';
 import { Button, Center, SecretTap } from './components/ui.tsx';
 import { kiosk, kioskStatus, maintenance, screen, session, sessionState, toast } from './lib/app.ts';
 import { IDLE_WARNING_SECONDS } from './lib/session.ts';
-import { updateIfFree } from './lib/updates.ts';
+import { watchForUpdates } from './lib/updates.ts';
 import Home from './routes/Home.tsx';
 import Login from './routes/Login.tsx';
 import Notifications from './routes/Notifications.tsx';
@@ -21,8 +21,10 @@ export default function App() {
     return s.name === 'call' ? s : null;
   };
 
-  createEffect(() =>
-    updateIfFree(state() === 'ready' && !sessionState().restoring && !sessionState().session && maintenance() === 'closed'),
+  onMount(() =>
+    watchForUpdates(
+      () => state() === 'ready' && !sessionState().restoring && !sessionState().session && maintenance() === 'closed',
+    ),
   );
 
   const loading = (
@@ -77,7 +79,8 @@ export default function App() {
 
       {/* "Still there?" just before the automatic logout */}
       <Show when={loggedIn() && sessionState().secondsLeft <= IDLE_WARNING_SECONDS}>
-        <div class="fixed inset-0 z-30 flex items-center justify-center bg-ink/55 p-6">
+        {/* A tap anywhere on it only closes the warning, never presses what is under it. */}
+        <div class="fixed inset-0 z-30 flex items-center justify-center bg-ink/55 p-6" onClick={() => session.touched()}>
           <div class="flex w-full max-w-[420px] flex-col items-center gap-2 rounded-2xl bg-white p-7 text-center">
             <h2 class="text-[26px] font-extrabold">Still there?</h2>
             <p class="text-base text-muted">You will be logged out in {sessionState().secondsLeft} seconds.</p>

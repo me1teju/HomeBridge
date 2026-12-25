@@ -23,20 +23,27 @@ const callMe = (id: number): Notice => ({
 function setup(saved?: object) {
   const store = memory(saved ? { 'hb-student': JSON.stringify(saved) } : {});
   const clock = clockAt();
-  const server = { view: view(), ended: null as string | null, offline: false };
+  const server = { view: view(), ended: null as string | null, offline: false, holdLogin: false, cardLogins: 0 };
   const logouts: [string, string][] = [];
   const watching = new Set<string>();
   let push: ((type: string) => void) | undefined;
+  const held: (() => void)[] = [];
+  const hold = (reply: () => Promise<any>): Promise<any> =>
+    server.holdLogin ? new Promise((done) => held.push(() => done(reply()))) : reply();
   const session = createSessionStore({
     store,
     now: clock.now,
     api: {
       login: (code: string) =>
-        code === 'MYP01260001' ? ok({ session_id: 's1', ...server.view }) : refused('ID not found.'),
-      loginCard: (uid: string) =>
-        uid === 'F1929821'
-          ? ok({ ok: true, session_id: 's2', ...server.view })
-          : ok({ ok: false, message: 'This card is not registered.' }),
+        hold(() => (code === 'MYP01260001' ? ok({ session_id: 's1', ...server.view }) : refused('ID not found.'))),
+      loginCard: (uid: string) => {
+        server.cardLogins++;
+        return hold(() =>
+          uid === 'F1929821'
+            ? ok({ ok: true, session_id: 's2', ...server.view })
+            : ok({ ok: false, message: 'This card is not registered.' }),
+        );
+      },
       session: () =>
         server.offline ? refused('No internet', 0) : server.ended ? refused(server.ended) : ok(server.view),
       logout: (id: string, reason: string) => (logouts.push([id, reason]), ok(null)),
@@ -55,7 +62,7 @@ function setup(saved?: object) {
     }
     await settle();
   };
-  return { session, server, store, clock, logouts, watching, wait, push: (type: string) => push!(type) };
+  return { session, server, held, store, clock, logouts, watching, wait, push: (type: string) => push!(type) };
 }
 
 test('logging in and out', async () => {
@@ -160,5 +167,37 @@ test('tapping a card', async () => {
   assert.equal(session.state().session!.id, 's2');
   assert.equal(await session.card('F1929821'), null); // the same card again
   assert.equal(await session.card('AAAAAAAA'), 'Someone is logged in. Please log out first.');
+  assert.equal(session.state().session!.id, 's2');
+});
+
+test('a tap on the "Still there?" warning does not go through to the screen under it', async () => {
+  const { session, wait } = setup();
+  await session.login('MYP01260001');
+  await wait(100);
+  session.activity(); // ordinary use before the warning counts
+  assert.equal(session.state().secondsLeft, 120);
+  await wait(110);
+  session.activity(); // the press on the warning: the warning must stay
+  assert.equal(session.state().secondsLeft, 10);
+  session.touched(); // its own button
+  assert.equal(session.state().secondsLeft, 120);
+});
+
+test('one login at a time', async () => {
+  const { session, server, held } = setup();
+  server.holdLogin = true;
+  const byId = session.login('MYP01260001');
+  assert.equal(await session.card('F1929821'), null);
+  assert.equal(server.cardLogins, 0);
+  held.shift()!();
+  await byId;
+  assert.equal(session.state().session!.id, 's1');
+
+  await session.logout();
+  const byCard = session.card('F1929821');
+  assert.equal(await session.login('MYP01260001'), null);
+  held.shift()!();
+  await byCard;
+  assert.equal(held.length, 0);
   assert.equal(session.state().session!.id, 's2');
 });

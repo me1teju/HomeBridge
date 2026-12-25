@@ -134,7 +134,7 @@ export function startApp() {
   window.addEventListener(
     'keydown',
     (event) => {
-      session.touched();
+      session.activity();
       if (cardsOn() && wedge(event.key, event.timeStamp)) {
         event.preventDefault();
         event.stopPropagation();
@@ -142,7 +142,7 @@ export function startApp() {
     },
     true,
   );
-  window.addEventListener('pointerdown', () => session.touched(), true);
+  window.addEventListener('pointerdown', () => session.activity(), true);
   window.addEventListener('online', () => void kiosk.refresh());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;

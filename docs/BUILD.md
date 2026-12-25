@@ -5,9 +5,10 @@
 | Hello Bheta (parents) | `apps/parent` | `com.hellobheta.parent` | Android, iOS |
 | Hello Bheta Campus | `apps/admin` | `com.hellobheta.admin` | Android |
 | Hello Bheta Super | `apps/super` | `com.hellobheta.superadmin` | Android |
+| Student web app (kiosks) | `apps/student-web` | | Browser ([how](../apps/student-web/README.md)) |
 | Kiosk (old, still Supabase) | `apps/kiosk` | | Android |
 
-All use Expo SDK 58. Each app is installed and built on its own (there is no root `package.json`).
+The Android and iOS apps use Expo SDK 58. Each app is installed and built on its own (there is no root `package.json`).
 
 ## Before building
 

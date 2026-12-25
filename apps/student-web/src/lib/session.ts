@@ -50,7 +50,7 @@ export function createSessionStore({
   let lastSaved = 0;
   let lastRefresh = 0;
   let inCall = false;
-  let cardBusy = false;
+  let loggingIn = false; // by ID or by card: one at a time
   let stopWatching = () => {};
   let seen = new Set<number>();
   const listeners = new Set<(event: { type: string }) => void>();
@@ -141,6 +141,12 @@ export function createSessionStore({
     }
   }
 
+  function touched() {
+    lastTouch = now();
+    if (state.secondsLeft !== IDLE_LOGOUT_SECONDS) set({ secondsLeft: IDLE_LOGOUT_SECONDS });
+    if (now() - lastSaved > 5000) save();
+  }
+
   return {
     state: () => state,
     refresh,
@@ -149,18 +155,24 @@ export function createSessionStore({
 
     /** null = logged in; otherwise what to show. */
     async login(studentCode: string): Promise<string | null> {
-      const { data, error } = await api.login(studentCode);
-      if (error) return error.message;
-      lastTouch = now();
-      start(data.session_id, null, data);
-      return null;
+      if (loggingIn) return null;
+      loggingIn = true;
+      try {
+        const { data, error } = await api.login(studentCode);
+        if (error) return error.message;
+        lastTouch = now();
+        start(data.session_id, null, data);
+        return null;
+      } finally {
+        loggingIn = false;
+      }
     },
 
     /** A card was read. null = nothing to say. */
     async card(uid: string): Promise<string | null> {
-      if (state.restoring || cardBusy) return null;
+      if (state.restoring || loggingIn) return null;
       if (state.session) return state.session.cardUid === uid ? null : 'Someone is logged in. Please log out first.';
-      cardBusy = true;
+      loggingIn = true;
       try {
         // A refused card answers {ok: false}, so the server's limit on wrong cards counts.
         const { data, error } = await api.loginCard(uid);
@@ -170,7 +182,7 @@ export function createSessionStore({
         start(data.session_id, uid, data);
         return null;
       } finally {
-        cardBusy = false;
+        loggingIn = false;
       }
     },
 
@@ -184,10 +196,15 @@ export function createSessionStore({
       else if (now() - lastRefresh >= REFRESH_SECONDS * 1000) void refresh();
     },
 
-    touched() {
-      lastTouch = now();
-      if (state.secondsLeft !== IDLE_LOGOUT_SECONDS) set({ secondsLeft: IDLE_LOGOUT_SECONDS });
-      if (now() - lastSaved > 5000) save();
+    touched,
+
+    /**
+     * Any tap or key. While "Still there?" shows, only its own button counts:
+     * otherwise the warning vanishes and the same tap presses what is under it.
+     */
+    activity() {
+      if (state.session && state.secondsLeft <= IDLE_WARNING_SECONDS) return;
+      touched();
     },
 
     setInCall(on: boolean) {

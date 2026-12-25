@@ -49,6 +49,9 @@ jobs:
       - name: API client
         working-directory: packages/api-client
         run: npm ci && npm run typecheck && npm test
+      - name: Student web app
+        working-directory: apps/student-web
+        run: npm ci && npm test && npm run build
       - name: Apps (typecheck, tests, JavaScript bundles)
         run: |
           set -e

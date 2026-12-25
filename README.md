@@ -8,9 +8,10 @@ flowchart LR
       p["Parent app (Android, iOS)"]
       c["Campus app (Android)"]
       s["Super app (Android)"]
+      w["Student web app (kiosks)"]
       k["Kiosk app (Android, old)"]
     end
-    p & c & s -->|"/v1 (packages/api-client)"| api["backend/ (Rust)"]
+    p & c & s & w -->|"/v1 (packages/api-client)"| api["backend/ (Rust)"]
     api --> db[("PostgreSQL 17")]
     api <--> lk["LiveKit (video)"]
     api --> fcm["Firebase / Apple push"]
@@ -21,10 +22,10 @@ flowchart LR
 
 | | Where | State |
 |---|---|---|
-| **New server** (Rust + plain Postgres) and the parent, Campus and Super apps that use it | branch `feat/rust-migration` | built and tested on a computer; **not deployed**, not tried on phones |
+| **New server** (Rust + plain Postgres) and the parent, Campus, Super and student web apps that use it | branch `feat/rust-migration` | built and tested on a computer; **not deployed**, not tried on phones |
 | **Current system** (Supabase) | branch `main`, `supabase/` | in use; `apps/kiosk` talks only to it |
 
-Still to do before the new system can replace the current one: the web kiosk for students (or moving `apps/kiosk` to the new server), moving the live data across, deployment, and tests on real phones.
+Still to do before the new system can replace the current one: moving the live data across, deployment, and tests on real phones and kiosk hardware.
 
 ## What is where
 
@@ -35,7 +36,7 @@ Still to do before the new system can replace the current one: the web kiosk for
 | `packages/api-client/` | the typed client the apps use |
 | `apps/parent`, `apps/admin`, `apps/super` | the parent app, "Hello Bheta Campus" and "Hello Bheta Super" |
 | `apps/kiosk` | the Android kiosk app (current system) |
-| `apps/student-web` | the planned web kiosk (not started) |
+| `apps/student-web` | the web kiosk for students |
 | `infra/` | Docker Compose, local database |
 | `website/` | the public website and account deletion page |
 | `supabase/`, `scripts/` | the current system, its tests and the comparison tools |
@@ -45,6 +46,7 @@ Still to do before the new system can replace the current one: the web kiosk for
 
 - [Run the server](docs/SERVER.md)
 - [Build the apps](docs/BUILD.md)
+- [Set up a web kiosk](apps/student-web/README.md)
 - [Database](database/README.md)
 - [What the apps do](docs/product.md) and [why things are as they are](docs/decisions.md)
 - `CLAUDE.md`: working rules for the project
@@ -61,4 +63,8 @@ cd packages/api-client && npm ci && npm test
 
 ```bash
 cd apps/admin && npm ci && npx tsc --noEmit && npm test
+```
+
+```bash
+cd apps/student-web && npm ci && npm test && npm run build
 ```

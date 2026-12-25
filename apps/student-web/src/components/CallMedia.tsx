@@ -15,12 +15,14 @@ import {
   Track,
   VideoPresets,
   type Participant,
+  type RemoteAudioTrack,
   type RemoteParticipant,
   type RemoteTrack,
 } from 'livekit-client';
 import { createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { canChooseOutput, pickOutputs } from '../lib/audioDevices.ts';
+import { createStallWatch, type Heard } from '../lib/stall.ts';
 
 export type CallMediaProps = {
   serverUrl: string;
@@ -79,6 +81,10 @@ export default function CallMedia(props: CallMediaProps) {
   const [swapWanted, setSwapWanted] = createSignal(false);
   const [outputs, setOutputs] = createSignal({ handset: null as string | null, speaker: 'default' });
   const [onSpeaker, setOnSpeaker] = createSignal(false);
+  const [devicesReady, setDevicesReady] = createSignal(false); // mute and camera can be used
+  let silent: string[] = []; // no sound arriving from them
+  const watchSound = createStallWatch(Date.now);
+  let toggling = false;
   const sounds = new Map<RemoteTrack, HTMLMediaElement>();
   let gone = false;
   let joined = false;
@@ -87,7 +93,7 @@ export default function CallMedia(props: CallMediaProps) {
   function sync() {
     const list = [...room.remoteParticipants.values()].map(toPerson);
     setPeople(reconcile(list, { key: 'id' }));
-    const lost = list.filter((p) => p.lost).map((p) => p.name);
+    const lost = [...new Set([...list.filter((p) => p.lost).map((p) => p.name), ...silent])];
     if (lost.join() !== lostNames) {
       lostNames = lost.join();
       props.onLostChange(lost);
@@ -101,6 +107,20 @@ export default function CallMedia(props: CallMediaProps) {
           ? `${lost.join(' and ')}'s connection is weak…`
           : null,
     );
+  }
+
+  async function listen() {
+    const heard: Heard[] = [];
+    for (const p of room.remoteParticipants.values()) {
+      const mic = p.getTrackPublication(Track.Source.Microphone);
+      const track = mic && !mic.isMuted ? (mic.audioTrack as RemoteAudioTrack | undefined) : undefined;
+      const stats = await track?.getReceiverStats().catch(() => undefined);
+      heard.push({ id: p.identity, name: p.name || 'Family', packets: stats?.packetsReceived ?? null });
+    }
+    const now = watchSound(heard);
+    if (gone || now.join() === silent.join()) return;
+    silent = now;
+    sync();
   }
 
   function localChanged() {
@@ -184,6 +204,7 @@ export default function CallMedia(props: CallMediaProps) {
       if (!gone) props.onFailed('Could not use the microphone. Please see the operator.');
       return;
     }
+    if (gone) return; // ended meanwhile: don't open the camera now
     if (props.video) {
       await room.localParticipant.setCameraEnabled(true).catch((error) => {
         console.warn('camera failed', error);
@@ -192,6 +213,7 @@ export default function CallMedia(props: CallMediaProps) {
       });
     }
     localChanged();
+    setDevicesReady(true);
     await findOutputs(); // device names are known once the microphone is allowed
   }
 
@@ -202,21 +224,37 @@ export default function CallMedia(props: CallMediaProps) {
     void room.disconnect();
   }
 
+  let soundCheck: ReturnType<typeof setInterval> | undefined;
   onMount(() => {
     window.addEventListener('beforeunload', leave);
+    soundCheck = setInterval(() => void listen(), 2000);
     void start();
   });
   onCleanup(() => {
+    clearInterval(soundCheck);
     window.removeEventListener('beforeunload', leave);
     leave();
   });
 
-  async function toggleMic() {
-    await room.localParticipant.setMicrophoneEnabled(!micOn()).then(() => setMicOn(!micOn()), () => {});
+  // One change at a time, and the button shows what is really on.
+  async function toggle(change: () => Promise<unknown>, show: () => void) {
+    if (toggling) return;
+    toggling = true;
+    await change().catch((error) => console.warn('could not switch', error));
+    show();
+    toggling = false;
   }
-  async function toggleCam() {
-    await room.localParticipant.setCameraEnabled(!camOn()).then(() => setCamOn(!camOn()), () => {});
-  }
+  const me = room.localParticipant;
+  const toggleMic = () =>
+    toggle(
+      () => me.setMicrophoneEnabled(!me.isMicrophoneEnabled),
+      () => setMicOn(me.isMicrophoneEnabled),
+    );
+  const toggleCam = () =>
+    toggle(
+      () => me.setCameraEnabled(!me.isCameraEnabled),
+      () => setCamOn(me.isCameraEnabled),
+    );
 
   const showSelf = () => props.video && camOn() && !!self();
   // 1-to-1 only: tapping the small picture swaps it with the big one.
@@ -259,7 +297,7 @@ export default function CallMedia(props: CallMediaProps) {
                     </div>
                   }
                 >
-                  {(track) => <VideoBox track={track() as Track} mirror={swapped()} />}
+                  {(track) => <VideoBox track={track() as Track} mirror={swapped()} cover={!swapped()} />}
                 </Show>
                 <div class="absolute bottom-36 left-2 flex items-center gap-2">
                   <Show when={people.length > 1}>
@@ -319,11 +357,13 @@ export default function CallMedia(props: CallMediaProps) {
           class="absolute inset-x-0 bottom-0 flex items-start justify-evenly bg-black/45 pt-3.5 pb-4"
           onClick={(event) => event.stopPropagation()}
         >
-          <Round label={micOn() ? 'Mute' : 'Unmute'} off={!micOn()} onClick={toggleMic}>
-            <Show when={micOn()} fallback={<MicOff size={28} />}>
-              <Mic size={28} />
-            </Show>
-          </Round>
+          <Show when={devicesReady()} fallback={<span class="w-[70px]" />}>
+            <Round label={micOn() ? 'Mute' : 'Unmute'} off={!micOn()} onClick={toggleMic}>
+              <Show when={micOn()} fallback={<MicOff size={28} />}>
+                <Mic size={28} />
+              </Show>
+            </Round>
+          </Show>
           <button
             type="button"
             aria-label="End call"
@@ -332,7 +372,7 @@ export default function CallMedia(props: CallMediaProps) {
           >
             <PhoneOff size={34} />
           </button>
-          <Show when={props.video}>
+          <Show when={props.video && devicesReady()}>
             <Round label={camOn() ? 'Camera' : 'Camera off'} off={!camOn()} onClick={toggleCam}>
               <Show when={camOn()} fallback={<VideoOff size={28} />}>
                 <Video size={28} />
@@ -351,20 +391,39 @@ export default function CallMedia(props: CallMediaProps) {
 }
 
 /** One video, drawn with its own <video> element. */
-function VideoBox(props: { track: Track; mirror?: boolean }) {
+function VideoBox(props: { track: Track; mirror?: boolean; cover?: boolean }) {
   let box!: HTMLDivElement;
+  // A plain black square for several seconds looks broken: say what is happening.
+  const [waiting, setWaiting] = createSignal(false);
   createEffect(() => {
     const track = props.track;
     const element = track.attach() as HTMLVideoElement;
     element.muted = true; // sound is played by its own audio element
     element.style.transform = props.mirror ? 'scaleX(-1)' : '';
     box.appendChild(element);
+    const late = setTimeout(() => setWaiting(true), 700);
+    const arrived = () => {
+      clearTimeout(late);
+      setWaiting(false);
+    };
+    element.addEventListener('playing', arrived);
     onCleanup(() => {
+      arrived();
+      element.removeEventListener('playing', arrived);
       track.detach(element);
       element.remove();
     });
   });
-  return <div ref={box} class="h-full w-full" />;
+  return (
+    <div class="relative h-full w-full">
+      <div ref={box} class="h-full w-full" />
+      <Show when={props.cover && waiting()}>
+        <p class="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#22324c] text-lg font-bold">
+          Connecting video…
+        </p>
+      </Show>
+    </div>
+  );
 }
 
 function Avatar(props: { name: string; big?: boolean; speaking?: boolean }) {

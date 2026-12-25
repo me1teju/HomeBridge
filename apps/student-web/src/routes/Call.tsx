@@ -1,5 +1,5 @@
 // The call screen. The server decides everything about money; this shows it.
-import { createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
+import { createEffect, createMemo, createSignal, ErrorBoundary, For, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
 import { Center } from '../components/ui.tsx';
 import { api } from '../lib/api.ts';
 import { session, sessionState, setScreen } from '../lib/app.ts';
@@ -10,7 +10,9 @@ import { startRingback, stopRingback } from '../lib/ringback.ts';
 
 const CallMedia = lazy(() => import('../components/CallMedia.tsx'));
 
-const goHome = () => setScreen({ name: 'home' });
+// A failed download of the video code is remembered by the browser until a reload.
+let reloadNeeded = false;
+const goHome = () => (reloadNeeded ? location.reload() : void setScreen({ name: 'home' }));
 
 export default function Call(props: { slot: number; type: CallType }) {
   const [version, setVersion] = createSignal(0);
@@ -28,8 +30,12 @@ export default function Call(props: { slot: number; type: CallType }) {
   const [addError, setAddError] = createSignal<string | null>(null);
   const [showControls, setShowControls] = createSignal(true);
 
+  // The 2-minute logout waits only while a call is starting or running: not on an
+  // error or summary screen that the student may have walked away from.
+  const inProgress = createMemo(() => (version(), call.inProgress()));
+  createEffect(() => session.setInCall(inProgress()));
+
   onMount(() => {
-    session.setInCall(true);
     void call.start();
     const timer = setInterval(() => call.tick(), 500);
     const stopEvents = session.onServerEvent((event) => event.type === 'call_status' && void call.poll());
@@ -38,7 +44,7 @@ export default function Call(props: { slot: number; type: CallType }) {
       stopEvents();
       stopRingback();
       call.dispose();
-      session.setInCall(false);
+      session.setInCall(false); // after this screen, the 2 minutes count again
       void session.refresh(); // the new balance
     });
   });
@@ -53,7 +59,6 @@ export default function Call(props: { slot: number; type: CallType }) {
   createEffect(
     on(over, (isOver) => {
       if (!isOver) return;
-      session.setInCall(false);
       const studentEnded = endView(call.state().status!, { contactName: '', lost: null, now: Date.now() }).studentEnded;
       const timer = setTimeout(goHome, studentEnded ? 500 : 4000);
       onCleanup(() => clearTimeout(timer));
@@ -106,6 +111,9 @@ export default function Call(props: { slot: number; type: CallType }) {
           when={state().phase === 'over'}
           fallback={
             <Show
+              when={state().phase === 'ending'}
+              fallback={
+            <Show
               when={state().phase === 'error'}
               fallback={
                 <Dark>
@@ -117,6 +125,13 @@ export default function Call(props: { slot: number; type: CallType }) {
               <Dark>
                 <h1 class="text-[28px] font-extrabold">Can't call right now</h1>
                 <p class="text-lg text-[#dfe7ff]">{state().error}</p>
+                <WhiteButton title="Back" onClick={goHome} />
+              </Dark>
+            </Show>
+              }
+            >
+              <Dark>
+                <p class="text-lg text-[#dfe7ff]">Ending the call…</p>
                 <WhiteButton title="Back" onClick={goHome} />
               </Dark>
             </Show>
@@ -134,7 +149,22 @@ export default function Call(props: { slot: number; type: CallType }) {
       }
     >
       <div class="relative h-full overflow-hidden text-white">
-        <Suspense fallback={<div class="h-full bg-ink" />}>
+        <ErrorBoundary
+          fallback={() => {
+            reloadNeeded = true;
+            void call.mediaFailed('Could not load the call. Please try again.');
+            return <div class="h-full bg-ink" />;
+          }}
+        >
+        <Suspense
+          fallback={
+            <div class="flex h-full items-end justify-center bg-ink pb-8">
+              <button type="button" class="rounded-full bg-danger px-10 py-4 text-lg font-extrabold" onClick={pressEnd}>
+                End call
+              </button>
+            </div>
+          }
+        >
           <CallMedia
             serverUrl={state().call!.livekit_url}
             token={state().call!.token}
@@ -148,6 +178,7 @@ export default function Call(props: { slot: number; type: CallType }) {
             onTap={() => setShowControls(!showControls())}
           />
         </Suspense>
+        </ErrorBoundary>
 
         <div class="pointer-events-none absolute inset-x-0 top-0 bg-black/35 p-5">
           <div class="flex items-center gap-2.5">

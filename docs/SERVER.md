@@ -1,11 +1,11 @@
 # The HomeBridge server
 
-The new backend (`backend/`, Rust) on a plain PostgreSQL 17 database. It replaces Supabase for the parent, Campus and Super apps.
+The new backend (`backend/`, Rust) on a plain PostgreSQL 17 database. It replaces Supabase for the parent, Campus, Super and student web apps.
 
 ```mermaid
 flowchart LR
     apps["Parent, Campus, Super apps"] -->|HTTPS /v1| cf["Cloudflare"]
-    web["Kiosk web app (later)"] -->|HTTPS + WebSocket| cf
+    web["Student web app (kiosks)"] -->|HTTPS + WebSocket| cf
     cf -->|adds cf-connecting-ip| api["hb-api"]
     lk["LiveKit Cloud"] -->|webhook| cf
     api -->|logs in as hb_app| db[("PostgreSQL 17")]

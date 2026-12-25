@@ -12,6 +12,12 @@ export default function Setup() {
     if (code().length !== 8 || busy()) return;
     setBusy(true);
     setError(null);
+    // Asked now, while the operator is here: otherwise the browser's question
+    // first appears in the middle of a student's first call.
+    await navigator.mediaDevices
+      ?.getUserMedia({ audio: true, video: true })
+      .then((stream) => stream.getTracks().forEach((track) => track.stop()))
+      .catch(() => {});
     setError(await kiosk.pair(code()));
     setBusy(false);
   }
