@@ -1,0 +1,15 @@
+{
+  "name": "homebridge-sim",
+  "private": true,
+  "type": "module",
+  "description": "Repeatable tests that run Hello Bheta's server code without the real server or real phones",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=90000 \"tests/*.test.mjs\" \"e2e/*.test.mjs\"",
+    "test:functions": "node --test \"tests/edge-*.test.mjs\"",
+    "test:apps": "node --test --test-concurrency=1 --test-timeout=90000 \"e2e/*.test.mjs\"",
+    "build": "./build-web.sh"
+  },
+  "devDependencies": {
+    "livekit-server-sdk": "2.20.1"
+  }
+}
