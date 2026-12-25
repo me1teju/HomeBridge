@@ -336,13 +336,10 @@ async fn someone_who_is_not_being_rung_is_put_out_of_the_room(pool: PgPool) {
 #[sqlx::test(migrator = "hb_db::MIGRATOR")]
 async fn joining_a_call_that_is_over_closes_its_room(pool: PgPool) {
     let world = world(pool).await;
-    world
-        .join(
-            "hb-00000000-0000-0000-0000-000000000000",
-            Who::Kiosk,
-            "kiosk",
-        )
-        .await;
+    let call = world.start().await;
+    world.rang_long_ago(call.call_id).await;
+    tick(&world.pool).await.unwrap();
+    world.join(&call.room, Who::Kiosk, "kiosk").await;
     assert_eq!(world.rooms.count("DeleteRoom"), 1);
 }
 

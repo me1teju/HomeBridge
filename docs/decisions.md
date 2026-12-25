@@ -221,6 +221,7 @@ Every decision made so far, with dates and reasons, and the questions still open
   - Production: Docker Compose with Postgres 17, `hb-api` and a **Cloudflare Tunnel** (instead of the planned Caddy), so no port is open and `cf-connecting-ip` can't be forged. Kiosk web page on Cloudflare Pages. LiveKit Cloud kept.
   - Data move: `scripts/migrate-from-supabase/` freezes Supabase (reversible triggers, run by hand, deliberately not a migration), exports in one transaction, imports all-or-nothing with every row count and money total checked. Old passwords and campus PINs keep working; super users set up their authenticator again; every kiosk is paired again; everyone signs in again.
   - Tested on a local Supabase-like copy only. Nothing live was touched.
+  - **After review:** `super_mfa_required()` is now true on the new server (migration 0004; the move doesn't bring authenticators, and every Super app that reaches it has the screen). The server ignores LiveKit rooms it never made (testing must use a second LiveKit project). Freeze refuses while a call runs; the real import refuses practice or 6-hour-old exports.
 
 ## Open questions
 

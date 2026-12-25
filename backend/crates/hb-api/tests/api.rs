@@ -978,3 +978,57 @@ async fn the_super_login_screen_can_say_whether_the_email_is_known(pool: PgPool)
         .await
         .refused(400);
 }
+
+// ---- found in the cutover review ----
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_room_this_server_never_made_is_left_alone(pool: PgPool) {
+    // While Supabase still runs, its calls can reach this server's webhook if
+    // the two share a LiveKit project. They must not be cut off.
+    let world = World::new(pool).await;
+    for identity in ["parent-1-7", "kiosk-x"] {
+        let joined = json!({"event": "participant_joined", "room": {"name": "hb-someone-elses"},
+                            "participant": {"identity": identity, "sid": "PA_1"}});
+        assert_eq!(
+            world.webhook(&joined.to_string(), LIVEKIT_SECRET).await,
+            200
+        );
+    }
+    assert_eq!(world.outside.count("DeleteRoom"), 0);
+    assert_eq!(world.outside.count("RemoveParticipant"), 0);
+}
+
+#[sqlx::test(migrator = "hb_db::MIGRATOR")]
+async fn a_super_user_without_an_authenticator_has_no_rights(pool: PgPool) {
+    let world = World::new(pool).await;
+    hb_api::create_super_user(
+        world.state.pool(),
+        "new@example.test",
+        "New",
+        "boss password 1",
+    )
+    .await
+    .expect("super user");
+    let login = world
+        .public(
+            "/v1/auth/super/login",
+            json!({"email": "new@example.test", "password": "boss password 1"}),
+        )
+        .await
+        .ok();
+    let password_only = login["access_token"].as_str().unwrap();
+    let reply = world
+        .post(
+            "/v1/super/zones",
+            password_only,
+            json!({"login_id": "MYP01", "name": "Mysuru", "pin": "482913"}),
+        )
+        .await;
+    assert_eq!(reply.status, 400, "{:?}", reply.body);
+    // The Super app first reads who signed in, to offer the setup.
+    let me = world.get("/v1/me", password_only).await.ok();
+    assert_eq!(me["role"], "super_user");
+    // Setting the authenticator up is still allowed, and then everything is.
+    let boss = world.super_user().await;
+    world.campus(&boss, "MYP01").await;
+}

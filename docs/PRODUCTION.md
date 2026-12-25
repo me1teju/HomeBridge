@@ -26,7 +26,7 @@ Moving the live data and switching over is a separate step: [CUTOVER.md](CUTOVER
 |---|---|
 | A Linux server in India (Mumbai) | Assumed enough for the pilot: 2 CPUs, 4 GB memory, 40 GB disk. Load has not been measured on such a machine |
 | `hellobheta.com` in Cloudflare | DNS must be managed there for the tunnel and Pages |
-| LiveKit Cloud project | the existing one: URL, API key, API secret |
+| LiveKit Cloud | the existing project **for the switch-over**, and a second project **for testing before it** ([why](CUTOVER.md#before-the-night)). Start with the test project's URL, key and secret |
 | Firebase service account file | for ringing and messages |
 | Google Workspace app password | for email codes |
 | Apple APNs key | only for iPhone ringing |
@@ -43,7 +43,7 @@ Put the code in `/opt/hello-bheta` (clone the repository; the branch must be on 
 cd /opt/hello-bheta && ./infra/production/make-secrets.sh
 ```
 
-Then fill the lines under "you fill these" in `infra/production/.env`. **Keep a copy of that file somewhere safe, away from the backups.** Without its keys a restored database can't read campus PINs or authenticator codes.
+Then fill the lines under "you fill these" in `infra/production/.env`. Put quotes around any value with spaces (Google app passwords have them). **Keep a copy of that file somewhere safe, away from the backups.** Without its keys a restored database can't read campus PINs or authenticator codes.
 
 ## 3. The Cloudflare tunnel
 
@@ -78,6 +78,21 @@ docker compose -f infra/production/docker-compose.yml exec postgres psql -U post
 
 The keys must contain **your** internet address. If they say `unknown`, stop: every visitor would share one limit.
 
+### A super user for testing
+
+On a server with no data yet, make one, then create a test campus, student and kiosk with the Super and Campus apps. All of it is deleted on the night.
+
+```bash
+read -rsp 'Password for the test super user: ' SUPER_USER_PASSWORD && export SUPER_USER_PASSWORD
+docker compose -f infra/production/docker-compose.yml run --rm -e SUPER_USER_PASSWORD api hb-api create-super-user you@example.com "Your Name"
+```
+
+Every super user has to set up an authenticator app at first sign-in. If someone loses theirs:
+
+```bash
+docker compose -f infra/production/docker-compose.yml exec postgres psql -U postgres -d homebridge -c "delete from mfa_factors where user_id = (select id from users where email = 'them@example.com')"
+```
+
 ## 5. The kiosk web page
 
 ```bash
@@ -104,7 +119,7 @@ Once a week, prove the latest one restores (your real database is not touched):
 
 ### Restoring after a disaster
 
-On a working server set up as above, with the **same `.env`**. This replaces the whole database:
+On a working server set up as above, with the **same `.env`**. **First prove the file is good** with `restore-check.sh` (above): the next commands replace the whole database.
 
 ```bash
 cd /opt/hello-bheta/infra/production && docker compose stop api tunnel

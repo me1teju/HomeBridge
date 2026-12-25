@@ -22,8 +22,8 @@ pg() { # program, arguments…
 mkdir -p "$dir"
 trap 'rm -f "$file.partial"' EXIT
 pg pg_dump -Fc -d "$db" >"$file.partial"
-# A file that can't be listed is not a backup.
-pg pg_restore --list <"$file.partial" >/dev/null
+# Read it all back: a cut-off file can still be listed.
+pg pg_restore -f /dev/null <"$file.partial"
 mv "$file.partial" "$file"
 find "$dir" -name 'homebridge-*.dump' -mtime "+${KEEP_DAYS:-30}" -delete
 if [ -n "${BACKUP_COPY:-}" ]; then "$BACKUP_COPY" "$file"; fi

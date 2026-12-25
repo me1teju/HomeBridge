@@ -7,6 +7,15 @@
 -- New sign-ups in Supabase Auth are not covered (that table isn't ours), but
 -- their profile can't be saved.
 
+-- A call running now could never be charged correctly or hung up once frozen.
+-- Nothing new can start while this lock is held (run with -1, as above).
+lock table public.calls in exclusive mode;
+do $$ begin
+  if exists (select 1 from public.calls where status in ('ringing', 'connected')) then
+    raise exception 'A call is running. Wait for it to end, then freeze again.';
+  end if;
+end $$;
+
 create or replace function public.hb_frozen() returns trigger
 language plpgsql set search_path = '' as $$
 begin

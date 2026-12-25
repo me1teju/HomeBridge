@@ -267,6 +267,17 @@ async fn joined(
 ) -> Result<(), AppError> {
     let mut put_out = false;
     let mut tx = begin(pool, &server()).await?;
+    // A room we never made belongs to someone else sharing the LiveKit project
+    // (while Supabase still runs, its live calls): leave it completely alone.
+    let ours: bool =
+        sqlx::query_scalar("select exists (select 1 from public.calls where livekit_room = $1)")
+            .bind(room)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    if !ours {
+        return Ok(());
+    }
     match who {
         Who::Parent { slot, ring } => {
             sqlx::query("select public.call_parent_joined($1, $2, $3, $4)")

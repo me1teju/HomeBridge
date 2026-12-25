@@ -2,15 +2,21 @@
 # Loads an export into the new server's EMPTY database, all or nothing: if a
 # single count or rupee differs from Supabase, nothing is kept.
 #
-#   TARGET_DB_URL='postgres://postgres:…' ZONE_PIN_MASTER_KEY='…' \
+#   TARGET_DB_URL='postgres://postgres@…' ZONE_PIN_MASTER_KEY='…' \
 #     scripts/migrate-from-supabase/import-into-server.sh ~/hb-export
+#
+# It refuses a practice export, and one older than 6 hours (money recorded since
+# would be lost). For a practice run, into a spare database, add --practice.
+# Put the database password in PGPASSWORD rather than in the address.
 #
 # TARGET_DB_URL is the database owner (a superuser: triggers are paused while
 # history is copied in). The database must already have its tables
 # (`hb-api migrate`). Needs psql 15 or newer.
 set -euo pipefail
 
-in=${1:?usage: import-into-server.sh <export folder>}
+practice=false
+if [ "${1:-}" = --practice ]; then practice=true; shift; fi
+in=${1:?usage: import-into-server.sh [--practice] <export folder>}
 : "${TARGET_DB_URL:?set TARGET_DB_URL first}"
 : "${ZONE_PIN_MASTER_KEY:?set ZONE_PIN_MASTER_KEY, the one the server will use}"
 [ ${#ZONE_PIN_MASTER_KEY} -ge 32 ] || { echo "ZONE_PIN_MASTER_KEY needs 32 or more characters" >&2; exit 1; }
@@ -18,9 +24,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 . "$here/manifest.sh"
 
-for file in manifest.csv auth.users.csv zone_pin_key migrations.txt; do
+for file in manifest.csv auth.users.csv zone_pin_key migrations.txt export-info; do
   [ -f "$in/$file" ] || { echo "$in/$file is missing: not a complete export" >&2; exit 1; }
 done
+if ! $practice; then
+  [ "$(sed -n 's/^mode=//p' "$in/export-info")" = real ] ||
+    { echo "This is a practice export: freeze Supabase and export again for the real move." >&2; exit 1; }
+  hours=$((($(date +%s) - $(sed -n 's/^exported_at=//p' "$in/export-info")) / 3600))
+  [ "$hours" -lt 6 ] ||
+    { echo "This export is $hours hours old: anything recorded in Supabase since would be lost. Export again." >&2; exit 1; }
+fi
 # Supabase must not have changes this code has never seen.
 while read -r version; do
   compgen -G "$root/supabase/migrations/${version}_*.sql" >/dev/null ||
@@ -70,6 +83,16 @@ begin
   end if;
 end $$;
 
+do $$
+declare
+  v_both text;
+begin
+  select string_agg(p.full_name, ', ') into v_both from public.parents p join public.staff s on s.id = p.id;
+  if v_both is not null then
+    raise exception 'These accounts are both staff and parent, and only one could be kept: %. Give the parent a separate account in Supabase first.', v_both;
+  end if;
+end $$;
+
 -- Accounts. Passwords keep their old form until each person next signs in.
 -- Kiosks' anonymous accounts and never-confirmed sign-ups stay behind.
 insert into public.users (id, kind, email, password_hash, email_confirmed_at, created_at)
@@ -86,7 +109,9 @@ select u.id,
 update public.kiosks set auth_user_id = null, paired_at = null, pair_code_hash = null, pair_code_expires_at = null;
 update public.kiosk_sessions set ended_at = now(), end_reason = 'logout' where ended_at is null;
 
--- Campus PINs, locked with the new server's key instead of Supabase's.
+-- Campus PINs, locked with the new server's key instead of Supabase's. If it
+-- fails, the statement (which holds both keys) must not reach the server's log.
+set local log_min_error_statement = panic;
 update public.zone_secrets
    set pin_encrypted = extensions.pgp_sym_encrypt(extensions.pgp_sym_decrypt(pin_encrypted, :'old_key'), :'new_key');
 

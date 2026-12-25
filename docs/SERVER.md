@@ -57,6 +57,8 @@ cd backend && set -a && . ../infra/.env && set +a && read -rs SUPER_USER_PASSWOR
 DATABASE_URL="postgres://hb_app:$HB_APP_PASSWORD@127.0.0.1:5433/homebridge" cargo run -p hb-api -- create-super-user you@example.com "Your Name"
 ```
 
+The Super app asks them to set up an authenticator app at first sign-in; until then they can do nothing.
+
 4. Check: `curl http://127.0.0.1:8080/readyz` answers `{"ok":true}`.
 
 The database can also be set up by hand from one file, `database/homebridge-postgres.sql` (see its first lines); `hb-api migrate` afterwards then has nothing to do.

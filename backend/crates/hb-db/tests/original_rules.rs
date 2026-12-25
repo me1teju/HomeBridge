@@ -1,11 +1,17 @@
 //! Every rule test of the Supabase system (`scripts/tests/*.sql`), run against
-//! the new database, unchanged except as `without_removed_plumbing` says. Each
+//! the new database, unchanged except as `without_removed_plumbing` and `AS_ON_SUPABASE` say. Each
 //! file raises "TEST RESULT: ..." so that it rolls back.
 
 use sqlx::{AssertSqlSafe, PgPool, raw_sql};
 
 const STUBS: &str = include_str!("../../../../scripts/migrate-from-supabase/test-stubs-new-db.sql");
 const SEED: &str = include_str!("../../../../scripts/migrate-from-supabase/reference-seed.sql");
+/// These tests were written for Supabase, where a super user who had not set up
+/// an authenticator yet still worked. The new server requires one (migration
+/// 0004, tested in hb-api), so it is switched back here.
+const AS_ON_SUPABASE: &str =
+    "create or replace function public.super_mfa_required() returns boolean
+    language sql immutable set search_path = '' as $$ select false $$";
 
 /// Takes out the checks of the shared secret the database sent to Edge
 /// Functions. The database calls nothing now, so the secret is gone.
@@ -42,6 +48,10 @@ fn count_before(text: &str, word: &str) -> Option<u32> {
 async fn run(pool: PgPool, name: &str, script: &str) {
     raw_sql(STUBS).execute(&pool).await.expect("test stubs");
     raw_sql(SEED).execute(&pool).await.expect("seed rows");
+    raw_sql(AS_ON_SUPABASE)
+        .execute(&pool)
+        .await
+        .expect("setting");
 
     let mut connection = pool.acquire().await.expect("connection");
     // The server passes its PIN key on each transaction; the tests need one too.

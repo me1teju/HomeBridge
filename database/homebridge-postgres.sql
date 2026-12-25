@@ -7204,6 +7204,19 @@ insert into public.token_settings default values;
 insert into public.recharge_limits (notify_at, stop_at) values (5000, 10000);
 
 -- ==========================================================================
+-- Part 4: 0004_super_authenticator_required.sql
+-- ==========================================================================
+-- Super users must have their authenticator: a password alone gives no rights.
+--
+-- Off on Supabase while some phones had a Super app without the screen for it
+-- (docs/decisions.md). Every Super app that can reach this server has it, and
+-- moving from Supabase does not bring the authenticators along, so without this
+-- every super user would be password-only after the move.
+create or replace function public.super_mfa_required() returns boolean
+language sql immutable set search_path = ''
+as $$ select true $$;
+
+-- ==========================================================================
 -- Record the migrations, so the server knows they are applied
 -- ==========================================================================
 create table public._sqlx_migrations (
@@ -7218,6 +7231,7 @@ revoke all on public._sqlx_migrations from anon, authenticated, service_role;
 insert into public._sqlx_migrations (version, description, success, checksum, execution_time) values
   (1, 'accounts', true, '\xb591815661e193d7078caa49a862a2147b354ca7097d5c6eded2c1083937167d2d29aa4005408ad0598aedba63b5de3b', 0),
   (2, 'schema', true, '\xd5e6cde937b17d1ca307008de5e2fbd92c6aab510d614651563e76a09c2de01ae324c0145c5b0e4d835192e306e2e096', 0),
-  (3, 'own postgres', true, '\x182008fc1e23f8a4be7eb9f76cd84e9df245db9799ded641917986b505055bbcb95d2c76825f2ef2a873afae52467bd9', 0);
+  (3, 'own postgres', true, '\x182008fc1e23f8a4be7eb9f76cd84e9df245db9799ded641917986b505055bbcb95d2c76825f2ef2a873afae52467bd9', 0),
+  (4, 'super authenticator required', true, '\xcd0ee0b88ba7f98bfea2f3ac1d56c6b4409bf0c0f2bb0adbd7a02fe7cc7cbe1a21a17c825f75ed06885ea188d2426cbc', 0);
 
 commit;

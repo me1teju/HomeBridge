@@ -47,7 +47,25 @@ fresh() {
 old_key=$(q homebridge_reference "select decrypted_secret from vault.decrypted_secrets where name = 'zone_pin_key'")
 new_key=new-campus-pin-key-for-the-move-test-0123456789
 
+export PGSSLMODE=disable # the local test database has no TLS; Supabase is required to
+imports() { TARGET_DB_URL=$(url homebridge_move) ZONE_PIN_MASTER_KEY=$new_key "$here/import-into-server.sh" "$@" 2>&1; }
+says() { [[ $1 == *"$2"* ]] && echo yes || echo "$1"; }
+
+echo "--- before the night"
+refused=$(SUPABASE_DB_URL=$(url homebridge_reference) "$here/export-from-supabase.sh" "$work/early" 2>&1 || true)
+check "a real export needs the freeze" yes "$(says "$refused" "not frozen")"
+check "a failed export leaves no folder behind" no "$([ -e "$work/early" ] && echo yes || echo no)"
+SUPABASE_DB_URL=$(url homebridge_reference) "$here/export-from-supabase.sh" --practice "$work/practice" >/dev/null
+fresh
+check "a practice export can't be used for the real move" yes "$(says "$(imports "$work/practice" || true)" "practice")"
+check "but loads for practice" yes "$(says "$(imports --practice "$work/practice")" "Moved")"
+
 echo "--- freeze"
+q homebridge_reference "update calls set status = 'ringing' where id = (select id from calls limit 1)" >/dev/null
+refused=$(psql -d homebridge_reference -q -v ON_ERROR_STOP=1 -1 -f "$here/freeze-supabase.sql" 2>&1 || true)
+check "no freeze while a call is running" yes "$(says "$refused" "A call is running")"
+check "and nothing was frozen" 0 "$(q homebridge_reference "select count(*) from pg_trigger where tgname = 'hb_frozen'")"
+q homebridge_reference "update calls set status = 'ended' where status = 'ringing'" >/dev/null
 psql -d homebridge_reference -q -v ON_ERROR_STOP=1 -1 -f "$here/freeze-supabase.sql" >/dev/null
 refusal=$(q homebridge_reference "update students set full_name = 'x' where full_name = 'Move Student'" 2>&1 || true)
 check "a change is refused while frozen" yes "$([[ $refusal == *"moving to a new system"* ]] && echo yes || echo "$refusal")"
@@ -83,11 +101,20 @@ fresh
 bad=$(TARGET_DB_URL=$(url homebridge_move) ZONE_PIN_MASTER_KEY=$new_key "$here/import-into-server.sh" "$work/tampered" 2>&1 || true)
 check "money that doesn't add up stops the import" yes "$([[ $bad == *"does not match"* ]] && echo yes || echo "$bad")"
 check "and leaves the database empty" 0 "$(q homebridge_move "select count(*) from students")"
+cp -r "$work/export" "$work/old"
+sed -i "s/^exported_at=.*/exported_at=$(($(date +%s) - 7 * 3600))/" "$work/old/export-info"
+check "last week's export is not imported by mistake" yes "$(says "$(imports "$work/old" || true)" "hours old")"
 
 echo "--- unfreeze"
 psql -d homebridge_reference -q -v ON_ERROR_STOP=1 -1 -f "$here/unfreeze-supabase.sql" >/dev/null
 q homebridge_reference "update students set full_name = full_name where full_name = 'Move Student'" >/dev/null
 check "changes work again after unfreezing" 0 "$(q homebridge_reference "select count(*) from pg_trigger where tgname = 'hb_frozen'")"
+# One account that is both staff and parent could only keep one of the two.
+q homebridge_reference "insert into parents (id, phone, email, full_name) values ('aaaaaaaa-0000-4000-8000-000000000001', '+919876500099', 'move-super@example.test', 'Both')" >/dev/null
+SUPABASE_DB_URL=$(url homebridge_reference) "$here/export-from-supabase.sh" --practice "$work/both" >/dev/null
+fresh
+check "an account that is staff and parent is pointed out" yes "$(says "$(imports --practice "$work/both" || true)" "both staff and parent")"
+q homebridge_reference "delete from parents where full_name = 'Both'" >/dev/null
 
 echo "--- backup of the new server, and a test restore"
 backups="$work/backups"
@@ -105,7 +132,7 @@ api=${HB_API:-$root/backend/target/debug/hb-api}
 if [ -x "$api" ]; then
   echo "--- sign in on the new server with the old passwords"
   fresh
-  TARGET_DB_URL=$(url homebridge_move) ZONE_PIN_MASTER_KEY=$new_key "$here/import-into-server.sh" "$work/export" >/dev/null
+  imports "$work/export" >/dev/null
   q homebridge_move "alter role hb_app login password '$HB_APP_PASSWORD'" >/dev/null
   port=18099
   DATABASE_URL="postgres://hb_app:$HB_APP_PASSWORD@$PGHOST:$PGPORT/homebridge_move" BIND_ADDR=127.0.0.1:$port \
@@ -128,11 +155,20 @@ print(d)' "$work/body" "$1"; }
 
   check "super user, old password" 200 "$(post /v1/auth/super/login '' '{"email":"move-super@example.test","password":"super old password 1"}')"
   boss=$(field access_token)
+  kiosk_id=$(q homebridge_move "select id from kiosks where name = 'Move kiosk'")
+  check "a password alone gives a super user no rights" 400 "$(post "/v1/super/kiosks/$kiosk_id/pairing-code" "$boss" '{}')"
+  post /v1/auth/super/mfa/enroll "$boss" '{}' >/dev/null
+  totp=$(python3 -c 'import base64,hmac,hashlib,struct,sys,time
+k=base64.b32decode(sys.argv[1]+"="*(-len(sys.argv[1])%8))
+h=hmac.new(k,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+o=h[-1]&15
+print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))' "$(field secret)")
+  check "setting up the authenticator again" 200 "$(post /v1/auth/super/mfa/verify "$boss" "{\"code\":\"$totp\"}")"
+  boss=$(field access_token)
   check "campus, old PIN" 200 "$(post /v1/auth/zone/login '' '{"campus_id":"MOV01","pin":"482913"}')"
   check "campus, wrong PIN" 401 "$(post /v1/auth/zone/login '' '{"campus_id":"MOV01","pin":"000000"}')"
   check "parent, old password" 200 "$(post /v1/auth/parent/login '' '{"phone":"9876500001","password":"parent old password 1","device_id":"new-phone"}')"
   check "and the old password was upgraded" yes "$(q homebridge_move "select case when password_hash like '\$argon2%' then 'yes' else 'no' end from users where email = 'move-parent@example.test'")"
-  kiosk_id=$(q homebridge_move "select id from kiosks where name = 'Move kiosk'")
   post "/v1/super/kiosks/$kiosk_id/pairing-code" "$boss" '{}' >/dev/null
   code=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])))' "$work/body")
   post /v1/auth/kiosk/anonymous '' '{}' >/dev/null
