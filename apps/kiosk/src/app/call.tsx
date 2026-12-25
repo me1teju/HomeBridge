@@ -72,6 +72,38 @@ function clock(secs: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// Tell the server a call is over, and keep trying until it knows: on weak Wi-Fi a
+// request can fail, or never come back. supabase-js doesn't throw, it returns { error }.
+// This isn't tied to the call screen, so it carries on after the student has left it.
+// (Ending a call that is already over does nothing on the server.)
+type EndReason = 'hung_up' | 'no_answer' | 'no_balance';
+const END_TRY_MS = 10000; // give up on one request after this long
+const END_MAX_PAUSE_MS = 30000; // pauses between tries: 1, 2, 4, 8, 16, then 30 seconds
+
+async function endCallOnServer(callId: string, reason: EndReason) {
+  async function ask(fn: string, args: object) {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), END_TRY_MS);
+    try {
+      return await supabase.rpc(fn, args).abortSignal(stop.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  for (let pause = 1000; ; pause = Math.min(pause * 2, END_MAX_PAUSE_MS)) {
+    try {
+      const { error } = await ask('kiosk_end_call', { p_call_id: callId, p_reason: reason });
+      if (!error) return;
+      // The request failed, but the call may be over all the same.
+      const { data } = await ask('kiosk_call_status', { p_call_id: callId });
+      if (data && !['ringing', 'connected'].includes((data as Status).status)) return;
+    } catch {
+      // Treat like any failed try.
+    }
+    await new Promise((done) => setTimeout(done, pause));
+  }
+}
+
 // True while a call screen is open. A second call screen (e.g. from a double tap)
 // must not start a second call: it just goes back (pitch test P10).
 let callScreenOpen = false;
@@ -118,8 +150,13 @@ export default function CallScreen() {
   const [topBarHeight, setTopBarHeight] = useState(0); // the small self picture stays below it
   // Ringing tone while the call rings, like a normal phone call.
   const ringTone = useAudioPlayer(require('../../assets/sounds/ringback.wav'));
+  // Set the moment this kiosk ends the call, without waiting for the server to confirm it.
+  const [endedHere, setEndedHere] = useState<EndReason | 'disconnected' | null>(null);
 
-  const over = status ? !['ringing', 'connected'].includes(status.status) : false;
+  const serverEnded = status ? !['ringing', 'connected'].includes(status.status) : false;
+  const over = serverEnded || endedHere !== null;
+  // The server's reason once it has one; until then, ours.
+  const endReason = serverEnded ? status!.end_reason : endedHere;
 
   // Android's Back button does nothing while a call is running: only the red End
   // button ends a call. (Still works on "Starting the call…", so nobody gets stuck.)
@@ -179,6 +216,12 @@ export default function CallScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The call couldn't start, so nothing is running: the 2-minute idle logout must count
+  // again, or the next person could use this student's login.
+  useEffect(() => {
+    if (error) setInCall(false);
+  }, [error, setInCall]);
+
   // 2. Ask the server how the call is going, every 2 seconds.
   const poll = useCallback(async () => {
     if (!call) return;
@@ -199,14 +242,13 @@ export default function CallScreen() {
     };
   }, [call, over, poll]);
 
+  // Leaves the live view at once (camera and microphone off), then tells the server.
   const hangUp = useCallback(
-    async (reason: 'hung_up' | 'no_answer' | 'no_balance' = 'hung_up') => {
+    async (reason: EndReason = 'hung_up', shown: EndReason | 'disconnected' = reason) => {
       if (!call || ending.current) return;
       ending.current = true;
-      await supabase.rpc('kiosk_end_call', { p_call_id: call.call_id, p_reason: reason }).then(
-        () => {},
-        () => {},
-      );
+      setEndedHere(shown);
+      await endCallOnServer(call.call_id, reason);
       await poll();
       refresh(); // update the balance on the home screen
     },
@@ -297,15 +339,16 @@ export default function CallScreen() {
   // Runs once, when the call ends. (It must not depend on `refresh`: refresh
   // changes every time the balance updates, which restarted this timer forever
   // and kept the kiosk stuck on the call-ended screen.)
-  const studentEnded = !status?.end_reason || STUDENT_ENDED.includes(status.end_reason);
+  const studentEnded = !endReason || STUDENT_ENDED.includes(endReason);
   useEffect(() => {
     if (!over) return;
     setInCall(false);
     refresh();
     const t = setTimeout(() => goHome(), studentEnded ? 500 : END_MESSAGE_MS);
     return () => clearTimeout(t);
+    // studentEnded: the server's reason can arrive just after we've left the live view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [over]);
+  }, [over, studentEnded]);
 
   // ---- Screens ----
   if (error) {
@@ -329,28 +372,34 @@ export default function CallScreen() {
     );
   }
 
-  if (over && status) {
+  if (over) {
+    // Talk time, tokens and balance are shown only once the server has confirmed the end.
+    const final = serverEnded ? status : null;
     // Real talk time, from the moment the family member joined until the call ended.
     const talked =
-      status.connected_at && status.ended_at
-        ? (new Date(status.ended_at).getTime() - new Date(status.connected_at).getTime()) / 1000
+      final?.connected_at && final.ended_at
+        ? (new Date(final.ended_at).getTime() - new Date(final.connected_at).getTime()) / 1000
         : 0;
     // The family member's connection was lost shortly before the call ended (P6):
     // they didn't hang up, their internet dropped.
     const connectionLost =
-      status.end_reason === 'parent_left' && lost.current.names.length > 0 && Date.now() - lost.current.at < 40000;
+      endReason === 'parent_left' && lost.current.names.length > 0 && Date.now() - lost.current.at < 40000;
     const endTitle = connectionLost
       ? `${lost.current.names.join(' and ')}'s connection was lost`
-      : (END_TEXT[status.end_reason ?? ''] ?? 'Call ended').replace('{name}', status.ended_by ?? call.contact_name);
+      : (END_TEXT[endReason ?? ''] ?? 'Call ended').replace('{name}', final?.ended_by ?? call.contact_name);
     return (
       <SafeAreaView style={[styles.screen, styles.center]}>
         <Text style={styles.endTitle}>{endTitle}</Text>
-        <Text style={styles.endSub}>
-          {status.connected_at
-            ? `You talked for ${clock(talked)} · ${tokens(status.tokens_charged)} tokens used`
-            : 'No tokens used.'}
-        </Text>
-        <Text style={styles.endBalance}>Balance: {tokens(status.balance)} tokens</Text>
+        {final ? (
+          <>
+            <Text style={styles.endSub}>
+              {final.connected_at
+                ? `You talked for ${clock(talked)} · ${tokens(final.tokens_charged)} tokens used`
+                : 'No tokens used.'}
+            </Text>
+            <Text style={styles.endBalance}>Balance: {tokens(final.balance)} tokens</Text>
+          </>
+        ) : null}
         {studentEnded ? null : (
           <Pressable style={styles.backButton} onPress={() => goHome()}>
             <Text style={styles.backButtonText}>OK</Text>
@@ -385,7 +434,7 @@ export default function CallScreen() {
         token={call.token}
         video={call.call_type === 'video'}
         contactName={call.contact_name}
-        onDisconnected={() => hangUp('hung_up')}
+        onDisconnected={() => hangUp('hung_up', 'disconnected')}
         onHangUp={pressEnd}
         onLostChange={onLostChange}
         showControls={showControls}
