@@ -44,3 +44,7 @@ Thumbs.db
 # Local development database files (infra/dev-postgres.sh)
 infra/.pgdata/
 __pycache__/
+
+# Local phone testing (scripts/dev-test/run.mjs): test logins, logs, tools
+infra/.devtest/
+infra/.tools/

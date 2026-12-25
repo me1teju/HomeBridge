@@ -46,6 +46,7 @@ Still to do before the new system can replace the current one: tests on real pho
 
 - [Run the server](docs/SERVER.md), [set up production](docs/PRODUCTION.md), [switch over from Supabase](docs/CUTOVER.md)
 - [Build the apps](docs/BUILD.md)
+- [The system in pictures](docs/OVERVIEW.md), [try it with a real phone](docs/TESTING.md), [student kiosk on a Raspberry Pi](docs/RASPBERRY-PI.md)
 - [Set up a web kiosk](apps/student-web/README.md)
 - [Database](database/README.md)
 - [What the apps do](docs/product.md) and [why things are as they are](docs/decisions.md)
