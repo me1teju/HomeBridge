@@ -12,7 +12,7 @@ import time
 
 HELP = """
   C          put the card in / take it out
-  W          swap to the second card (quick swap)
+  W          quick swap to the second card
   Arrows     UP / DOWN
   Enter      OK
   Backspace  BACK
@@ -96,9 +96,12 @@ def main():
                 card = cards[0]
                 send(ev="card_in", uid=card)
         elif key.lower() == "w" and len(cards) == 2:
+            if card == cards[1]:
+                print("The second card is already in. Press C to take it out.")
+                continue
             if card:
                 send(ev="card_out")
-            card = cards[1] if card == cards[0] else cards[0]
+            card = cards[1]
             send(ev="card_in", uid=card)
         elif key.lower() == "u":
             unplugged = not unplugged
