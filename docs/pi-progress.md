@@ -31,3 +31,10 @@ Branch: `feature/pi-kiosk` (from `main`).
 - Run: `npx expo start --web` in `apps/kiosk`.
 - Python 3 with `pip install pyserial websockets`; `shellcheck` (scoop); the Wokwi add-on and its licence.
 - ESP32 (first laptop): `arduino-cli` with `esp32:esp32` 4.0.0 and MFRC522 1.4.12 is installed. Its settings use drive `X:`; after a restart run `subst X: "%USERPROFILE%"`.
+
+## Phase 1 (started 2026-12-26)
+- Imager 2.1.0 installed; SSH key `~/.ssh/id_ed25519` on the first laptop (no passphrase).
+- OS: Raspberry Pi OS (64-bit) with desktop (Trixie), as in the official kiosk tutorial (labwc).
+- Step 1.1 DONE: SD card written (hostname `hb-kiosk-01`, user `hbkiosk`, SSH by key).
+- Step 1.2 (in progress): cooler fitted, card, screen (HDMI 0) and keyboard connected. Next: power on.
+- `scripts/pi/deploy.sh` written and tried against a stand-in (not yet on a Pi).
