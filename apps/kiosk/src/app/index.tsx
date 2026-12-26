@@ -7,6 +7,7 @@ import { useCardLogin } from '@/components/CardLogin';
 import { SecretTap } from '@/components/Lockdown';
 import { Button, Message } from '@/components/ui';
 import { useKiosk } from '@/lib/kiosk';
+import { usePanelConnected } from '@/lib/panel';
 import { useSession } from '@/lib/session';
 import { colors, radius } from '@/lib/theme';
 import { versionText } from '@/lib/version';
@@ -18,6 +19,7 @@ export default function LoginScreen() {
   const { status } = useKiosk();
   const { login, endedMessage } = useSession();
   const card = useCardLogin();
+  const panel = usePanelConnected(); // Pi: there is no keyboard to type an ID with
   const showId = card.mode !== 'card';
   const showCard = card.mode !== 'id';
   const [code, setCode] = useState('');
@@ -46,6 +48,9 @@ export default function LoginScreen() {
           <Text style={styles.brand}>Hello Bheta</Text>
         </SecretTap>
         <Text style={styles.title}>Call your family</Text>
+        {panel && card.mode === 'id' ? (
+          <Message text="This kiosk is set to ID login. In the Super app, set it to Card." />
+        ) : null}
         {showCard ? (
           <View style={styles.cardBox}>
             <Text style={styles.cardTitle}>{card.busy ? 'Reading your card…' : 'Put your card in the slot'}</Text>

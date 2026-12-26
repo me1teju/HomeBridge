@@ -11,9 +11,16 @@ import { PiService } from '@/components/PiService';
 import { Button } from '@/components/ui';
 import { KioskProvider, useKiosk } from '@/lib/kiosk';
 import { LockdownProvider, useLockdown } from '@/lib/lockdown';
+import { useOverlayKeys } from '@/lib/panelKeys';
 import { IDLE_WARNING_SECONDS, SessionProvider, useSession } from '@/lib/session';
 import { colors } from '@/lib/theme';
 import { useAutoUpdate } from '@/lib/updates';
+
+// Pi: while "Still there?" shows, any button only answers it (not what is underneath).
+function StillThereKeys({ onKey }: { onKey: () => void }) {
+  useOverlayKeys(onKey);
+  return null;
+}
 
 function Screens() {
   const { status, refresh } = useKiosk();
@@ -103,6 +110,7 @@ function Screens() {
       {/* "Still there?" warning just before the automatic logout */}
       {loggedIn && secondsLeft <= IDLE_WARNING_SECONDS ? (
         <View style={styles.overlay}>
+          <StillThereKeys onKey={touched} />
           <View style={styles.warning}>
             <Text style={styles.big}>Still there?</Text>
             <Text style={styles.small}>You will be logged out in {secondsLeft} seconds.</Text>

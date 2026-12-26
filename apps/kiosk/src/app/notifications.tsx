@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { highlight, usePanelKeys } from '@/lib/panelKeys';
@@ -45,8 +45,11 @@ export default function NotificationsScreen() {
 
   // Pi front panel: OK or BACK goes back.
   const panel = usePanelConnected();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrolled = useRef(0);
   usePanelKeys((key) => {
     if (key === 'ok' || key === 'back') router.back();
+    else scroll.current?.scrollTo({ y: Math.max(0, scrolled.current + (key === 'down' ? 250 : -250)) });
   });
 
   if (!session) return null;
@@ -54,7 +57,11 @@ export default function NotificationsScreen() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        ref={scroll}
+        onScroll={(e) => (scrolled.current = e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={16}
+        contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Pressable onPress={() => router.back()} style={[styles.back, panel && highlight]}>
             <Text style={styles.backText}>‹ Back</Text>

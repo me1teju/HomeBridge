@@ -37,7 +37,10 @@ function open() {
     } catch {
       return;
     }
-    if (msg.ev === 'panel') update(!!msg.connected, msg.connected ? card : null);
+    // "connected: true" is ignored: it says nothing about the card, and the state line follows it.
+    if (msg.ev === 'panel') {
+      if (!msg.connected) update(false, null);
+    }
     else if (msg.ev === 'state') update(true, msg.card ?? null);
     else if (msg.ev === 'card_in') update(true, msg.uid ?? null);
     else if (msg.ev === 'card_out') update(true, null);

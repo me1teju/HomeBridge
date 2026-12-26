@@ -7,11 +7,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DigitEntry } from '@/components/DigitEntry';
 import { useKiosk } from '@/lib/kiosk';
 import { useLockdown } from '@/lib/lockdown';
-import { onServiceKey, panelRequired, restartKiosk, usePanelConnected } from '@/lib/panel';
+import { onPanelKey, onServiceKey, panelRequired, restartKiosk, usePanelConnected } from '@/lib/panel';
 import { useOverlayKeys, useOverlayMenu } from '@/lib/panelKeys';
 import { colors } from '@/lib/theme';
 
 const PANEL_WAIT_MS = 5000; // the same wait as lib/cardReader.ts before the card counts as gone
+const IDLE_CLOSE_MS = 2 * 60 * 1000; // an operator who walks away must not leave it open
 
 export function PiService() {
   const connected = usePanelConnected();
@@ -31,6 +32,20 @@ export function PiService() {
   }
 
   useEffect(() => onServiceKey(() => (step === 'closed' ? setStep('pin') : close())));
+
+  const open = step !== 'closed';
+  useEffect(() => {
+    if (!open) return;
+    let timer = setTimeout(close, IDLE_CLOSE_MS);
+    const stop = onPanelKey(() => {
+      clearTimeout(timer);
+      timer = setTimeout(close, IDLE_CLOSE_MS);
+    }, true);
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [open]);
 
   if (missing) {
     return (

@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { markPairedOnce, saveUnlockPinHash } from './lockdown';
 import { supabase } from './supabase';
 
@@ -34,8 +35,11 @@ const KioskContext = createContext<KioskState | null>(null);
 
 // Make sure the phone has its own login (created once, then kept).
 async function ensureSignedIn() {
-  const { data } = await supabase.auth.getSession();
+  const { data, error: readError } = await supabase.auth.getSession();
   if (data.session) return null;
+  // Pi, after a power cut: the saved login couldn't be renewed yet (router still starting).
+  // Try again later. A new anonymous login here would forget the pairing.
+  if (Platform.OS === 'web' && readError) return readError.message;
   const { error } = await supabase.auth.signInAnonymously();
   return error ? error.message : null;
 }

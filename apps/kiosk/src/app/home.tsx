@@ -42,14 +42,15 @@ export default function HomeScreen() {
   const items: { id: string; press: () => void }[] = [];
   if (session) {
     const p = session.prices ?? FALLBACK_PRICES;
-    items.push({ id: 'logout', press: () => logout() });
-    items.push({ id: 'notices', press: () => router.push('/notifications') });
     for (const c of [...session.contacts].sort((a, b) => a.slot - b.slot)) {
       for (const type of ['video', 'audio'] as const) {
         if (Number(session.student.balance) < Number(p[type])) continue;
         items.push({ id: `${type}-${c.slot}`, press: () => startCall(c.slot, type) });
       }
     }
+    // After the calls, so the highlight starts on a call and a first OK never logs out.
+    items.push({ id: 'notices', press: () => router.push('/notifications') });
+    items.push({ id: 'logout', press: () => logout() });
   }
   const focus = usePanelMenu(items);
 

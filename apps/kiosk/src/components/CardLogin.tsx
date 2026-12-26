@@ -62,6 +62,8 @@ export function CardLoginProvider({ children }: { children: ReactNode }) {
   restoringRef.current = restoring;
   const busyRef = useRef(false);
   const cardInSlot = useRef<string | null>(null);
+  const lastTried = useRef<string | null>(null); // Pi: don't retry the same card by itself
+  const madeNow = useRef<string | null>(null); // Pi: the card used for a login since the app started
 
   const onCard = useCallback(
     async (uid: string) => {
@@ -75,6 +77,8 @@ export function CardLoginProvider({ children }: { children: ReactNode }) {
       }
       if (busyRef.current) return;
       busyRef.current = true;
+      lastTried.current = uid;
+      madeNow.current = uid;
       setBusy(true);
       setError(null);
       const err = await loginWithCard(uid);
@@ -88,6 +92,7 @@ export function CardLoginProvider({ children }: { children: ReactNode }) {
   const onRemoved = useCallback(
     (uid: string) => {
       if (cardInSlot.current === uid) cardInSlot.current = null;
+      if (lastTried.current === uid) lastTried.current = null;
       setError(null);
       const s = sessionRef.current;
       if (s && s.cardUid === uid) logout('card_removed');
@@ -131,6 +136,8 @@ export function CardLoginProvider({ children }: { children: ReactNode }) {
   const restoredId = useRef<string | null>(null);
   useEffect(() => {
     if (restoring || !active || !session?.cardUid) return;
+    // Pi: a login made just now by a card is not a restored one.
+    if (Platform.OS === 'web' && madeNow.current !== null) return;
     if (restoredId.current === session.id) return;
     restoredId.current = session.id;
     if (cardInSlot.current === session.cardUid) return;
@@ -143,12 +150,27 @@ export function CardLoginProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [restoring, active, session?.id, session?.cardUid]);
 
-  // Pi: a card already in the slot at start-up was reported while we were still looking for a
-  // saved login. Log it in now.
+  // Pi: the card was taken out (or swapped) while its login was still on the way: log that
+  // login out at once.
   useEffect(() => {
-    if (Platform.OS !== 'web' || restoring || sessionRef.current) return;
-    if (cardInSlot.current) onCardRef.current(cardInSlot.current);
-  }, [restoring]);
+    if (Platform.OS !== 'web' || busy || restoring || !session?.cardUid) return;
+    // (A login brought back after a restart isn't "made now": it gets its own 5 seconds, above.)
+    if (madeNow.current === session.cardUid && cardInSlot.current !== session.cardUid) {
+      logoutRef.current('card_removed');
+    }
+  }, [busy, restoring, session?.id, session?.cardUid]);
+
+  // Pi: whenever nobody is logged in, a card that is in the slot and hasn't been tried yet is
+  // logged in. (It was put in during start-up, or during another card's login or logout.)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || restoring || busy) return;
+    if (session) {
+      if (session.cardUid) lastTried.current = session.cardUid;
+      return;
+    }
+    const uid = cardInSlot.current;
+    if (uid && uid !== lastTried.current) onCardRef.current(uid);
+  }, [restoring, busy, session?.id]);
 
   // A new login (by card or ID) clears the last refusal.
   useEffect(() => {

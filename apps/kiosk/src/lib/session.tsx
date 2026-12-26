@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
-import { isPanelConnected } from './panel';
+import { isPanelConnected, panelCard } from './panel';
 import { supabase } from './supabase';
 
 // The student who is logged in at this kiosk right now (or nobody).
@@ -60,6 +60,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const lastTouch = useRef(Date.now());
   const lastSaved = useRef(0);
   const inCall = useRef(false);
+  const loggingOut = useRef<PromiseLike<unknown> | null>(null); // Pi: the last logout, while on its way
   const [secondsLeft, setSecondsLeft] = useState(IDLE_LOGOUT_SECONDS);
 
   // Remember the login on the phone, so a refresh or app restart doesn't lose it.
@@ -145,6 +146,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // It answers {ok: false, message} for a refused card (so its limit on wrong cards counts).
   const loginWithCard = useCallback(
     async (uid: string) => {
+      // Pi, quick card swap: finish the first student's logout (it ends their call) first.
+      if (isPanelConnected()) await loggingOut.current;
       const { data, error } = await supabase.rpc('kiosk_card_login', { p_uid: uid });
       if (error) return error.message;
       if (!data?.ok) return (data?.message as string) ?? 'This card can’t be used. Please see the operator.';
@@ -170,7 +173,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             : null,
       );
       // 'card_removed' also ends a running call, on the server.
-      if (id) await supabase.rpc('kiosk_student_logout', { p_session_id: id, p_reason: reason });
+      if (!id) return;
+      const sent = supabase.rpc('kiosk_student_logout', { p_session_id: id, p_reason: reason });
+      loggingOut.current = sent.then(
+        () => {},
+        () => {},
+      );
+      await loggingOut.current;
     },
     [session?.id, end],
   );
@@ -196,7 +205,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!session) return;
     const tick = setInterval(() => {
       // A call counts as activity. So does a card in the Pi's slot: taking it out logs out.
-      if (inCall.current || (session.cardUid && isPanelConnected())) lastTouch.current = Date.now();
+      const cardThere = !!session.cardUid && isPanelConnected() && panelCard() === session.cardUid;
+      if (inCall.current || cardThere) lastTouch.current = Date.now();
+      // Saved now and then, so a restart doesn't think nobody was there.
+      if (cardThere && Date.now() - lastSaved.current > 5000) save(session.id);
       const left = IDLE_LOGOUT_SECONDS - Math.floor((Date.now() - lastTouch.current) / 1000);
       setSecondsLeft(Math.max(0, left));
       if (left <= 0) logout('timeout');
@@ -212,7 +224,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearInterval(again);
       back.remove();
     };
-  }, [session, logout, refresh]);
+  }, [session, logout, refresh, save]);
 
   // A new "Call me" reaches the kiosk at once (2026-12-05): the server sends a
   // tiny "ping" on this login's own channel when a message is saved (migration

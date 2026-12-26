@@ -2,7 +2,7 @@ import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { router, useLocalSearchParams } from 'expo-router';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
 import { usePanelConnected } from '@/lib/panel';
@@ -111,6 +111,7 @@ export default function CallScreen() {
   const offset = useRef(0); // server clock minus this phone's clock
   const startedAt = useRef(Date.now());
   const ending = useRef(false);
+  const left = useRef(false); // this screen has been closed
   // Conference: the "Add person" list.
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState<number | null>(null);
@@ -156,6 +157,7 @@ export default function CallScreen() {
       return;
     }
     callScreenOpen = true;
+    left.current = false;
     setInCall(true);
     (async () => {
       const { data, error } = await supabase.functions.invoke('start-call', {
@@ -171,11 +173,18 @@ export default function CallScreen() {
         setError(msg);
         return;
       }
+      // Pi: BACK was pressed while the call was starting. End it, or the parent's phone rings
+      // with nobody there.
+      if (Platform.OS === 'web' && left.current) {
+        await supabase.rpc('kiosk_end_call', { p_call_id: (data as Started).call_id, p_reason: 'hung_up' });
+        return;
+      }
       startedAt.current = Date.now();
       setCall(data as Started);
     })();
     return () => {
       callScreenOpen = false;
+      left.current = true;
       setInCall(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
