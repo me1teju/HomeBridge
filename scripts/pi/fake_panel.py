@@ -17,7 +17,8 @@ HELP = """
   Enter      OK
   Backspace  BACK
   S          service button
-  Q          quit (same as unplugging the panel)
+  U          unplug the panel / plug it back in
+  Q          quit
 """
 
 
@@ -40,12 +41,25 @@ def main():
     card = None
 
     def send(**msg):
+        if link is None:
+            if msg["ev"] != "state":
+                card_note = "(panel is unplugged: nothing sent)"
+                print(card_note, msg)
+            return
         link.sendall((json.dumps(msg, separators=(",", ":")) + "\n").encode())
         if msg["ev"] != "state":
             print("sent", msg)
 
     last_state = 0.0
+    unplugged = False
     while True:
+        if link is None and not unplugged:
+            try:
+                link, _ = server.accept()
+                last_state = 0.0
+                print("plugged in")
+            except socket.timeout:
+                pass
         if time.monotonic() - last_state >= 3:
             send(ev="state", fw="fake", card=card)
             last_state = time.monotonic()
@@ -75,6 +89,12 @@ def main():
                 send(ev="card_out")
             card = cards[1] if card == cards[0] else cards[0]
             send(ev="card_in", uid=card)
+        elif key.lower() == "u":
+            unplugged = not unplugged
+            if unplugged and link:
+                link.close()
+                link = None
+                print("unplugged")
         elif key.lower() == "q":
             return
 
