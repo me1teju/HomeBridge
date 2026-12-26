@@ -27,8 +27,12 @@ def main():
     if not cards or not all(re.fullmatch(r"[0-9A-F]{8}([0-9A-F]{6})?", c) for c in cards):
         sys.exit("Give a card number: 8 or 14 characters, 0-9 and A-F.")
 
-    server = socket.create_server(("127.0.0.1", 8766))
-    server.settimeout(0.5)
+    def listen():
+        s = socket.create_server(("127.0.0.1", 8766))
+        s.settimeout(0.5)
+        return s
+
+    server = listen()
     print("Waiting for the bridge...  (Ctrl+C to stop)")
     link = None
     while link is None:
@@ -41,19 +45,26 @@ def main():
     card = None
 
     def send(**msg):
+        nonlocal link
         if link is None:
             if msg["ev"] != "state":
                 card_note = "(panel is unplugged: nothing sent)"
                 print(card_note, msg)
             return
-        link.sendall((json.dumps(msg, separators=(",", ":")) + "\n").encode())
+        try:
+            link.sendall((json.dumps(msg, separators=(",", ":")) + "\n").encode())
+        except OSError:
+            link.close()
+            link = None  # the bridge went away: wait for it again
+            print("bridge disconnected, waiting...")
+            return
         if msg["ev"] != "state":
             print("sent", msg)
 
     last_state = 0.0
     unplugged = False
     while True:
-        if link is None and not unplugged:
+        if link is None and not unplugged:  # also after the bridge restarts
             try:
                 link, _ = server.accept()
                 last_state = 0.0
@@ -91,10 +102,15 @@ def main():
             send(ev="card_in", uid=card)
         elif key.lower() == "u":
             unplugged = not unplugged
-            if unplugged and link:
-                link.close()
-                link = None
+            if unplugged:
+                if link:
+                    link.close()
+                    link = None
+                server.close()  # like a real cable: nothing left to connect to
                 print("unplugged")
+            else:
+                server = listen()
+                print("plugging in...")
         elif key.lower() == "q":
             return
 
