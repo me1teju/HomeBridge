@@ -23,6 +23,12 @@ if [ ! -f "$dist/index.html" ] || [ ! -f "$dist/version.json" ]; then
   exit 1
 fi
 
+if ssh "$target" 'grep -q overlayroot=tmpfs /proc/cmdline'; then
+  echo "This Pi is read-only: the copy would be lost at the next restart." >&2
+  echo "First run on it: sudo bash ~/hello-bheta/bin/setup.sh --writable && sudo reboot" >&2
+  exit 1
+fi
+
 echo "Copying to $target ..."
 # The new files first. Old ones stay for now: a page that is still open may ask for them.
 tar -C "$dist" --exclude=./index.html --exclude=./version.json -cf - . |

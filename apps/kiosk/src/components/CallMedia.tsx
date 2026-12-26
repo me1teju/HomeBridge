@@ -16,7 +16,9 @@ import {
   type TrackPublication,
 } from 'livekit-client';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { panelRequired, usePanelConnected } from '@/lib/panel';
+import { usePanelMenu } from '@/lib/panelKeys';
 import { colors } from '@/lib/theme';
 
 export type CallMediaProps = {
@@ -30,13 +32,24 @@ export type CallMediaProps = {
   showControls?: boolean;
   /** Tapping the picture (not a button). */
   onTap?: () => void;
-  /** Phones only: height of the top bar, for the small self picture (ignored in the browser). */
+  /** Height of the top bar: the conference grid starts below it. */
   topBarHeight?: number;
   /** Phones only: names of family members whose connection is lost (never called in the browser). */
   onLostChange?: (names: string[]) => void;
+  /** Pi front panel: open the "Add person" list (undefined = nobody can be added now). */
+  onAddPerson?: () => void;
+  /** Pi front panel: something drawn over the call has the buttons. */
+  panelPaused?: boolean;
 };
 
-type Tile = { id: string; name: string; track: RemoteTrack | LocalVideoTrack };
+// Raspberry Pi: send a tall 3:4 picture. A webcam's wide one loses both sides on the family
+// member's phone, while the student's own preview still showed them. The browser cuts it out of
+// the middle, so the preview is exactly what is sent.
+const TALL = { width: 540, height: 720, frameRate: 24, aspectRatio: 3 / 4 };
+
+const BAR_HEIGHT = 113; // the row of buttons at the bottom
+
+type Tile = { id: string; who: string; name: string; track: RemoteTrack | LocalVideoTrack };
 
 export default function CallMedia({
   serverUrl,
@@ -47,16 +60,27 @@ export default function CallMedia({
   onHangUp,
   showControls = true,
   onTap,
+  topBarHeight = 0,
+  onAddPerson,
+  panelPaused,
 }: CallMediaProps) {
-  const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
+  const [room] = useState(
+    () =>
+      new Room({
+        adaptiveStream: true,
+        dynacast: true,
+        ...(panelRequired ? { videoCaptureDefaults: { resolution: TALL } } : null),
+      }),
+  );
   const [remotes, setRemotes] = useState<Tile[]>([]);
   const [self, setSelf] = useState<LocalVideoTrack | null>(null);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(video);
   const [problem, setProblem] = useState<string | null>(null);
   const [swappedWish, setSwappedWish] = useState(false); // true = my camera big, family small
-  // Audio calls: everyone else in the call (a circle + name each), and who is talking.
+  // Everyone else in the call, whose camera is off, and who is talking.
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [camsOff, setCamsOff] = useState<Set<string>>(new Set());
   const [speaking, setSpeaking] = useState<Set<string>>(new Set());
   // "Reconnecting…" / "<name>'s connection is weak…" (like the phone version).
   const [net, setNet] = useState<string | null>(null);
@@ -77,7 +101,7 @@ export default function CallMedia({
       } else if (track.source === Track.Source.Camera) {
         setRemotes((old) => [
           ...old.filter((t) => t.id !== pub.trackSid),
-          { id: pub.trackSid, name: p.name || p.identity, track },
+          { id: pub.trackSid, who: p.identity, name: p.name || p.identity, track },
         ]);
       }
     };
@@ -97,8 +121,11 @@ export default function CallMedia({
     const onGone = () => {
       if (!leaving.current) disconnectedRef.current();
     };
-    const onPeople = () =>
-      setPeople([...room.remoteParticipants.values()].map((p) => ({ id: p.identity, name: p.name || 'Family' })));
+    const onPeople = () => {
+      const all = [...room.remoteParticipants.values()];
+      setPeople(all.map((p) => ({ id: p.identity, name: p.name || 'Family' })));
+      setCamsOff(new Set(all.filter((p) => !p.isCameraEnabled).map((p) => p.identity)));
+    };
     const onSpeakers = (list: Participant[]) => setSpeaking(new Set(list.map((p) => p.identity)));
     const onNet = () => {
       if (room.state === ConnectionState.Reconnecting || room.state === ConnectionState.SignalReconnecting) {
@@ -119,6 +146,10 @@ export default function CallMedia({
       .on(RoomEvent.ParticipantDisconnected, onPeople)
       .on(RoomEvent.ParticipantNameChanged, onPeople)
       .on(RoomEvent.Connected, onPeople)
+      .on(RoomEvent.TrackMuted, onPeople)
+      .on(RoomEvent.TrackUnmuted, onPeople)
+      .on(RoomEvent.TrackSubscribed, onPeople)
+      .on(RoomEvent.TrackUnsubscribed, onPeople)
       .on(RoomEvent.ActiveSpeakersChanged, onSpeakers)
       .on(RoomEvent.ConnectionStateChanged, onNet)
       .on(RoomEvent.ConnectionQualityChanged, onNet)
@@ -155,39 +186,90 @@ export default function CallMedia({
     setCamOn(!camOn);
   }
 
-  const cols = remotes.length <= 2 ? 1 : 2;
-  const rows: Tile[][] = [];
-  for (let i = 0; i < remotes.length; i += cols) rows.push(remotes.slice(i, i + cols));
-
   // Tap the small picture: the student's own camera goes big and the family
   // member's goes small (tap again to swap back). Like the phone version.
   // Only in a 1-to-1 video call; a conference keeps its grid.
   const showSelf = video && !!self && camOn;
-  const swapped = swappedWish && showSelf && remotes.length === 1;
+  const conference = video && people.length > 1;
+  const canSwap = showSelf && !conference && remotes.length === 1;
+  const swapped = swappedWish && canSwap;
+
+  // Pi: the small picture is tall too, and big enough to check from a metre away.
+  const { width, height } = useWindowDimensions();
+  const selfWidth = Math.round(Math.min(200, width * 0.26, height * 0.185));
+  const selfSize = panelRequired ? { width: selfWidth, height: Math.round((selfWidth * 4) / 3), bottom: 160 } : null;
+
+  // Pi front panel: UP / DOWN along the row of buttons, OK presses, BACK ends the call.
+  // Swapping comes first: harmless if OK is pressed without looking.
+  const panel = usePanelConnected();
+  const focus = usePanelMenu(
+    panelPaused
+      ? []
+      : [
+          ...(canSwap ? [{ id: 'swap', press: () => setSwappedWish(!swappedWish) }] : []),
+          { id: 'mic', press: toggleMic },
+          { id: 'end', press: onHangUp },
+          ...(video ? [{ id: 'cam', press: toggleCam }] : []),
+          ...(onAddPerson ? [{ id: 'add', press: onAddPerson }] : []),
+        ],
+    panelPaused ? undefined : onHangUp,
+  );
+
+  // Conference: everyone in one grid, me included (like WhatsApp), between the top bar and the
+  // buttons so nobody is hidden. All squares are equal; cameras are mostly tall, so take the
+  // number of columns whose squares come closest to 3:4.
+  const everyone = [
+    ...people.map((p) => ({
+      ...p,
+      track: camsOff.has(p.id) ? undefined : remotes.find((t) => t.who === p.id)?.track,
+      mine: false,
+    })),
+    { id: 'me', name: 'You', track: (showSelf && self) || undefined, mine: true },
+  ];
+  const gridHeight = Math.max(1, height - topBarHeight - BAR_HEIGHT);
+  const offBy = (c: number) => Math.abs(Math.log(width / c / (gridHeight / Math.ceil(everyone.length / c)) / 0.75));
+  const cols = everyone.map((_, i) => i + 1).reduce((best, c) => (offBy(c) < offBy(best) ? c : best));
+  const rows: (typeof everyone)[] = [];
+  for (let i = 0; i < everyone.length; i += cols) rows.push(everyone.slice(i, i + cols));
 
   return (
     <Pressable style={styles.box} onPress={onTap}>
-      {swapped ? (
+      {conference ? (
+        <View style={[styles.fill, { paddingTop: topBarHeight, paddingBottom: BAR_HEIGHT }]}>
+          {rows.map((row) => (
+            <View key={row[0].id} style={styles.gridRow}>
+              {row.map((p) => (
+                <View
+                  key={p.id}
+                  style={[styles.gridCell, { width: `${100 / cols}%` }, speaking.has(p.id) && styles.gridSpeaking]}>
+                  {p.track ? (
+                    <VideoBox track={p.track} mirror={p.mine} />
+                  ) : (
+                    <View style={[styles.fill, styles.center]}>
+                      <View style={[styles.avatar, styles.avatarMid]}>
+                        <Text style={[styles.avatarText, { fontSize: 38 }]}>{p.name.slice(0, 1).toUpperCase()}</Text>
+                      </View>
+                      <MaterialIcons name="videocam-off" size={24} color="#dfe7ff" style={{ marginTop: 8 }} />
+                    </View>
+                  )}
+                  <Text style={styles.gridName}>{p.name}</Text>
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>
+      ) : swapped ? (
         <>
           <View style={styles.fill}>
-            <VideoBox track={self!} mirror />
+            <VideoBox track={self!} mirror whole={panelRequired} />
           </View>
-          <Pressable style={styles.self} onPress={() => setSwappedWish(false)}>
+          <Pressable style={[styles.self, selfSize]} onPress={() => setSwappedWish(false)}>
             <VideoBox track={remotes[0].track} />
           </Pressable>
         </>
       ) : video && remotes.length > 0 ? (
         <View style={styles.fill}>
-          {rows.map((row, r) => (
-            <View key={r} style={styles.gridRow}>
-              {row.map((t) => (
-                <View key={t.id} style={styles.gridCell}>
-                  <VideoBox track={t.track} />
-                  {remotes.length > 1 ? <Text style={styles.gridName}>{t.name}</Text> : null}
-                </View>
-              ))}
-            </View>
-          ))}
+          <VideoBox track={remotes[0].track} />
         </View>
       ) : !video && people.length > 0 ? (
         // Audio call: a circle + name for each person (green ring while talking), like the phone.
@@ -219,8 +301,8 @@ export default function CallMedia({
       )}
 
       {/* My own camera, small, bottom right (tap it to make it big) */}
-      {showSelf && !swapped ? (
-        <Pressable style={styles.self} onPress={() => setSwappedWish(true)}>
+      {showSelf && !swapped && !conference ? (
+        <Pressable style={[styles.self, selfSize]} onPress={() => setSwappedWish(true)}>
           <VideoBox track={self!} mirror />
         </Pressable>
       ) : null}
@@ -233,10 +315,22 @@ export default function CallMedia({
         </View>
       ) : null}
 
-      {/* Buttons: mute, end (in the middle), camera */}
+      {/* Buttons: mute, end (in the middle), camera. With a front panel also swap and add person. */}
       <View style={[styles.bar, !showControls && { opacity: 0 }]} pointerEvents={showControls ? 'auto' : 'none'}>
-        <Round icon={micOn ? 'mic' : 'mic-off'} label={micOn ? 'Mute' : 'Unmute'} off={!micOn} onPress={toggleMic} />
-        <Pressable style={({ pressed }) => [styles.end, pressed && { opacity: 0.7 }]} onPress={onHangUp}>
+        {panel && canSwap ? (
+          <Round icon="swap-horiz" label="Swap view" onPress={() => setSwappedWish(!swappedWish)} focus={focus('swap')} />
+        ) : null}
+        <Round
+          icon={micOn ? 'mic' : 'mic-off'}
+          label={micOn ? 'Mute' : 'Unmute'}
+          off={!micOn}
+          onPress={toggleMic}
+          focus={focus('mic')}
+        />
+        <Pressable
+          ref={focus('end').ref}
+          style={({ pressed }) => [styles.end, focus('end').style, pressed && { opacity: 0.7 }]}
+          onPress={onHangUp}>
           <MaterialIcons name="call-end" size={34} color="#fff" />
         </Pressable>
         {video ? (
@@ -245,7 +339,11 @@ export default function CallMedia({
             label={camOn ? 'Camera' : 'Camera off'}
             off={!camOn}
             onPress={toggleCam}
+            focus={focus('cam')}
           />
+        ) : null}
+        {panel && onAddPerson ? (
+          <Round icon="person-add" label="Add person" onPress={onAddPerson} focus={focus('add')} />
         ) : null}
       </View>
     </Pressable>
@@ -253,7 +351,16 @@ export default function CallMedia({
 }
 
 // One video, drawn with the browser's own <video> element (inside a View, which is a <div> on the web).
-function VideoBox({ track, mirror }: { track: RemoteTrack | LocalVideoTrack; mirror?: boolean }) {
+// whole = show all of the picture (bars at the sides) instead of filling the box.
+function VideoBox({
+  track,
+  mirror,
+  whole,
+}: {
+  track: RemoteTrack | LocalVideoTrack;
+  mirror?: boolean;
+  whole?: boolean;
+}) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => {
     const box = ref.current as unknown as HTMLElement | null;
@@ -261,14 +368,14 @@ function VideoBox({ track, mirror }: { track: RemoteTrack | LocalVideoTrack; mir
     const el = track.attach();
     el.style.width = '100%';
     el.style.height = '100%';
-    el.style.objectFit = 'cover';
+    el.style.objectFit = whole ? 'contain' : 'cover';
     if (mirror) el.style.transform = 'scaleX(-1)';
     box.appendChild(el);
     return () => {
       track.detach(el);
       el.remove();
     };
-  }, [track, mirror]);
+  }, [track, mirror, whole]);
   return <View ref={ref} style={styles.fill} />;
 }
 
@@ -277,15 +384,17 @@ function Round({
   label,
   onPress,
   off,
+  focus,
 }: {
   icon: keyof typeof MaterialIcons.glyphMap;
   label: string;
   onPress: () => void;
   off?: boolean;
+  focus?: ReturnType<ReturnType<typeof usePanelMenu>>;
 }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.roundWrap, pressed && { opacity: 0.6 }]}>
-      <View style={[styles.round, off && styles.roundOff]}>
+    <Pressable ref={focus?.ref} onPress={onPress} style={({ pressed }) => [styles.roundWrap, pressed && { opacity: 0.6 }]}>
+      <View style={[styles.round, off && styles.roundOff, focus?.style]}>
         <MaterialIcons name={icon} size={28} color={off ? colors.text : '#fff'} />
       </View>
       <Text style={styles.roundLabel}>{label}</Text>
@@ -297,8 +406,9 @@ const styles = StyleSheet.create({
   box: { flex: 1, backgroundColor: '#1b2a41' },
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
-  gridRow: { flex: 1, flexDirection: 'row' },
-  gridCell: { flex: 1, borderWidth: 1, borderColor: '#1b2a41', overflow: 'hidden' },
+  gridRow: { flex: 1, flexDirection: 'row', justifyContent: 'center' },
+  gridCell: { borderWidth: 3, borderColor: '#1b2a41', borderRadius: 10, overflow: 'hidden' },
+  gridSpeaking: { borderColor: '#4ade80' },
   gridName: {
     position: 'absolute',
     left: 8,
@@ -373,7 +483,7 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
-  roundWrap: { alignItems: 'center', width: 70 },
+  roundWrap: { alignItems: 'center', minWidth: 70 },
   round: {
     width: 58,
     height: 58,

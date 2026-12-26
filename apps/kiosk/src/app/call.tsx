@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
-import { usePanelConnected } from '@/lib/panel';
-import { highlight, usePanelKeys } from '@/lib/panelKeys';
+import { panelRequired, usePanelConnected } from '@/lib/panel';
+import { highlight, usePanelKeys, usePanelMenu } from '@/lib/panelKeys';
 import { useSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
@@ -17,7 +17,8 @@ import { colors } from '@/lib/theme';
 
 const LOW_BALANCE = 20; // spec: warn at 20 tokens
 const RING_SECONDS = 45; // must match bill_all_calls(): missed after 45 seconds of ringing
-const MAX_FAMILY_IN_CALL = 3; // must match c_max_parents in kiosk_add_to_call(): student + 3 = 4 people
+// Not more than c_max_parents (3) in kiosk_add_to_call(). The Pi stops at 2, so that one Pi can run two kiosks.
+const MAX_FAMILY_IN_CALL = panelRequired ? 2 : 3;
 const POLL_MS = 2000;
 
 type Started = {
@@ -318,12 +319,13 @@ export default function CallScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over]);
 
-  // Pi front panel: BACK ends the call. On the "can't call" and "call ended" screens, OK too.
+  // Pi front panel. During the call, CallMedia (browser version) handles the buttons.
+  // On the "can't call" and "call ended" screens OK or BACK leaves; BACK also stops a call that is starting.
   const panel = usePanelConnected();
   usePanelKeys((key) => {
     if (error || over) {
       if (key === 'ok' || key === 'back') goHome();
-    } else if (key === 'back') pressEnd();
+    } else if (key === 'back' && !call) pressEnd();
   });
 
   // ---- Screens ----
@@ -410,6 +412,15 @@ export default function CallScreen() {
         showControls={showControls}
         onTap={() => setShowControls((v) => !v)}
         topBarHeight={topBarHeight}
+        onAddPerson={
+          addable.length > 0
+            ? () => {
+                setAddError(null);
+                setPicking(true);
+              }
+            : undefined
+        }
+        panelPaused={picking}
       />
 
       {/* Top bar: who, time, balance */}
@@ -436,7 +447,7 @@ export default function CallScreen() {
             ? `${call.call_type === 'video' ? 'Video' : 'Audio'} call · ${clock(talkSecs)}`
             : `Ringing… ${clock(Math.ceil(ringLeft))} left`}
         </Text>
-        {panel ? <Text style={styles.state}>Use the handset. Press BACK to end.</Text> : null}
+        {panel ? <Text style={styles.state}>Use the handset. UP and DOWN choose a button, OK presses it, BACK ends the call.</Text> : null}
         {/* 1-to-1, still ringing: the family member is on another call right now */}
         {!connected && !conference && people[0]?.state === 'ringing' && people[0]?.on_other_call ? (
           <Text style={styles.warning}>{people[0].name} is on another call right now. Still ringing…</Text>
@@ -473,38 +484,82 @@ export default function CallScreen() {
 
       {/* "Add person": the student's other contacts */}
       {picking ? (
-        <View style={styles.pickerBack}>
-          <View style={styles.picker}>
-            <Text style={styles.pickerTitle}>Add someone to this call</Text>
-            {/* Each family member has their own meter: base_rate a minute from the moment they join
-                (server: charge_due_minutes). rate = all meters together right now. */}
-            <Text style={styles.pickerSub}>
-              {freeCall
-                ? 'This call is free, also for everyone you add.'
-                : `Each person costs ${tokens(status?.base_rate ?? status?.rate ?? 0)} tokens a minute, counted from the moment they answer. Now the call costs ${tokens(status?.rate ?? 0)} tokens a minute; with one more person it costs ${tokens((status?.rate ?? 0) + (status?.base_rate ?? status?.rate ?? 0))} tokens a minute.`}
-            </Text>
-            {addable.map((c) => (
-              <Pressable
-                key={c.slot}
-                disabled={adding !== null}
-                onPress={() => addPerson(c.slot)}
-                style={({ pressed }) => [styles.pickRow, (pressed || adding === c.slot) && { opacity: 0.6 }]}>
-                <View style={styles.pickAvatar}>
-                  <Text style={styles.pickAvatarText}>{c.name.slice(0, 1).toUpperCase()}</Text>
-                </View>
-                <Text style={styles.pickName}>{c.name}</Text>
-                {adding === c.slot ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.pickCall}>Call</Text>}
-              </Pressable>
-            ))}
-            {addError ? <Text style={styles.pickError}>{addError}</Text> : null}
-            <Pressable style={styles.pickCancel} onPress={() => setPicking(false)} disabled={adding !== null}>
-              <Text style={styles.pickCancelText}>Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
+        <AddPerson
+          people={addable}
+          price={
+            freeCall
+              ? 'This call is free, also for everyone you add.'
+              : `Each person costs ${tokens(status?.base_rate ?? status?.rate ?? 0)} tokens a minute, counted from the moment they answer. Now the call costs ${tokens(status?.rate ?? 0)} tokens a minute; with one more person it costs ${tokens((status?.rate ?? 0) + (status?.base_rate ?? status?.rate ?? 0))} tokens a minute.`
+          }
+          adding={adding}
+          error={addError}
+          onAdd={addPerson}
+          onCancel={() => setPicking(false)}
+        />
       ) : null}
+    </View>
+  );
+}
 
-
+// "Add person": the student's other contacts. On the Pi, UP / DOWN and OK work here too, BACK closes it.
+function AddPerson({
+  people,
+  price,
+  adding,
+  error,
+  onAdd,
+  onCancel,
+}: {
+  people: { slot: number; name: string }[];
+  price: string;
+  adding: number | null; // the one being called right now
+  error: string | null;
+  onAdd: (slot: number) => void;
+  onCancel: () => void;
+}) {
+  const focus = usePanelMenu(
+    adding !== null
+      ? []
+      : [
+          ...people.map((c) => ({ id: `${c.slot}`, press: () => onAdd(c.slot) })),
+          { id: 'cancel', press: onCancel },
+        ],
+    adding !== null ? undefined : onCancel,
+  );
+  return (
+    <View style={styles.pickerBack}>
+      <View style={styles.picker}>
+        <Text style={styles.pickerTitle}>Add someone to this call</Text>
+        {/* Each family member has their own meter: base_rate a minute from the moment they join
+            (server: charge_due_minutes). rate = all meters together right now. */}
+        <Text style={styles.pickerSub}>{price}</Text>
+        {people.map((c) => (
+          <Pressable
+            key={c.slot}
+            ref={focus(`${c.slot}`).ref}
+            disabled={adding !== null}
+            onPress={() => onAdd(c.slot)}
+            style={({ pressed }) => [
+              styles.pickRow,
+              focus(`${c.slot}`).style,
+              (pressed || adding === c.slot) && { opacity: 0.6 },
+            ]}>
+            <View style={styles.pickAvatar}>
+              <Text style={styles.pickAvatarText}>{c.name.slice(0, 1).toUpperCase()}</Text>
+            </View>
+            <Text style={styles.pickName}>{c.name}</Text>
+            {adding === c.slot ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.pickCall}>Call</Text>}
+          </Pressable>
+        ))}
+        {error ? <Text style={styles.pickError}>{error}</Text> : null}
+        <Pressable
+          ref={focus('cancel').ref}
+          style={[styles.pickCancel, focus('cancel').style]}
+          onPress={onCancel}
+          disabled={adding !== null}>
+          <Text style={styles.pickCancelText}>Cancel</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }

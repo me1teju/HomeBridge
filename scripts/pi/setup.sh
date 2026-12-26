@@ -4,6 +4,10 @@
 #
 #   sudo bash ~/hello-bheta/bin/setup.sh             set up, then restart the Pi
 #   sudo bash ~/hello-bheta/bin/setup.sh --desktop   go back to the normal desktop
+#   sudo bash ~/hello-bheta/bin/setup.sh --readonly  survive power cuts: system changes are forgotten
+#   sudo bash ~/hello-bheta/bin/setup.sh --writable  undo that, before updating. Restart after each.
+#
+# --readonly needs a third partition labelled "kioskdata" on the card: it keeps the pairing.
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] ||
@@ -21,6 +25,44 @@ use_session() {
   sed -i "s/^autologin-session=.*/autologin-session=$1/" "$lightdm"
 }
 
+data=/var/lib/hello-bheta
+boot=/boot/firmware
+overlay="overlayroot=tmpfs:recurse=0" # recurse=0: the data partition stays writable
+locked() { grep -q "overlayroot=tmpfs" /proc/cmdline; }
+
+if [ "${1:-}" = "--writable" ]; then
+  mount -o remount,rw "$boot"
+  sed -i "s/$overlay //" "$boot/cmdline.txt"
+  # Under the overlay the real system is here; without it, it is just /etc.
+  real=""
+  if locked; then real=/media/root-ro; mount -o remount,rw "$real"; fi
+  sed -i "\#[[:space:]]${boot}[[:space:]]#s/defaults,ro/defaults/" "$real/etc/fstab"
+  sync
+  if [ -n "$real" ]; then mount -o remount,ro "$real" || true; fi
+  echo "Done. Restart with: sudo reboot   (read-only is then off)"
+  exit 0
+fi
+if locked; then
+  echo "This Pi is read-only, so changes would be lost. First: sudo bash $0 --writable, then restart." >&2
+  exit 1
+fi
+
+if [ "${1:-}" = "--readonly" ]; then
+  mountpoint -q "$data" && [ -d "$data/chromium-profile" ] ||
+    { echo "The pairing is not on the data partition yet. Run setup.sh and restart first." >&2; exit 1; }
+  apt-get install -y overlayroot
+  # Spare memory stays in RAM: a swap file cannot live on a read-only system.
+  mkdir -p /etc/rpi/swap.conf.d
+  printf '[Main]\nMechanism=zram\n' >/etc/rpi/swap.conf.d/hello-bheta.conf
+  # Nightly updates would only fill the memory and then be forgotten.
+  systemctl mask apt-daily.timer apt-daily-upgrade.timer man-db.timer
+  sed -i "\#[[:space:]]${boot}[[:space:]]#s/defaults\([[:space:]]\)/defaults,ro\1/" /etc/fstab
+  grep -q "overlayroot=" "$boot/cmdline.txt" || sed -i "1s/^/$overlay /" "$boot/cmdline.txt"
+  sync
+  echo "Done. Restart with: sudo reboot"
+  exit 0
+fi
+
 if [ "${1:-}" = "--desktop" ]; then
   use_session rpd-labwc
   echo "Done. Restart the Pi to get the normal desktop."
@@ -30,6 +72,28 @@ fi
 
 echo "1/6 Programs"
 apt-get install -y chromium python3-serial python3-websockets curl
+
+# The pairing lives on its own partition, so it can stay writable when the rest is read-only.
+if blkid -L kioskdata >/dev/null; then
+  mkdir -p "$data"
+  grep -q "^LABEL=kioskdata " /etc/fstab ||
+    echo "LABEL=kioskdata $data ext4 defaults,noatime,data=journal,nofail 0 2" >>/etc/fstab
+  mountpoint -q "$data" || mount "$data"
+  chown "$user:" "$data"
+  old="$home/hello-bheta/chromium-profile"
+  if [ -d "$old" ] && [ ! -d "$data/chromium-profile" ]; then
+    echo "Moving the pairing to the data partition"
+    pkill -f /usr/local/bin/hello-bheta-kiosk || true
+    pkill -u "$user" chromium || true
+    sleep 5
+    rm -rf "$data/moving"
+    cp -a "$old" "$data/moving"
+    sync
+    mv "$data/moving" "$data/chromium-profile"
+    sync
+    mv "$old" "$old.old"
+  fi
+fi
 
 echo "2/6 Web page and front panel services"
 service() { # name, description, command
@@ -91,15 +155,36 @@ echo "4/6 The browser, restarted if it ever closes"
 cat >/usr/local/bin/hello-bheta-kiosk <<'EOF'
 #!/bin/sh
 profile="$HOME/hello-bheta/chromium-profile"
-# The screen at 1920x1080 is enough for the kiosk and lighter for the Pi.
+# On a split card the pairing is on the data partition.
+if mountpoint -q /var/lib/hello-bheta; then profile=/var/lib/hello-bheta/chromium-profile; fi
+# 1920x1080 is enough for the kiosk and lighter than 4K. Not 1280x720: with that signal on the HDMI
+# cable, the Pi's 5 GHz Wi-Fi stalled for seconds and calls lagged (measured on channel 40).
 wlr-randr --output HDMI-A-1 --mode 1920x1080 >/dev/null 2>&1
 until curl -fs -o /dev/null http://localhost:8080/; do sleep 1; done
+
+# A crashed page (for example when the memory is full) leaves the browser open but dead. A living
+# page is always linked to the front panel bridge: no link for 40 seconds = restart the browser.
+(
+  misses=0
+  while sleep 10; do
+    if [ -n "$(ss -Hltn 'sport = :8765')" ] && [ -z "$(ss -Htn state established 'sport = :8765')" ]; then
+      misses=$((misses + 1))
+    else
+      misses=0
+    fi
+    if [ "$misses" -ge 4 ]; then
+      pkill -o chromium
+      misses=0
+    fi
+  done
+) &
+
 while true; do
   # After a power cut: forget the old lock and do not offer to "restore pages".
   rm -f "$profile"/Singleton*
   sed -i 's/"exit_type":"[^"]*"/"exit_type":"Normal"/' "$profile/Default/Preferences" 2>/dev/null
   chromium --kiosk --user-data-dir="$profile" --ozone-platform=wayland \
-    --password-store=basic --no-first-run --noerrdialogs --disable-infobars \
+    --password-store=basic --disk-cache-dir=/tmp/hb-cache --no-first-run --noerrdialogs --disable-infobars \
     --hide-crash-restore-bubble --autoplay-policy=no-user-gesture-required \
     http://localhost:8080/ >/dev/null 2>&1
   sleep 2
