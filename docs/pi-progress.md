@@ -18,7 +18,7 @@ Branch: `feature/pi-kiosk` (from `main`).
 - Step 0.6 DONE (2026-12-26): all laptop checks passed with the fake panel, incl. blocked card on swap. Files: `scripts/pi/` (bridge, fake panel, test) and kiosk web "Pi mode".
 - Step 0.7 DONE (2026-12-26): all laptop checks passed. To repeat: `scripts/pi/build-web.sh`, then `serve.py`, `panel_bridge.py --port socket://127.0.0.1:8766`, `fake_panel.py`, Chrome kiosk with its own profile on http://localhost:8080.
 - Step 0.8 DONE (2026-12-26): Wi-Fi off mid-call, Chrome killed mid-call, and kiosk unpaired then re-paired by buttons all passed.
-- Phase 0C (2026-12-26): typecheck, Android export, ESP32 build, shellcheck, bridge tests pass; independent review done and its findings fixed. Short retest of the fixes (laptop + Wokwi) pending.
+- Phase 0C (2026-12-26): typecheck, Android export, ESP32 build, shellcheck, bridge tests pass; independent review done and its findings fixed. Retest of the fixes (laptop + Wokwi) PASSED. READY FOR HARDWARE; wait for the owner to say "go" (Phase 1).
 - Before merging or any phone update: test a phone kiosk (`docs/phone-test-checklist.md`), because shared screens changed.
 - Not built yet: choosing camera/mic by name (5.3), `setup.sh`, `deploy.sh` (must keep old `_expo` files, web async routes).
 - Still to do: choose the USB sound card and camera by name (step 5.3).
@@ -29,4 +29,5 @@ Branch: `feature/pi-kiosk` (from `main`).
 - Both repos cloned, then the two `git config` settings above.
 - `apps/kiosk/.env` (copy by pen drive), then `npm ci` in `apps/kiosk`.
 - Run: `npx expo start --web` in `apps/kiosk`.
+- Python 3 with `pip install pyserial websockets`; `shellcheck` (scoop); the Wokwi add-on and its licence.
 - ESP32 (first laptop): `arduino-cli` with `esp32:esp32` 4.0.0 and MFRC522 1.4.12 is installed. Its settings use drive `X:`; after a restart run `subst X: "%USERPROFILE%"`.
