@@ -40,3 +40,4 @@ Thumbs.db
 /.playwright-mcp/
 # Gradle output of our own native modules (local compile checks)
 /apps/*/modules/*/android/build/
+dist-pi/

@@ -28,6 +28,11 @@ web page say to each other. Change all three together with this file.
 - The bridge drops lines that are not valid JSON or do not match the tables above
   (the ESP32 also prints start-up text when it boots).
 
+## Web page to bridge
+
+`{"cmd":"restart"}` ("Restart kiosk" on the service screen). Nothing else is accepted, and the
+bridge only restarts the computer when started with `--allow-restart` (on the Pi).
+
 ## Who decides what
 
 - The ESP32 reports only. It holds no secrets and never goes online.

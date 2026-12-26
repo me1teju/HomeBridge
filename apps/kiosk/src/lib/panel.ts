@@ -11,7 +11,14 @@ const RETRY_MS = 2000;
 let connected = false;
 let card: string | null = null;
 const listeners = new Set<() => void>();
-const keyListeners = new Set<(key: PanelKey) => void>();
+type KeyListener = (key: PanelKey) => void;
+const keyListeners = new Set<KeyListener>(); // screens
+const topListeners = new Set<KeyListener>(); // things drawn over the screens: they get the keys first
+const serviceListeners = new Set<() => void>();
+let link: WebSocket | null = null;
+
+/** True in the Pi build (scripts/pi/build-web.sh): no panel then means "Out of order". */
+export const panelRequired = process.env.EXPO_PUBLIC_PI_KIOSK === '1';
 
 function update(nextConnected: boolean, nextCard: string | null) {
   if (nextConnected === connected && nextCard === card) return;
@@ -22,6 +29,7 @@ function update(nextConnected: boolean, nextCard: string | null) {
 
 function open() {
   const socket = new WebSocket(URL);
+  link = socket;
   socket.onmessage = (e) => {
     let msg: { ev?: string; connected?: boolean; card?: string | null; uid?: string; k?: PanelKey };
     try {
@@ -33,7 +41,11 @@ function open() {
     else if (msg.ev === 'state') update(true, msg.card ?? null);
     else if (msg.ev === 'card_in') update(true, msg.uid ?? null);
     else if (msg.ev === 'card_out') update(true, null);
-    else if (msg.ev === 'key' && msg.k) keyListeners.forEach((l) => l(msg.k as PanelKey));
+    else if (msg.ev === 'key' && msg.k === 'service') serviceListeners.forEach((l) => l());
+    else if (msg.ev === 'key' && msg.k) {
+      const key = msg.k;
+      [...(topListeners.size ? topListeners : keyListeners)].forEach((l) => l(key));
+    }
   };
   socket.onclose = () => {
     update(false, null);
@@ -57,11 +69,24 @@ export function onPanelChange(listener: () => void): () => void {
   };
 }
 
-export function onPanelKey(listener: (key: PanelKey) => void): () => void {
-  keyListeners.add(listener);
+export function onPanelKey(listener: KeyListener, onTop = false): () => void {
+  const set = onTop ? topListeners : keyListeners;
+  set.add(listener);
   return () => {
-    keyListeners.delete(listener);
+    set.delete(listener);
   };
+}
+
+export function onServiceKey(listener: () => void): () => void {
+  serviceListeners.add(listener);
+  return () => {
+    serviceListeners.delete(listener);
+  };
+}
+
+/** Ask the Pi (through the bridge) to restart. */
+export function restartKiosk() {
+  if (link?.readyState === WebSocket.OPEN) link.send(JSON.stringify({ cmd: 'restart' }));
 }
 
 export function usePanelConnected(): boolean {

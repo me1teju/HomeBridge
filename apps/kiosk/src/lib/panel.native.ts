@@ -8,7 +8,13 @@ export function onPanelChange(_listener: () => void): () => void {
   return () => {};
 }
 
-export function onPanelKey(_listener: (key: PanelKey) => void): () => void {
+export const panelRequired = false;
+export function restartKiosk() {}
+export function onServiceKey(_listener: () => void): () => void {
+  return () => {};
+}
+
+export function onPanelKey(_listener: (key: PanelKey) => void, _onTop = false): () => void {
   return () => {};
 }
 

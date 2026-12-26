@@ -26,15 +26,23 @@ export function usePanelKeys(handle: (key: PanelKey) => void) {
   );
 }
 
-/** A highlighted list. `items` = what OK does for each, top to bottom. */
-export function usePanelMenu(items: { id: string; press: () => void }[], onBack?: () => void) {
+/** Panel buttons for something drawn over the screens: it gets them instead of the screen. */
+export function useOverlayKeys(handle: (key: PanelKey) => void) {
+  const latest = useRef(handle);
+  latest.current = handle;
+  useEffect(() => onPanelKey((key) => latest.current(key), true), []);
+}
+
+type Item = { id: string; press: () => void };
+
+function useMenu(items: Item[], onBack: (() => void) | undefined, useKeys: (handle: (key: PanelKey) => void) => void) {
   const connected = usePanelConnected();
   const [chosen, setChosen] = useState<string | null>(null);
   // By name, so the highlight stays put when the list changes (e.g. a button goes grey).
   const index = Math.max(0, items.findIndex((i) => i.id === chosen));
   const selected = connected ? (items[index]?.id ?? null) : null;
 
-  usePanelKeys((key) => {
+  useKeys((key) => {
     if (key === 'up' && items.length) setChosen(items[(index - 1 + items.length) % items.length].id);
     else if (key === 'down' && items.length) setChosen(items[(index + 1) % items.length].id);
     else if (key === 'ok') items[index]?.press();
@@ -51,4 +59,14 @@ export function usePanelMenu(items: { id: string; press: () => void }[], onBack?
     ref: id === selected ? node : undefined,
     style: id === selected ? highlight : null,
   });
+}
+
+/** A highlighted list on a screen. `items` = what OK does for each, top to bottom. */
+export function usePanelMenu(items: Item[], onBack?: () => void) {
+  return useMenu(items, onBack, usePanelKeys);
+}
+
+/** The same, for something drawn over the screens. */
+export function useOverlayMenu(items: Item[], onBack?: () => void) {
+  return useMenu(items, onBack, useOverlayKeys);
 }

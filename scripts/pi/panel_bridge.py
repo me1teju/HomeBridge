@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import json
 import re
+import subprocess
 import time
 
 import serial
@@ -53,7 +54,8 @@ def parse(line: str):
 
 
 class Bridge:
-    def __init__(self):
+    def __init__(self, allow_restart=False):
+        self.allow_restart = allow_restart
         self.clients = set()
         self.connected = False
         self.state = None
@@ -83,13 +85,26 @@ class Bridge:
             self.state = {**self.state, "card": None}
         self.send(msg)
 
+    def command(self, message):
+        """The only thing the page may ask for: restart the Pi."""
+        try:
+            wanted = json.loads(message) == {"cmd": "restart"}
+        except (ValueError, RecursionError):
+            return
+        if not wanted:
+            return
+        print("restart requested", flush=True)
+        if self.allow_restart:
+            subprocess.run(["sudo", "-n", "systemctl", "reboot"], check=False)
+
     async def client(self, ws):
         try:
             await ws.send(json.dumps({"ev": "panel", "connected": self.connected}))
             if self.state:
                 await ws.send(json.dumps(self.state))
             self.clients.add(ws)
-            await ws.wait_closed()
+            async for message in ws:
+                self.command(message)
         except ConnectionClosed:
             pass
         finally:
@@ -148,8 +163,9 @@ def local_origins():
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="serial port or pyserial URL (default: find by USB ID)")
+    parser.add_argument("--allow-restart", action="store_true", help="on the Pi: let the page restart it")
     args = parser.parse_args()
-    bridge = Bridge()
+    bridge = Bridge(args.allow_restart)
     async with serve(bridge.client, "127.0.0.1", 8765, origins=local_origins()):
         print("bridge ready on ws://127.0.0.1:8765", flush=True)
         await read_panel(bridge, args.port)

@@ -7,6 +7,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { CardLoginProvider } from '@/components/CardLogin';
 import { LockdownOverlays, SecretTap, SetupWifiButton } from '@/components/Lockdown';
 import { NoticeBanner } from '@/components/NoticeBanner';
+import { PiService } from '@/components/PiService';
 import { Button } from '@/components/ui';
 import { KioskProvider, useKiosk } from '@/lib/kiosk';
 import { LockdownProvider, useLockdown } from '@/lib/lockdown';
@@ -129,6 +130,8 @@ export default function RootLayout() {
               {/* A parent's "Call me": banner on every screen, also during a call */}
               <NoticeBanner />
               <LockdownOverlays />
+              {/* Raspberry Pi: service screen and "Out of order" (nothing on phones) */}
+              <PiService />
               <StatusBar style="dark" />
             </CardLoginProvider>
           </SessionProvider>

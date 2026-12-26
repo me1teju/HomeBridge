@@ -4,7 +4,10 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 // the same as the parent app's screens.
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SetupWifiButton } from '@/components/Lockdown';
+import { DigitEntry } from '@/components/DigitEntry';
 import { Button, Message } from '@/components/ui';
+import { usePanelConnected } from '@/lib/panel';
+import { usePanelKeys } from '@/lib/panelKeys';
 import { useKiosk } from '@/lib/kiosk';
 import { colors, radius } from '@/lib/theme';
 
@@ -16,11 +19,14 @@ export default function SetupScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function onRegister() {
-    if (code.length !== 8 || busy) return;
+  // Pi front panel: the code is put in with the buttons.
+  const panel = usePanelConnected();
+
+  async function onRegister(entered = code) {
+    if (entered.length !== 8 || busy) return;
     setBusy(true);
     setError(null);
-    const err = await pair(code);
+    const err = await pair(entered);
     setBusy(false);
     if (err) setError(err);
     // On success the app switches to the student login screen by itself.
@@ -38,21 +44,27 @@ export default function SetupScreen() {
           Ask a super user to open this kiosk in the Super app and tap "Make pairing code". Type the 8-digit code
           below.
         </Text>
-        <TextInput
-          style={styles.input}
-          value={code.length > 4 ? `${code.slice(0, 4)} ${code.slice(4)}` : code}
-          onChangeText={(t) => setCode(t.replace(/[^0-9]/g, '').slice(0, 8))}
-          placeholder="0000 0000"
-          placeholderTextColor={colors.border}
-          keyboardType="number-pad"
-          inputMode="numeric"
-          maxLength={9}
-          autoFocus
-          editable={!busy}
-          onSubmitEditing={onRegister}
-        />
+        {panel ? (
+          <DigitEntry length={8} busy={busy} onDone={onRegister} useKeys={usePanelKeys} />
+        ) : (
+          <TextInput
+            style={styles.input}
+            value={code.length > 4 ? `${code.slice(0, 4)} ${code.slice(4)}` : code}
+            onChangeText={(t) => setCode(t.replace(/[^0-9]/g, '').slice(0, 8))}
+            placeholder="0000 0000"
+            placeholderTextColor={colors.border}
+            keyboardType="number-pad"
+            inputMode="numeric"
+            maxLength={9}
+            autoFocus
+            editable={!busy}
+            onSubmitEditing={() => onRegister()}
+          />
+        )}
         <Message text={error} />
-        <Button title="Register this kiosk" onPress={onRegister} disabled={code.length !== 8} busy={busy} />
+        {panel ? null : (
+          <Button title="Register this kiosk" onPress={() => onRegister()} disabled={code.length !== 8} busy={busy} />
+        )}
         <SetupWifiButton />
       </View>
     </KeyboardAwareScrollView>
