@@ -35,6 +35,22 @@ Branch: `feature/pi-kiosk` (from `main`).
 ## Phase 1 (started 2026-12-26)
 - Imager 2.1.0 installed; SSH key `~/.ssh/id_ed25519` on the first laptop (no passphrase).
 - OS: Raspberry Pi OS (64-bit) with desktop (Trixie), as in the official kiosk tutorial (labwc).
-- Step 1.1 DONE: SD card written (hostname `hb-kiosk-01`, user `hbkiosk`, SSH by key).
-- Step 1.2 (in progress): cooler fitted, card, screen (HDMI 0) and keyboard connected. Next: power on.
-- `scripts/pi/deploy.sh` written and tried against a stand-in (not yet on a Pi).
+- Step 1.1 DONE: SD card written (hostname `hb-kiosk-01`, SSH by key). The user name on this card is NOT the planned `hbkiosk`: run `whoami` on the Pi and use that in SSH and `deploy.sh` commands.
+- Step 1.2/1.3 DONE (2026-12-26): first boot OK; key login from the laptop works, password login refused; 4 GB RAM; 52.7°C; `throttled=0x0`; currently on Wi-Fi (cable preferred later).
+- Phase 2 (2026-12-26): installed `python3-websockets` and `chromium` (not on the card by default); copied the build with `deploy.sh`; front panel plugged into the Pi (step 4.3, `/dev/ttyUSB0`); paired; video call with C270 webcam/mic passed, both sides saw and heard each other; buttons worked (during a call only BACK acts, by design).
+- Phase 3.1 (2026-12-26): `sudo bash ~/hello-bheta/bin/setup.sh` on the Pi gives auto-start in a bare kiosk session; after reboot it came up by itself, still paired. `--desktop` undoes it.
+- Phase 3.5 (2026-12-26): first try failed (Ctrl+N / Ctrl+T stayed open); shortcuts are now blocked in `setup.sh` and the retest passed. Pointer hidden. The 5-tap operator entrance is off in the Pi build (service button only).
+- Still open: Pi password is to be changed; screen resolution; phone kiosk test.
+- `scripts/pi/deploy.sh` works on the real Pi (2026-12-26).
+- Handset (measured earlier, orange box; see the audio box hardware checklist M2/M3): mic green+yellow 126-130 ohm, DYNAMIC (likely too quiet on the USB sound card: test in 5.2); earpiece red+black 130 ohm.
+
+## Phase 4 (front panel, done on the laptop while the Pi is busy)
+- Step 4.1 DONE (2026-12-26): tested firmware flashed to the spare ESP32-S3 (COM7, CH340, 8 MB PSRAM), nothing wired; state line every 3 s; the bridge found it by itself.
+- Next: 4.2 wiring (buttons, then RC522).
+- Board: Edgehax S3-PRO (EDX-S3P-V3), ESP32-S3-WROOM-1 N16R8, port "UART". All table pins are printed on the left side (USB down): 3V3,3V3,RST,4,5,6,7,15,16,17,18,8,3,46,9,10,11,12,13,14,5V,G.
+- Buttons: metal momentary with 2 screw terminals.
+- Step 4.2 buttons DONE (2026-12-26): UP 4, DOWN 5, OK 6, BACK 7, SERVICE 15, other leg of each to a breadboard ground rail joined to G. All five arrive through the real bridge.
+- Watch: UP, then later BACK, stopped arriving for a while and came back after handling the wires. Probably a loose jumper or screw; re-check all joints before the panel goes in its case.
+- Step 4.2 RC522 DONE (2026-12-26): wired with its ready-made 8-wire plug; card read through the real bridge and held steady for 39 s, one card_in and one card_out.
+- RC522 cable colours are misleading: black = 3.3V, brown = RST (9), red = GND, orange = IRQ (unused), yellow = MISO (13), green = MOSI (11), blue = SCK (12), purple = SDA (10).
+- Next: end-to-end test with the real panel, then 4.3 (ESP32 to Pi) after the Pi's first boot (1.2/1.3).

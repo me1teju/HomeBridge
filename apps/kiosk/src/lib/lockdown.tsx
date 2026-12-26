@@ -16,6 +16,7 @@ import { compareSync } from 'bcryptjs';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import * as KioskLock from '../../modules/kiosk-lock';
+import { panelRequired } from './panel';
 import { supabase } from './supabase';
 
 const PIN_HASH_KEY = 'homebridge.unlock_pin_hash';
@@ -168,6 +169,7 @@ export function LockdownProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const secretTap = useCallback(() => {
+    if (panelRequired) return; // Pi kiosk: staff use the hidden service button instead
     const now = Date.now();
     taps.current = [...taps.current.filter((t) => now - t < TAP_WINDOW_MS), now];
     if (taps.current.length >= TAPS_TO_OPEN) {

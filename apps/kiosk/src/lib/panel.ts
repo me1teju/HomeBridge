@@ -20,6 +20,13 @@ let link: WebSocket | null = null;
 /** True in the Pi build (scripts/pi/build-web.sh): no panel then means "Out of order". */
 export const panelRequired = process.env.EXPO_PUBLIC_PI_KIOSK === '1';
 
+// The Pi kiosk has no mouse user: never show the pointer.
+if (panelRequired && typeof document !== 'undefined') {
+  const style = document.createElement('style');
+  style.textContent = '* { cursor: none !important; }';
+  document.head.appendChild(style);
+}
+
 function update(nextConnected: boolean, nextCard: string | null) {
   if (nextConnected === connected && nextCard === card) return;
   connected = nextConnected;

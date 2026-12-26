@@ -27,7 +27,7 @@ echo "Copying to $target ..."
 # The new files first. Old ones stay for now: a page that is still open may ask for them.
 tar -C "$dist" --exclude=./index.html --exclude=./version.json -cf - . |
   ssh "$target" 'mkdir -p ~/hello-bheta/app ~/hello-bheta/bin && tar -C ~/hello-bheta/app -xf -'
-tar -C "$here" -cf - panel_bridge.py serve.py |
+tar -C "$here" -cf - panel_bridge.py serve.py setup.sh |
   ssh "$target" 'tar -C ~/hello-bheta/bin -xf -'
 # Last, the two files that switch the kiosk to the new build.
 tar -C "$dist" -cf - index.html version.json |
