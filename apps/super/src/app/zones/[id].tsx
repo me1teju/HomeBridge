@@ -4,7 +4,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 import { loadCampusToday, tokens, unlockCampus, type CampusToday } from '@/lib/rechargeLimits';
 import { cleanZoneId, isCampusCode, listZones, randomPin, when, type Zone } from '@/lib/zones';
@@ -150,11 +150,7 @@ function DetailsCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
     }
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('super_update_zone', {
-      p_staff_id: zone.id,
-      p_login_id: zoneId,
-      p_name: name,
-    });
+    const { error } = await api.super.updateZone(zone.id, zoneId, name);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setMsg({ text: 'Saved.', ok: true });
@@ -200,7 +196,7 @@ function PinCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
 
   async function onShow() {
     setMsg(null);
-    const { data, error } = await supabase.rpc('super_view_zone_pin', { p_staff_id: zone.id });
+    const { data, error } = await api.super.zonePin(zone.id);
     if (error) return setMsg({ text: error.message, ok: false });
     setShown(String(data));
   }
@@ -215,7 +211,7 @@ function PinCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
     if (!ok) return;
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('super_set_zone_pin', { p_staff_id: zone.id, p_pin: newPin });
+    const { error } = await api.super.setZonePin(zone.id, newPin);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setShown(newPin);
@@ -226,7 +222,7 @@ function PinCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
 
   async function onUnlock() {
     setBusy(true);
-    const { error } = await supabase.rpc('super_set_zone_blocked', { p_staff_id: zone.id, p_blocked: false });
+    const { error } = await api.super.blockZone(zone.id, false);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setMsg({ text: 'Unlocked. The team can try the PIN again.', ok: true });
@@ -300,7 +296,7 @@ function BlockCard({ zone, onSaved }: { zone: Zone; onSaved: () => void }) {
     }
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('super_set_zone_blocked', { p_staff_id: zone.id, p_blocked: blocked });
+    const { error } = await api.super.blockZone(zone.id, blocked);
     setBusy(false);
     if (error) return setMsg(error.message);
     onSaved();
@@ -350,7 +346,7 @@ function RemoveCard({ zone }: { zone: Zone }) {
     if (!ok) return;
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('super_remove_zone', { p_staff_id: zone.id, p_move_kiosks_to: moveTo });
+    const { error } = await api.super.removeZone(zone.id, moveTo);
     setBusy(false);
     if (error) return setMsg(error.message);
     router.back();

@@ -1,0 +1,78 @@
+# Local development database. Copy .env.example to .env and set a password.
+#   docker compose -f infra/docker-compose.yml up -d --wait
+name: homebridge
+
+services:
+  postgres:
+    # 17 is what Supabase runs (supabase/config.toml).
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+      POSTGRES_DB: homebridge
+    ports:
+      # This machine only: ports published by Docker bypass the firewall.
+      # 5433, because a natively installed Postgres usually holds 5432.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d homebridge"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The server. Start it with:
+  #   docker compose -f infra/docker-compose.yml --profile server up -d --build --wait
+  # One-off: creates the tables and gives the server its database login.
+  migrate:
+    profiles: [server]
+    build: ../backend
+    command: ["hb-api", "migrate"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/homebridge
+      HB_APP_PASSWORD: ${HB_APP_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    profiles: [server]
+    build: ../backend
+    restart: unless-stopped
+    # Named one by one: the server must not get the database owner's password.
+    environment:
+      DATABASE_URL: postgres://hb_app:${HB_APP_PASSWORD:-}@postgres:5432/homebridge
+      JWT_SECRET: ${JWT_SECRET:-}
+      OTP_PEPPER: ${OTP_PEPPER:-}
+      ZONE_PIN_MASTER_KEY: ${ZONE_PIN_MASTER_KEY:-}
+      SECRETBOX_KEY_B64: ${SECRETBOX_KEY_B64:-}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      FIREBASE_SERVICE_ACCOUNT_B64: ${FIREBASE_SERVICE_ACCOUNT_B64:-}
+      APNS_KEY_P8_B64: ${APNS_KEY_P8_B64:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-}
+    ports:
+      # This machine only. In production it must be reachable through
+      # Cloudflare alone, which sets cf-connecting-ip for the rate limits.
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

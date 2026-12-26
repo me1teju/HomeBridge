@@ -1,5 +1,5 @@
 // Small building blocks shared by every screen, so they all look the same.
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -17,6 +17,9 @@ import { colors, radius } from '@/lib/theme';
 // Space kept between the tapped text box and the top of the keyboard, so the
 // next thing below it (often the Save or Login button) can be seen too.
 const KEYBOARD_GAP = 60;
+
+// What a touched button looks like, the same everywhere.
+export const pressedStyle = { opacity: 0.75, transform: [{ scale: 0.97 }] };
 
 // A centred white card, used for login-style screens.
 export function CardScreen({ children }: { children: ReactNode }) {
@@ -95,7 +98,11 @@ export function Button({
   const textLook =
     variant === 'secondary' ? styles.buttonSecondaryText : variant === 'danger' ? styles.buttonDangerText : null;
   return (
-    <Pressable style={[styles.button, look, off && styles.buttonOff]} onPress={onPress} disabled={off}>
+    <Pressable
+      style={({ pressed }) => [styles.button, look, off && styles.buttonOff, pressed && pressedStyle]}
+      onPress={onPress}
+      disabled={off}
+      accessibilityRole="button">
       {busy ? (
         <ActivityIndicator color={variant === 'primary' ? colors.primaryText : colors.primary} />
       ) : (

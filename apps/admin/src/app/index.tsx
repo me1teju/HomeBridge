@@ -1,4 +1,4 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeCardTaps, NfcOffStrip } from '@/components/HomeCards';
 import { Badge, Button } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors, radius } from '@/lib/theme';
 import { versionText } from '@/lib/version';
 import { prettyTokens, type Student } from '@/lib/types';
@@ -22,12 +22,7 @@ const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Kiosks', note: 'Active and inactive devices', href: '/kiosks' as Href },
 ];
 
-type TodayRow = { amount: number; recharge_reversals: { id: number } | { id: number }[] | null };
-
-function isReverted(r: TodayRow) {
-  const rev = r.recharge_reversals;
-  return Array.isArray(rev) ? rev.length > 0 : rev !== null;
-}
+type TodayRow = { amount: number; recharge_reversals: { id: number }[] }; // not empty = undone
 
 export default function HomeScreen() {
   const { staff, signOut } = useAuth();
@@ -41,16 +36,12 @@ export default function HomeScreen() {
       let cancelled = false;
       const midnight = new Date();
       midnight.setHours(0, 0, 0, 0);
-      supabase
-        .from('recharges')
-        .select('amount, recharge_reversals(id)')
-        .eq('staff_id', staff.id)
-        .gte('created_at', midnight.toISOString())
-        .then(({ data, error }) => {
-          if (cancelled || error) return;
-          const counted = ((data ?? []) as TodayRow[]).filter((r) => !isReverted(r));
-          setToday({ count: counted.length, total: counted.reduce((sum, r) => sum + r.amount, 0) });
-        });
+      // The server returns only this campus's own recharges.
+      api.staff.today<TodayRow[]>(midnight.toISOString()).then(({ data, error }) => {
+        if (cancelled || error) return;
+        const counted = data.filter((r) => r.recharge_reversals.length === 0);
+        setToday({ count: counted.length, total: counted.reduce((sum, r) => sum + r.amount, 0) });
+      });
       return () => {
         cancelled = true;
       };
@@ -133,7 +124,7 @@ function StudentSearch() {
 
   // As you type, show matching students in a drop-down list.
   useEffect(() => {
-    // Only letters, numbers, spaces and dashes, so the search can't break the query.
+    // Only letters, numbers, spaces and dashes (the server cleans it the same way).
     const q = query.trim().replace(/[^A-Za-z0-9 -]/g, '');
     setError(null);
     if (q.length < 2) {
@@ -143,13 +134,7 @@ function StudentSearch() {
     setLookup('searching');
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const { data, error } = await supabase
-        .from('students')
-        .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
-        .is('deleted_at', null)
-        .or(`student_code.ilike.%${q}%,full_name.ilike.%${q}%`)
-        .order('student_code')
-        .limit(8);
+      const { data, error } = await api.staff.students<Student[]>({ q, limit: 8 });
       if (cancelled) return;
       if (error) {
         setLookup('idle');
@@ -157,7 +142,7 @@ function StudentSearch() {
       }
       // An exact ID match goes to the top of the list.
       const exact = q.toUpperCase();
-      const list = ((data ?? []) as Student[]).sort(
+      const list = data.sort(
         (a, b) => Number(b.student_code === exact) - Number(a.student_code === exact),
       );
       setMatches(list);

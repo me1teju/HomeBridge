@@ -1,10 +1,10 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useT } from '@/lib/language';
-import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 
 // Missed calls (removed after 7 days). Parents are never told about tokens (owner, 2026-12-01),
@@ -35,16 +35,10 @@ export default function NotificationsScreen() {
   useFocusEffect(
     useCallback(() => {
       (async () => {
-        // The database rules only return this parent's own, unexpired notifications.
-        const { data } = await supabase
-          .from('notifications')
-          .select('id, kind, created_at, read_at, student_id')
-          .eq('recipient', 'parent')
-          .eq('kind', 'missed_call')
-          .order('created_at', { ascending: false })
-          .limit(100);
-        setList((data ?? []) as unknown as Notice[]);
-        await supabase.rpc('parent_mark_read');
+        // The server only returns this parent's own, unexpired notifications.
+        const { data } = await api.parent.notifications<Notice[]>();
+        setList(data ?? []);
+        await api.parent.markRead();
         refresh(); // clears the red badge on the home screen
       })();
     }, [refresh]),

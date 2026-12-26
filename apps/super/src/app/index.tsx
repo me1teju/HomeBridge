@@ -1,4 +1,4 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { HomeCardTaps, NfcOffStrip } from '@/components/HomeCards';
 import { useAuth } from '@/lib/auth';
 import { alertText, loadOpenAlerts, type LimitAlert } from '@/lib/rechargeLimits';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors, radius } from '@/lib/theme';
 import { versionText } from '@/lib/version';
 
@@ -20,14 +20,9 @@ const MENU: { title: string; note: string; href?: Href }[] = [
   { title: 'Token rules', note: 'Recharge limits and alerts, contact fee, call prices', href: '/recharge-limits' as Href },
 ];
 
-type TodayRow = { amount: number; recharge_reversals: { id: number } | { id: number }[] | null };
+type TodayRow = { amount: number; recharge_reversals: { id: number }[] }; // not empty = undone
 // From super_balance_status(): the latest balance check + unexplained changes since (app/balance-check.tsx).
 type BalanceHealth = { last_check: { ran_at: string; mismatches: number } | null; unexplained_since_check: number };
-
-function isReverted(r: TodayRow) {
-  const rev = r.recharge_reversals;
-  return Array.isArray(rev) ? rev.length > 0 : rev !== null;
-}
 
 export default function HomeScreen() {
   const { staff, signOut } = useAuth();
@@ -56,18 +51,15 @@ export default function HomeScreen() {
       let cancelled = false;
       const midnight = new Date();
       midnight.setHours(0, 0, 0, 0);
-      supabase
-        .from('recharges')
-        .select('amount, recharge_reversals(id)')
-        .gte('created_at', midnight.toISOString())
-        .then(({ data, error }) => {
-          if (cancelled || error) return;
-          const counted = ((data ?? []) as TodayRow[]).filter((r) => !isReverted(r));
-          setToday({ count: counted.length, total: counted.reduce((sum, r) => sum + r.amount, 0) });
-        });
+      // The server returns every campus's recharges to a super user.
+      api.staff.today<TodayRow[]>(midnight.toISOString()).then(({ data, error }) => {
+        if (cancelled || error) return;
+        const counted = data.filter((r) => r.recharge_reversals.length === 0);
+        setToday({ count: counted.length, total: counted.reduce((sum, r) => sum + r.amount, 0) });
+      });
       loadLimitAlerts();
-      supabase.rpc('super_balance_status').then(({ data, error }) => {
-        if (!cancelled && !error) setHealth(data as BalanceHealth);
+      api.super.balanceCheck<BalanceHealth>().then(({ data, error }) => {
+        if (!cancelled && !error) setHealth(data);
       });
       return () => {
         cancelled = true;

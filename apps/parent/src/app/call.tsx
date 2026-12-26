@@ -1,3 +1,4 @@
+import type { AnsweredCall, Session } from '@homebridge/api-client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -5,22 +6,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import CallMedia from '@/components/CallMedia';
 import { endCallScreen, leaveLockScreen, markCallActive, setCallScreenOpen, whenHungUpOutside } from '@/lib/incoming';
-import { supabase } from '@/lib/supabase';
+import { api, apiUrl } from '@/lib/api';
 import { colors } from '@/lib/theme';
 import * as Ring from '../../modules/call-ring';
 
 // The parent's side of a call. Parents are never charged; the student's
 // tokens are counted by the server from the moment this phone joins.
 
-type Answer = {
-  call_id: string;
-  room: string;
-  slot: number;
-  call_type: 'audio' | 'video';
-  student_name: string;
-  livekit_url: string;
-  token: string;
-};
+const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function clock(secs: number) {
   const s = Math.max(0, Math.floor(secs));
@@ -33,8 +26,10 @@ function goHome() {
 }
 
 export default function CallScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const [call, setCall] = useState<Answer | null>(null);
+  // Anyone can make a link that opens this screen, so only a real call ID counts.
+  const { id: given } = useLocalSearchParams<{ id: string }>();
+  const id = given && CALL_ID.test(given) ? given : undefined;
+  const [call, setCall] = useState<AnsweredCall | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
   // Tap the picture to hide the buttons (to see the video better); tap again to show them.
@@ -87,15 +82,10 @@ export default function CallScreen() {
     if (!onScreen || answered.current) return;
     answered.current = true;
     (async () => {
-      const { data, error } = await supabase.functions.invoke('answer-call', { body: { call_id: id } });
+      const { data, error } = await api.parent.answer(id);
       if (error) {
-        let msg = 'Could not join the call.';
-        try {
-          const body = await (error as { context?: Response }).context?.json();
-          if (body?.error) msg = body.error;
-        } catch {}
         endCallScreen(id);
-        return setError(msg);
+        return setError(error.status === 0 ? 'Could not join the call.' : error.message);
       }
       // The parent left "Connecting…" (Back) before the answer came: don't join.
       if (!mounted.current) {
@@ -105,7 +95,7 @@ export default function CallScreen() {
       }
       joinedAt.current = Date.now();
       markCallActive(id);
-      setCall(data as Answer);
+      setCall(data);
     })();
   }, [id, onScreen]);
 
@@ -121,10 +111,38 @@ export default function CallScreen() {
     // Tell the server we hung up on purpose, so we're out of the call at once.
     // (Leaving LiveKit alone would only count after a 15-second grace, which is
     // there for short internet drop-outs.) No internet: the grace does it.
-    supabase.rpc('parent_leave_call', { p_call_id: id }).then(() => {}, () => {});
+    api.parent.leave(id).catch(() => {});
     endCallScreen(id); // also stops the system call screen
     setEnded(true);
   }, [id]);
+
+  // iPhone: swiping the app away kills it at once, before hangUp can run. While
+  // joined, the native part keeps what it needs to tell the server "left" itself
+  // as the app closes. The access token lasts only 15 minutes, so it is renewed
+  // before it gets close to running out and handed over again.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !call || ended || !id || !Ring.canLeaveOnQuit()) return;
+    let on = true;
+    const give = (session: Session | null) => {
+      if (on && session) Ring.setLeaveOnQuit(`${apiUrl}/v1/parent/calls/${id}/leave`, session.access_token);
+    };
+    const keepFresh = async () => {
+      const session = await api.auth.getSession();
+      give(session);
+      // Renewing reports TOKEN_REFRESHED below, which hands over the new token.
+      if (session && session.expiresAt - Date.now() / 1000 < 5 * 60) await api.auth.refresh();
+    };
+    const renew = () => keepFresh().catch(() => {});
+    renew();
+    const t = setInterval(renew, 60_000);
+    const stop = api.auth.onChange((_e, session) => give(session));
+    return () => {
+      on = false;
+      clearInterval(t);
+      stop();
+      Ring.clearLeaveOnQuit();
+    };
+  }, [call, ended, id]);
 
   // iPhone: hung up on Apple's call screen (lock screen) = the End button.
   useEffect(() => {

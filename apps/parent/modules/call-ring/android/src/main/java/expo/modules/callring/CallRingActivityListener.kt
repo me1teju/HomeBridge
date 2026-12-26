@@ -136,6 +136,13 @@ class CallRingActivityListener : ReactActivityLifecycleListener {
     val callId = intent.getStringExtra(Ringer.EXTRA_CALL_ID) ?: return
     intent.removeExtra(Ringer.EXTRA_ACTION) // never answer the same tap twice
     val ctx = a ?: return
+    val key = intent.getStringExtra(Ringer.EXTRA_ANSWER_KEY)
+    intent.removeExtra(Ringer.EXTRA_ANSWER_KEY)
+    // Only our own Answer buttons know the key (security audit run 2, 2026-12-16).
+    if (!Ringer.takeAnswerKey(ctx, callId, key)) {
+      android.util.Log.w("HB-answer", "Answer without the right key ignored: $callId")
+      return
+    }
     Ringer.cancel(ctx, callId)
     Ringer.savePendingAnswer(ctx, callId)
     setOverLockScreen(ctx, true)

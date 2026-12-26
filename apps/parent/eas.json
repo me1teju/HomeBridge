@@ -21,6 +21,17 @@
       "channel": "preview",
       "autoIncrement": true
     },
+    "production": {
+      "environment": "production",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "ios": {
+        "simulator": false
+      },
+      "channel": "production",
+      "autoIncrement": true
+    },
     "ios-simulator": {
       "extends": "development",
       "ios": {

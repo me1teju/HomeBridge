@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 
 type Kiosk = {
@@ -18,10 +18,10 @@ type Kiosk = {
   operator_id: string | null;
   auth_user_id: string | null;
   paired_at: string | null;
+  login_mode: LoginMode;
 };
 
-// How students log in at this kiosk (card login, 2026-12-12). Read separately from the rest, so
-// this page still works on a server without the column (then the card is simply not shown).
+// How students log in at this kiosk (card login, 2026-12-12).
 type LoginMode = 'id' | 'card' | 'id_or_card';
 const LOGIN_MODES: { mode: LoginMode; title: string; help: string }[] = [
   { mode: 'id', title: 'ID only', help: 'Students type their student ID (the old way).' },
@@ -51,18 +51,11 @@ export default function KioskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [kiosk, setKiosk] = useState<Kiosk | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [loginMode, setLoginMode] = useState<LoginMode | null>(null);
 
   const load = useCallback(async () => {
-    const { data } = await supabase
-      .from('kiosks')
-      .select('id, name, location, is_enabled, last_seen_at, app_version, pin_set_at, operator_id, auth_user_id, paired_at')
-      .eq('id', id)
-      .maybeSingle();
+    const { data } = await api.staff.kiosk<Kiosk | null>(id);
     if (!data) return setNotFound(true);
-    setKiosk(data as Kiosk);
-    const { data: mode } = await supabase.from('kiosks').select('login_mode').eq('id', id).maybeSingle();
-    setLoginMode((mode?.login_mode as LoginMode | undefined) ?? null);
+    setKiosk(data);
   }, [id]);
 
   useEffect(() => {
@@ -100,7 +93,7 @@ export default function KioskScreen() {
       <PairCard kiosk={kiosk} onPaired={load} />
       <DetailsCard kiosk={kiosk} onSaved={load} />
       <PinCard kiosk={kiosk} onSaved={load} />
-      {loginMode ? <LoginModeCard kiosk={kiosk} mode={loginMode} onSaved={load} /> : null}
+      <LoginModeCard kiosk={kiosk} mode={kiosk.login_mode} onSaved={load} />
       <EnableCard kiosk={kiosk} onSaved={load} />
     </Page>
   );
@@ -143,11 +136,11 @@ function PairCard({ kiosk, onPaired }: { kiosk: Kiosk; onPaired: () => void }) {
     }
     setBusy(true);
     setError(null);
-    const { data, error } = await supabase.rpc('create_kiosk_pair_code', { p_kiosk_id: kiosk.id });
+    const { data, error } = await api.super.kioskPairingCode(kiosk.id);
     setBusy(false);
     if (error) return setError(error.message);
     setNow(Date.now());
-    setCode({ value: String(data), expires: Date.now() + 10 * 60 * 1000 });
+    setCode({ value: data, expires: Date.now() + 10 * 60 * 1000 });
   }
 
   const secondsLeft = code ? Math.max(0, Math.round((code.expires - now) / 1000)) : 0;
@@ -196,10 +189,7 @@ function OperatorCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void })
     if (operatorId === kiosk.operator_id) return;
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('set_kiosk_operator', {
-      p_kiosk_id: kiosk.id,
-      p_operator_id: operatorId,
-    });
+    const { error } = await api.super.setKioskOperator(kiosk.id, operatorId);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setMsg({ text: 'Saved.', ok: true });
@@ -234,11 +224,7 @@ function DetailsCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void }) 
   async function onSave() {
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('update_kiosk', {
-      p_kiosk_id: kiosk.id,
-      p_name: name,
-      p_location: location,
-    });
+    const { error } = await api.super.updateKiosk(kiosk.id, name, location);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setMsg({ text: 'Saved.', ok: true });
@@ -271,7 +257,7 @@ function PinCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void }) {
     if (!valid || pin !== pin2) return;
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('set_kiosk_pin', { p_kiosk_id: kiosk.id, p_pin: pin });
+    const { error } = await api.super.setKioskPin(kiosk.id, pin);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setPin('');
@@ -342,7 +328,7 @@ function LoginModeCard({ kiosk, mode, onSaved }: { kiosk: Kiosk; mode: LoginMode
     }
     setBusy(true);
     setError(null);
-    const { error } = await supabase.rpc('set_kiosk_login_mode', { p_kiosk_id: kiosk.id, p_mode: next });
+    const { error } = await api.super.setKioskLoginMode(kiosk.id, next);
     setBusy(false);
     if (error) return setError(error.message);
     onSaved();
@@ -397,10 +383,7 @@ function EnableCard({ kiosk, onSaved }: { kiosk: Kiosk; onSaved: () => void }) {
     }
     setBusy(true);
     setError(null);
-    const { error } = await supabase.rpc('set_kiosk_enabled', {
-      p_kiosk_id: kiosk.id,
-      p_enabled: !kiosk.is_enabled,
-    });
+    const { error } = await api.super.setKioskEnabled(kiosk.id, !kiosk.is_enabled);
     setBusy(false);
     if (error) return setError(error.message);
     onSaved();

@@ -7,7 +7,7 @@
 // "Get ready for calls" setup covers it and the tour waits until the parent
 // comes back to home.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useRef, useState, type ComponentProps, type ComponentRef, type RefObject } from 'react';
 import { Pressable, StyleSheet, Text, View, type ScrollView } from 'react-native';
 import { useT } from '@/lib/language';

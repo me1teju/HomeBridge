@@ -5,7 +5,7 @@ import { OperatorSelect, UNASSIGNED } from '@/components/OperatorSelect';
 import { Badge, Button, Card, Message, Page } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 
 // Kiosk devices: which are working right now and which are not.
@@ -27,6 +27,7 @@ type Kiosk = {
   pin_set_at: string | null;
   operator_id: string | null;
   operator: { full_name: string; login_id: string | null } | null;
+  login_mode: 'id' | 'card' | 'id_or_card';
 };
 
 type State = 'active' | 'inactive' | 'disabled';
@@ -62,21 +63,13 @@ export default function KiosksScreen() {
   const [operatorId, setOperatorId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMsg, setBulkMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  // Kiosks using card login (2026-12-12), read on their own so an older server still shows the list.
-  const [cardModes, setCardModes] = useState<Record<string, string>>({});
-
-  // The database only returns an operator's own kiosks; super users get all.
+  // The server only returns an operator's own kiosks; super users get all.
   const load = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('kiosks')
-      .select('id, name, location, is_enabled, last_seen_at, app_version, pin_set_at, operator_id, operator:staff(full_name, login_id)')
-      .order('name');
+    const { data, error } = await api.staff.kiosks<Kiosk[]>();
     setNow(Date.now());
     if (error) return setError(error.message);
     setError(null);
-    setKiosks((data ?? []) as unknown as Kiosk[]);
-    const { data: modes } = await supabase.from('kiosks').select('id, login_mode').neq('login_mode', 'id');
-    setCardModes(Object.fromEntries((modes ?? []).map((m) => [m.id as string, m.login_mode as string])));
+    setKiosks(data);
   }, []);
 
   // Load when the screen opens…
@@ -121,10 +114,7 @@ export default function KiosksScreen() {
     if (!ok) return;
     setBulkBusy(true);
     setBulkMsg(null);
-    const { data, error } = await supabase.rpc('set_operator_kiosks_enabled', {
-      p_operator_id: operatorId,
-      p_enabled: enabled,
-    });
+    const { data, error } = await api.super.setZoneKiosks(operatorId, enabled);
     setBulkBusy(false);
     if (error) return setBulkMsg({ text: error.message, ok: false });
     const n = Number(data);
@@ -244,8 +234,8 @@ export default function KiosksScreen() {
                   </Text>
                 ) : null}
                 {isSuper && !k.pin_set_at && k.is_enabled ? <Text style={styles.noPin}>No unlock PIN set</Text> : null}
-                {cardModes[k.id] ? (
-                  <Text style={styles.sub}>Login: {cardModes[k.id] === 'card' ? 'card only' : 'ID or card'}</Text>
+                {k.login_mode !== 'id' ? (
+                  <Text style={styles.sub}>Login: {k.login_mode === 'card' ? 'card only' : 'ID or card'}</Text>
                 ) : null}
               </View>
               <Badge

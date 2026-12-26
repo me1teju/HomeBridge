@@ -1,0 +1,90 @@
+# The production server: database, the Rust server and a Cloudflare tunnel.
+# No port is open to the internet: the tunnel connects out to Cloudflare, so
+# every request arrives through Cloudflare (which the rate limits rely on).
+# Set up: docs/PRODUCTION.md.
+name: hello-bheta
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make-secrets.sh first}
+      POSTGRES_DB: homebridge
+    ports:
+      # This server only (for the data move and for looking after it).
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d homebridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # One-off at every start: brings the tables up to date.
+  migrate:
+    build: ../../backend
+    logging: *logging
+    command: ["hb-api", "migrate"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/homebridge
+      HB_APP_PASSWORD: ${HB_APP_PASSWORD:?run make-secrets.sh first}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: ../../backend
+    restart: unless-stopped
+    logging: *logging
+    # Named one by one: the server must not get the database owner's password.
+    environment:
+      DATABASE_URL: postgres://hb_app:${HB_APP_PASSWORD}@postgres:5432/homebridge
+      JWT_SECRET: ${JWT_SECRET:?run make-secrets.sh first}
+      OTP_PEPPER: ${OTP_PEPPER:?run make-secrets.sh first}
+      ZONE_PIN_MASTER_KEY: ${ZONE_PIN_MASTER_KEY:?run make-secrets.sh first}
+      SECRETBOX_KEY_B64: ${SECRETBOX_KEY_B64:?run make-secrets.sh first}
+      LIVEKIT_URL: ${LIVEKIT_URL:?set the LiveKit values in .env}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set the LiveKit values in .env}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set the LiveKit values in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set the web addresses in .env}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      FIREBASE_SERVICE_ACCOUNT_B64: ${FIREBASE_SERVICE_ACCOUNT_B64:-}
+      APNS_KEY_P8_B64: ${APNS_KEY_P8_B64:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    logging: *logging
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set the tunnel token in .env}
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:

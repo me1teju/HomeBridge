@@ -26,9 +26,19 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
   // Our call id ("<uuid>" or "test-<uuid>") ↔ CallKit's UUID.
   private var callIds: [UUID: String] = [:]
   private var answered: Set<UUID> = []
+  // Video calls (from the push). Only these start on the loudspeaker (2026-12-13:
+  // audio calls also started on the loudspeaker; they must start on the earpiece).
+  private var videoCalls: Set<UUID> = []
+  // The call last answered was a video call (read in didActivate, which has no call id).
+  private var answeredVideo = false
   // Answer / Decline kept until JS takes them (JS may not be listening yet: app was closed).
   private var pendingAnswer: String?
   private var pendingDecline: String?
+  // Calls that rang while the parent was on another call, until JS tells the server (takePendingBusy).
+  private var pendingBusy: [String] = []
+  // Sees every call on this iPhone: mobile calls and apps that use Apple's call
+  // screen (WhatsApp, FaceTime, Meet…). Used for "on another call" (2026-12-01).
+  private let callObserver = CXCallObserver()
 
   private static let tokenKey = "homebridge.voip_token"
   private static let ringSeconds: Double = 60 // safety: the server stops ringing after 45 s
@@ -52,6 +62,49 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     r.delegate = self
     r.desiredPushTypes = [.voIP]
     registry = r
+    CallAudio.watchEarphones()
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(appWillTerminate),
+      name: UIApplication.willTerminateNotification, object: nil)
+  }
+
+  // ---- App swiped away during a call (2026-12-15) ----
+  // Swiping the app away kills it at once, so JS never gets to send "I hung up".
+  // The kiosk then only noticed after LiveKit's own ~20 s timeout + our 15 s grace
+  // (~40 s of the call still running). While a call is joined, JS gives us the
+  // server's "leave" address for it and the sign-in token; iOS tells running apps
+  // (a call keeps the app running) that they're about to close, and we send it then.
+  private var leaveOnQuit: (url: String, token: String)?
+
+  func setLeaveOnQuit(url: String, token: String) {
+    lock.lock()
+    leaveOnQuit = (url, token)
+    lock.unlock()
+  }
+
+  func clearLeaveOnQuit() {
+    lock.lock()
+    leaveOnQuit = nil
+    lock.unlock()
+  }
+
+  @objc private func appWillTerminate() {
+    lock.lock()
+    let leave = leaveOnQuit
+    leaveOnQuit = nil
+    lock.unlock()
+    guard let leave = leave, let endpoint = URL(string: leave.url) else { return }
+    var req = URLRequest(url: endpoint, timeoutInterval: 3)
+    req.httpMethod = "POST"
+    req.setValue("Bearer " + leave.token, forHTTPHeaderField: "Authorization")
+    // iOS gives a closing app a few seconds: wait up to 3 s for the answer, or
+    // the app is gone before the message leaves. No internet: the grace still ends it.
+    let done = DispatchSemaphore(value: 0)
+    URLSession.shared.dataTask(with: req) { _, _, error in
+      if let error = error { NSLog("HomeBridge: couldn't leave the call on quit: \(error.localizedDescription)") }
+      done.signal()
+    }.resume()
+    _ = done.wait(timeout: .now() + 3)
   }
 
   // ---- VoIP address ----
@@ -86,6 +139,16 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     // Apple's rule: EVERY VoIP push must show a call. Something that isn't a real
     // call (shouldn't happen) is shown and ended at once.
     let id = callId.isEmpty ? "unknown-\(UUID().uuidString)" : callId
+    // Already on a mobile or WhatsApp call? Apple's call screen then shows our call
+    // the call-waiting way by itself (beeps, "Hold & Accept"); the kiosk is told by
+    // JS ("onBusy" → parent_on_other_call), like on Android. Checked BEFORE our own
+    // call is added. Not for the setup test call.
+    if !callId.isEmpty && !callId.hasPrefix("test-") && isOnOtherCall() {
+      lock.lock()
+      if !pendingBusy.contains(callId) { pendingBusy.append(callId) }
+      lock.unlock()
+      emit?("onBusy", ["callId": callId])
+    }
     showIncoming(callId: id, name: name, video: video) {
       if callId.isEmpty { self.cancel(callId: id, reason: .failed) }
       completion()
@@ -93,10 +156,13 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
   }
 
   func showIncoming(callId: String, name: String, video: Bool, done: (() -> Void)? = nil) {
-    let uuid = Self.uuid(for: callId)
+    // The same ring delivered twice (or a call already answered here) keeps its UUID.
+    let existing = existingUUID(for: callId)
+    let uuid = existing ?? UUID()
     lock.lock()
-    let already = callIds[uuid] != nil
+    let already = existing != nil
     callIds[uuid] = callId
+    if video { videoCalls.insert(uuid) } else { videoCalls.remove(uuid) }
     lock.unlock()
 
     let update = CXCallUpdate()
@@ -128,7 +194,7 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
   // A call that was already answered is NOT ended here: ending it would stop the
   // call's sound. Use endCall for that.
   func cancelIncoming(callId: String) {
-    let uuid = Self.uuid(for: callId)
+    guard let uuid = existingUUID(for: callId) else { return }
     lock.lock()
     let isAnswered = answered.contains(uuid)
     lock.unlock()
@@ -141,11 +207,7 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
   }
 
   private func cancel(callId: String, reason: CXCallEndedReason) {
-    let uuid = Self.uuid(for: callId)
-    lock.lock()
-    let known = callIds[uuid] != nil
-    lock.unlock()
-    guard known else { return }
+    guard let uuid = existingUUID(for: callId) else { return }
     provider.reportCall(with: uuid, endedAt: nil, reason: reason)
     forget(uuid)
   }
@@ -154,6 +216,7 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     lock.lock()
     callIds[uuid] = nil
     answered.remove(uuid)
+    videoCalls.remove(uuid)
     lock.unlock()
   }
 
@@ -162,6 +225,7 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     lock.lock()
     let callId = callIds[action.callUUID]
     if callId != nil { answered.insert(action.callUUID) }
+    answeredVideo = videoCalls.contains(action.callUUID)
     if let callId = callId { pendingAnswer = callId } // kept until JS takes it (takePendingAnswer)
     lock.unlock()
     // Get the sound ready BEFORE telling CallKit we answered (Apple's advice):
@@ -225,8 +289,12 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     guard let rtc = Self.webRTCAudioSession() else { return }
     rtc.perform(NSSelectorFromString("audioSessionDidActivate:"), with: audioSession)
     Self.set(rtc, "isAudioEnabled", true)
-    // Start on the loudspeaker, unless earphones (Bluetooth or wired) are connected.
-    if CallAudio.current() == "earpiece" { CallAudio.select("speaker") }
+    // Earphones (Bluetooth or wired) if connected; otherwise video calls on the
+    // loudspeaker and audio calls on the earpiece, like a normal phone call.
+    lock.lock()
+    let video = answeredVideo
+    lock.unlock()
+    CallAudio.selectStart(video: video)
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
@@ -263,6 +331,24 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     }
   }
 
+  // The call's sound stopped (2026-12-15: Bluetooth earphones switched off mid video
+  // call left the call silent; the sound button couldn't bring it back). Activate the
+  // sound again and, while WebRTC waits for CallKit ("manual audio"), tell it so.
+  static func wakeCallAudio() {
+    let session = AVAudioSession.sharedInstance()
+    do {
+      try session.setActive(true)
+    } catch {
+      NSLog("HomeBridge: couldn't switch the call sound back on: \(error.localizedDescription)")
+    }
+    guard let rtc = webRTCAudioSession() else { return }
+    let manual = rtc.responds(to: NSSelectorFromString("useManualAudio")) && (rtc.value(forKey: "useManualAudio") as? Bool) == true
+    if manual {
+      rtc.perform(NSSelectorFromString("audioSessionDidActivate:"), with: session)
+      set(rtc, "isAudioEnabled", true)
+    }
+  }
+
   private static func webRTCAudioSession() -> NSObject? {
     let shared = NSSelectorFromString("sharedInstance")
     for name in ["RTCAudioSession", "LKRTCAudioSession"] {
@@ -272,6 +358,21 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
       if let session = obj.perform(shared)?.takeUnretainedValue() as? NSObject { return session }
     }
     return nil
+  }
+
+  // ---- On another call? ----
+  // True if a call that isn't ours is going on (or ringing/dialling) on this iPhone.
+  func isOnOtherCall() -> Bool {
+    lock.lock()
+    let ours = Set(callIds.keys)
+    lock.unlock()
+    return callObserver.calls.contains { !$0.hasEnded && !ours.contains($0.uuid) }
+  }
+
+  func takePendingBusy() -> [String] {
+    lock.lock()
+    defer { pendingBusy.removeAll(); lock.unlock() }
+    return pendingBusy
   }
 
   // ---- Answer / Decline that JS hasn't seen yet ----
@@ -287,22 +388,14 @@ final class CallRingManager: NSObject, PKPushRegistryDelegate, CXProviderDelegat
     return pendingDecline
   }
 
-  // Real call ids are UUIDs ("test-<uuid>" for the setup test). Anything else gets
-  // a fixed UUID made from its text, so the same id always maps to the same call.
-  static func uuid(for callId: String) -> UUID {
-    let raw = callId.hasPrefix("test-") ? String(callId.dropFirst(5)) : callId
-    if let u = UUID(uuidString: raw) {
-      // Keep test calls apart from a real call with the same id (can't happen, but cheap).
-      if callId.hasPrefix("test-") {
-        var b = u.uuid
-        b.0 ^= 0xFF
-        return UUID(uuid: b)
-      }
-      return u
-    }
-    var bytes = [UInt8](repeating: 0, count: 16)
-    for (i, c) in callId.utf8.enumerated() { bytes[i % 16] = bytes[i % 16] &* 31 &+ c }
-    return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                       bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+  // The CallKit UUID of a ring that is still showing or answered for this call id
+  // (nil = none). Every new ring gets a FRESH UUID: Apple refuses a UUID it has seen
+  // before, so a parent added back to a call they had left (same call id) got no call
+  // screen at all while the UUID was made from the call id (2026-12-15).
+  private func existingUUID(for callId: String) -> UUID? {
+    lock.lock()
+    defer { lock.unlock() }
+    return callIds.first { $0.value == callId }?.key
   }
+
 }

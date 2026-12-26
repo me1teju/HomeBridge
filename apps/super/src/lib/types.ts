@@ -1,4 +1,4 @@
-// Shapes of the rows we read from the database.
+// Shapes of the rows the server sends.
 
 export type Student = {
   id: string;
@@ -46,11 +46,5 @@ export type ContactFee = {
   corrects_fee_id: number | null; // set = a free number fix (amount 0) of that fee
   previous_contact_name: string | null; // the contact this one replaced (null = slot was empty)
   previous_phone: string | null;
-  contact_fee_reversals: { id: number; staff_name: string; created_at: string } | { id: number; staff_name: string; created_at: string }[] | null;
+  contact_fee_reversals: { id: number; staff_name: string; created_at: string }[]; // not empty = undone
 };
-
-// PostgREST returns a one-to-one link as an object or a one-item list: get the undo row, if any.
-export function feeReversal(f: ContactFee) {
-  const r = f.contact_fee_reversals;
-  return Array.isArray(r) ? (r[0] ?? null) : r;
-}

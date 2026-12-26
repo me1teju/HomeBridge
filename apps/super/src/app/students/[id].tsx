@@ -7,9 +7,9 @@ import { RechargeCard } from '@/components/RechargeCard';
 import { StudentCardSection } from '@/components/StudentCardSection';
 import { Badge, Button, Card, Field, Message, Page } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
-import { feeReversal, prettyPhone, prettyTokens, type Contact, type ContactFee, type Student } from '@/lib/types';
+import { prettyPhone, prettyTokens, type Contact, type ContactFee, type Student } from '@/lib/types';
 
 const FEE_UNDO_MINUTES = 5; // must match revert_contact_fee() and the free number fix in set_student_contact()
 
@@ -22,18 +22,10 @@ export default function StudentScreen() {
   const { fee, reload: reloadFee } = useContactFee();
 
   const load = useCallback(async () => {
-    const [s, c] = await Promise.all([
-      supabase
-        .from('students')
-        .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at, zone_id')
-        .eq('id', id)
-        .is('deleted_at', null)
-        .maybeSingle(),
-      supabase.from('student_contacts').select('*').eq('student_id', id).order('slot'),
-    ]);
-    if (!s.data) return setNotFound(true);
-    setStudent(s.data as Student);
-    setContacts((c.data ?? []) as Contact[]);
+    const { data } = await api.staff.student<{ student: Student | null; contacts: Contact[] }>(id);
+    if (!data?.student) return setNotFound(true);
+    setStudent(data.student);
+    setContacts(data.contacts);
   }, [id]);
 
   // Reload whenever the page is shown again (e.g. back from Give card / Replace card).
@@ -130,14 +122,9 @@ function FeesUndo({ studentId, contacts, onChanged }: { studentId: string; conta
   // Reload when the contacts change (a save or an undo), and tick every 20 s so expired ones go.
   useEffect(() => {
     const since = new Date(Date.now() - FEE_UNDO_MINUTES * 60 * 1000).toISOString();
-    supabase
-      .from('contact_fees')
-      .select('*, contact_fee_reversals(id, staff_name, created_at)')
-      .eq('student_id', studentId)
-      .gt('amount', 0)
-      .gte('created_at', since)
-      .order('created_at', { ascending: false })
-      .then(({ data }) => setFees(((data ?? []) as ContactFee[]).filter((f) => !feeReversal(f))));
+    api.staff
+      .contactFees<ContactFee[]>(studentId, since)
+      .then(({ data }) => setFees((data ?? []).filter((f) => f.contact_fee_reversals.length === 0)));
   }, [studentId, contacts]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 20_000);
@@ -158,7 +145,7 @@ function FeesUndo({ studentId, contacts, onChanged }: { studentId: string; conta
     if (!ok) return;
     setUndoing(f.id);
     setError(null);
-    const { error } = await supabase.rpc('revert_contact_fee', { p_fee_id: f.id });
+    const { error } = await api.staff.revertContactFee(f.id);
     setUndoing(null);
     if (error) return setError(error.message);
     onChanged();
@@ -195,11 +182,7 @@ function DetailsCard({ student, onSaved }: { student: Student; onSaved: () => vo
   async function onSave() {
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('update_student', {
-      p_student_id: student.id,
-      p_student_code: student.student_code, // unchanged: the server refuses a different one
-      p_full_name: name,
-    });
+    const { error } = await api.staff.renameStudent(student.id, name);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setMsg({ text: 'Saved.', ok: true });
@@ -238,7 +221,7 @@ function ZoneCard({ student, onSaved }: { student: Student; onSaved: () => void 
     if (!ok) return;
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('super_set_student_zone', { p_student_id: student.id, p_zone_id: zoneId });
+    const { error } = await api.super.setStudentZone(student.id, zoneId);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
     setMsg({ text: 'Moved.', ok: true });
@@ -309,13 +292,8 @@ function ContactSlot({
       if (!ok) return;
     }
     setBusy(true);
-    const { error } = await supabase.rpc('set_student_contact', {
-      p_student_id: studentId,
-      p_slot: slot,
-      p_contact_name: name,
-      p_phone: phone,
-      p_expected_fee: fee, // the server refuses if the fee changed since this screen got it
-    });
+    // fee: the server refuses if the fee changed since this screen got it.
+    const { error } = await api.staff.setContact(studentId, slot, name, phone, fee);
     setBusy(false);
     if (error) {
       if (error.message.startsWith('The contact fee is now')) onFeeChanged();
@@ -334,7 +312,7 @@ function ContactSlot({
     );
     if (!ok) return;
     setBusy(true);
-    const { error } = await supabase.rpc('remove_student_contact', { p_student_id: studentId, p_slot: slot });
+    const { error } = await api.staff.removeContact(studentId, slot);
     setBusy(false);
     if (error) return setError(error.message);
     onSaved();
@@ -406,11 +384,7 @@ function BlockCard({ student, onSaved }: { student: Student; onSaved: () => void
   async function setBlocked(blocked: boolean) {
     setBusy(true);
     setError(null);
-    const { error } = await supabase.rpc('set_student_blocked', {
-      p_student_id: student.id,
-      p_blocked: blocked,
-      p_reason: blocked ? reason : null,
-    });
+    const { error } = await api.staff.blockStudent(student.id, blocked, blocked ? reason : null);
     setBusy(false);
     if (error) return setError(error.message);
     setReason('');
@@ -460,7 +434,7 @@ function DeleteCard({ student }: { student: Student }) {
     );
     if (!ok) return;
     setBusy(true);
-    const { error } = await supabase.rpc('delete_student', { p_student_id: student.id });
+    const { error } = await api.staff.deleteStudent(student.id);
     setBusy(false);
     if (error) return setError(error.message);
     router.back();

@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Card, Message } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { sayRecharge } from '@/lib/speak';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
 import { isCardOnPhone } from '@/services/cardReader';
@@ -20,21 +20,14 @@ const AMOUNTS = [50, 100, 200] as const;
 
 const UNDO_MINUTES = 15; // must match the server rule in revert_recharge()
 
-type Reversal = { id: number };
 type RecentRow = {
   id: number;
   amount: number;
   new_balance: number;
   created_at: string;
   staff_name: string | null;
-  // one-to-one link: an object (or null), but accept a list just in case
-  recharge_reversals: Reversal | Reversal[] | null;
+  recharge_reversals: { id: number }[]; // not empty = undone
 };
-
-function isReverted(r: RecentRow) {
-  const rev = r.recharge_reversals;
-  return Array.isArray(rev) ? rev.length > 0 : rev !== null;
-}
 
 function canStillUndo(createdAt: string, now: number) {
   return now - new Date(createdAt).getTime() < UNDO_MINUTES * 60 * 1000;
@@ -66,16 +59,11 @@ export function RechargeCard({
   }, []);
 
   // This student's recharges from the last 15 minutes (the ones that may still be undone).
-  // A zone gets back only its own recharges (the database decides this).
+  // A zone gets back only its own recharges (the server decides this).
   const loadRecent = useCallback(async () => {
     const since = new Date(Date.now() - UNDO_MINUTES * 60 * 1000).toISOString();
-    const { data } = await supabase
-      .from('recharges')
-      .select('id, amount, new_balance, created_at, staff_name, recharge_reversals(id)')
-      .eq('student_id', student.id)
-      .gte('created_at', since)
-      .order('created_at', { ascending: false });
-    setRecent((data ?? []) as RecentRow[]);
+    const { data } = await api.staff.recharges<RecentRow[]>(student.id, since);
+    setRecent(data ?? []);
   }, [student.id]);
 
   useEffect(() => {
@@ -100,14 +88,23 @@ export function RechargeCard({
     // The server checks the card is this student's, checks the amount and the campus's daily
     // limit, adds the tokens and saves the log entry. At the daily limit it answers ok: false
     // (instead of an error) so the alert for super users is kept (campus_recharge_by_card).
-    const { data, error } = await supabase.rpc('campus_recharge_by_card', {
-      p_student_id: student.id,
-      p_uid: cardUid,
-      p_amount: amount,
-    });
+    const { data: res, error } = await api.staff.rechargeByCard<{
+      ok: boolean;
+      message?: string;
+      recharge?: { amount: number; new_balance: number };
+    }>(student.id, cardUid, amount);
     setBusy(false);
-    if (error) return setMsg({ text: error.message, ok: false });
-    const res = data as { ok: boolean; message?: string; recharge?: { amount: number; new_balance: number } };
+    if (error) {
+      if (error.status !== 0 && error.status < 500) return setMsg({ text: error.message, ok: false });
+      // No real answer: the recharge may still have gone through. Tapping the same
+      // amount again sends the same numbered request, so it is added only once.
+      loadRecent();
+      onChanged();
+      return setMsg({
+        text: 'No answer from the server. It is safe to tap the same amount again: it will not be added twice.',
+        ok: false,
+      });
+    }
     if (!res.ok || !res.recharge) return setMsg({ text: res.message ?? 'Recharge refused.', ok: false });
 
     setMsg({
@@ -129,7 +126,7 @@ export function RechargeCard({
     if (!ok) return;
     setUndoing(r.id);
     setMsg(null);
-    const { error } = await supabase.rpc('revert_recharge', { p_recharge_id: r.id });
+    const { error } = await api.staff.revertRecharge(r.id);
     setUndoing(null);
     if (error) return setMsg({ text: error.message, ok: false });
     setMsg({ text: `Recharge of ${r.amount} undone.`, ok: true });
@@ -163,7 +160,7 @@ export function RechargeCard({
         <View style={{ marginTop: 14 }}>
           <Text style={styles.recentTitle}>Recent recharges (can be undone for {UNDO_MINUTES} minutes)</Text>
           {undoable.map((r) => {
-            const reverted = isReverted(r);
+            const reverted = r.recharge_reversals.length > 0;
             return (
               <View key={r.id} style={styles.row}>
                 <Text style={[styles.rowTime, reverted && styles.struck]}>{timeOf(r.created_at)}</Text>

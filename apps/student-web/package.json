@@ -1,0 +1,30 @@
+{
+  "name": "student-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test --test-timeout=10000 \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@homebridge/api-client": "file:../../packages/api-client",
+    "bcryptjs": "^3.0.3",
+    "livekit-client": "^2.26.3",
+    "lucide-solid": "^1.96.0",
+    "solid-js": "^1.9.21"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vite-plugin-solid": "^2.11.17",
+    "workbox-window": "^7.4.1"
+  }
+}

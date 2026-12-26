@@ -1,5 +1,5 @@
 // Small building blocks shared by every screen, so they all look the same.
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,

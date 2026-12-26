@@ -24,7 +24,7 @@ import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import * as Ring from '../../modules/call-ring';
-import { supabase } from './supabase';
+import { api } from './api';
 
 // The shape of a push message (taken from Firebase's own onMessage).
 type RemoteMessage = Parameters<Parameters<typeof onMessage>[1]>[0];
@@ -82,7 +82,10 @@ export async function setupCalls() {
   Ring.onAnswer(async (callId) => {
     Ring.takePendingAnswer(); // handled here, so the app's start-up doesn't open it again
     // Android sometimes reports the same Answer twice: open the call only once.
-    const already = await isInCall(callId);
+    // iPhone: only a call joined in THIS run of the app counts. The note saved on the
+    // phone outlives a swipe-away (the app is killed before it can clear it), and it
+    // made the Answer to being added back to that same call do nothing (2026-12-15).
+    const already = Platform.OS === 'ios' ? inCall.has(callId) : await isInCall(callId);
     // (2026-12-06: Answer from the notification sometimes didn't open the call; these lines
     //  show where it stops, in `adb logcat | grep HB-answer`.)
     console.log('HB-answer event', callId, 'alreadyInCall', already, 'screensReady', !!onAnswered);
@@ -96,8 +99,27 @@ export async function setupCalls() {
     sendDecline(callId).catch(() => {});
   });
   Ring.onHangUp((callId) => onHungUp?.(callId));
+  // iPhone: a call rang while the parent was on another call (noticed by the
+  // native part, see CallRingManager.swift): tell the kiosk, like on Android.
+  Ring.onBusy(() => reportPendingBusy());
+  reportPendingBusy().catch(() => {}); // not awaited: never delays opening an answered call
   const declined = Ring.takePendingDecline();
   if (declined) await sendDecline(declined);
+}
+
+async function reportPendingBusy() {
+  for (const callId of Ring.takePendingBusy()) await reportOnOtherCall(callId);
+}
+
+// Tell the server "this parent is on another call" (the kiosk shows it). Only
+// counts while the call is still ringing, so a late report does nothing.
+async function reportOnOtherCall(callId: string) {
+  try {
+    const { error } = await api.parent.onOtherCall(callId);
+    if (error) console.warn('on-other-call report failed', error.message);
+  } catch (e) {
+    console.warn('on-other-call report failed', e);
+  }
 }
 
 // iPhone: the call screen registers here, so hanging up on Apple's call screen
@@ -116,7 +138,7 @@ export function isTestCall(callId: string) {
 export async function sendDecline(callId: string) {
   Ring.cancelIncoming(callId);
   if (isTestCall(callId)) return; // a declined test call: just stop ringing
-  await supabase.rpc('parent_decline_call', { p_call_id: callId });
+  await api.parent.decline(callId);
 }
 
 // The app's own screens register here to open the call screen when answered.
@@ -175,7 +197,7 @@ export function leaveLockScreen() {
 export async function forgetThisPhone() {
   try {
     const token = await getToken(getMessaging());
-    if (token) await supabase.rpc('parent_clear_push_token', { p_token: token });
+    if (token) await api.parent.clearPushToken(token);
   } catch (e) {
     console.warn('forget push address failed', e);
   }
@@ -190,8 +212,8 @@ export async function handlePush(msg: RemoteMessage) {
   if (d.type === 'incoming_call' && d.call_id) {
     // Nobody is logged in on this phone: don't ring (an old address could still be on the
     // server, e.g. logged out while offline).
-    const { data: s } = await supabase.auth.getSession();
-    if (!s.session) return;
+    const session = await api.auth.getSession().catch(() => null);
+    if (!session) return;
     // The same "ringing" message delivered again for a call we're already in: don't ring.
     if (await isInCall(d.call_id)) return;
     // Already on a phone or WhatsApp call: the ringing is quiet (call-waiting
@@ -207,12 +229,7 @@ export async function handlePush(msg: RemoteMessage) {
     if (onOtherCall && !isTestCall(d.call_id)) {
       // Awaited (after the ringing is already showing), so a closed app doesn't
       // stop before the message is sent.
-      try {
-        const { error } = await supabase.rpc('parent_on_other_call', { p_call_id: d.call_id });
-        if (error) console.warn('on-other-call report failed', error.message);
-      } catch (e) {
-        console.warn('on-other-call report failed', e);
-      }
+      await reportOnOtherCall(d.call_id);
     }
   }
   if (d.type === 'call_update' && d.call_id && d.status !== 'connected') {
@@ -318,39 +335,46 @@ export async function openNotificationSettings() {
   }
 }
 
+// The push listeners of the last login: removed before new ones are added, or
+// every login would add another set and each push would be handled twice.
+let stopListening: (() => void)[] = [];
+
 // Save this phone's push address so the server can reach it.
 export async function registerForPush() {
   try {
     const m = getMessaging();
     await requestPermission(m);
     const token = await getToken(m);
+    stopListening.forEach((stop) => stop());
+    stopListening = [];
     if (Platform.OS === 'ios') {
       // iPhone rings through Apple's VoIP push: save its VoIP address together
       // with the Firebase one (the server uses it only while both still match).
       let fcm = token;
-      const save = (voip: string | null) =>
-        voip
-          ? supabase.rpc('parent_set_voip_token', { p_voip_token: voip, p_push_token: fcm })
-          : supabase.rpc('parent_set_push_token', { p_token: fcm });
+      const save = (voip: string | null) => api.parent.setPushToken(fcm, voip);
       await save(Ring.voipToken());
       Ring.onVoipToken((voip) => save(voip || null));
-      onTokenRefresh(m, (t: string) => {
-        fcm = t;
-        return save(Ring.voipToken());
-      });
+      stopListening.push(
+        onTokenRefresh(m, (t: string) => {
+          fcm = t;
+          return save(Ring.voipToken());
+        }),
+      );
     } else {
-      await supabase.rpc('parent_set_push_token', { p_token: token });
-      onTokenRefresh(m, (t: string) => supabase.rpc('parent_set_push_token', { p_token: t }));
+      await api.parent.setPushToken(token);
+      stopListening.push(onTokenRefresh(m, (t: string) => api.parent.setPushToken(t)));
     }
     // Pushes while the app is open. Android doesn't show alerts itself then,
     // so missed-call alerts go to the in-app banner. (No token alerts to parents.)
-    onMessage(m, async (msg) => {
-      await handlePush(msg);
-      const type = msg.data?.type;
-      if (type === 'missed_call' && msg.notification?.title) {
-        alertListener?.({ title: msg.notification.title, body: msg.notification.body ?? '' });
-      }
-    });
+    stopListening.push(
+      onMessage(m, async (msg) => {
+        await handlePush(msg);
+        const type = msg.data?.type;
+        if (type === 'missed_call' && msg.notification?.title) {
+          alertListener?.({ title: msg.notification.title, body: msg.notification.body ?? '' });
+        }
+      }),
+    );
   } catch (e) {
     console.warn('Push registration failed', e);
   }

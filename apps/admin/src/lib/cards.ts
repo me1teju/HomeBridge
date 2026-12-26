@@ -1,10 +1,10 @@
 // Shared pieces for the card screens (Home card taps, Add student, student page, Recharge).
-// The card functions live in migrations 20261202094442_student_cards.sql and
-// 20261217170444_roll_number_cards.sql (add_student_with_card, block_card, unblock_card).
+// The card rules are database functions (backend/migrations): lookup_card,
+// add_student_with_card, block_card and unblock_card.
+import type { ApiError } from '@homebridge/api-client';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { AppState } from 'react-native';
-import { supabase } from '@/lib/supabase';
 import { isEnabled, isSupported } from '@/services/cardReader';
 
 /** What lookup_card / add_student_with_card / block_card / unblock_card send back. */
@@ -48,8 +48,8 @@ export function cardProblemText(r: CardResult, who?: string): string {
 }
 
 /** A request that failed because there's no internet (the server never answered). */
-export function isOffline(error: { message?: string; code?: string } | null) {
-  return !!error && !error.code && /network|fetch/i.test(error.message ?? '');
+export function isOffline(error: ApiError | null) {
+  return error?.status === 0;
 }
 
 /** Is the phone's NFC usable? Checked again when the user comes back from the settings. */

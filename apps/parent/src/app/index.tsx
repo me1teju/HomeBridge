@@ -1,16 +1,16 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Message } from '@/components/ui';
+import { Message, pressedStyle } from '@/components/ui';
+import { api } from '@/lib/api';
 import { useAuth, type Student } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { CALLS_SUPPORTED, answeredHere } from '@/lib/incoming';
 import { useT } from '@/lib/language';
 import type { StringKey } from '@/lib/strings';
 import { callsMayNotRing } from '@/lib/setup';
-import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
 import { versionText } from '@/lib/version';
 
@@ -24,8 +24,8 @@ export default function HomeScreen() {
   // Recent calls (last 7 days), fetched by the server for this parent only.
   const [calls, setCalls] = useState<RecentCall[] | null>(null);
   const loadCalls = useCallback(async () => {
-    const { data } = await supabase.rpc('parent_recent_calls');
-    if (data) setCalls(data as RecentCall[]);
+    const { data } = await api.parent.recentCalls<RecentCall[]>();
+    if (data) setCalls(data);
   }, []);
 
   // Fresh details and call list every time this screen is shown (e.g. after a call).
@@ -38,17 +38,22 @@ export default function HomeScreen() {
 
   // Backup to the ringing: while the app is open, show calls that are ringing for me.
   const [ringing, setRinging] = useState<Ringing[]>([]);
-  useEffect(() => {
-    if (!home) return;
-    const check = async () => {
-      const { data } = await supabase.rpc('parent_ringing_calls');
-      // Leave out a call this phone is already in (it would look like it's ringing again).
-      setRinging(((data ?? []) as Ringing[]).filter((r) => !answeredHere(r.call_id)));
-    };
-    check();
-    const t = setInterval(check, 4000);
-    return () => clearInterval(t);
-  }, [home]);
+  // Only while this screen is in front: the card is shown here alone, and during a
+  // call the checks would compete with the video.
+  const loaded = !!home;
+  useFocusEffect(
+    useCallback(() => {
+      if (!loaded) return;
+      const check = async () => {
+        const { data } = await api.parent.ringing<Ringing[]>();
+        // Leave out a call this phone is already in (it would look like it's ringing again).
+        setRinging((data ?? []).filter((r) => !answeredHere(r.call_id)));
+      };
+      check();
+      const t = setInterval(check, 4000);
+      return () => clearInterval(t);
+    }, [loaded]),
+  );
 
   if (!home) return null;
   const students = home.students;
@@ -76,12 +81,15 @@ export default function HomeScreen() {
           </View>
           <Pressable
             onPress={() => router.push('/language')}
-            style={[styles.bell, { marginRight: 10 }]}
+            style={({ pressed }) => [styles.bell, { marginRight: 10 }, pressed && pressedStyle]}
             accessibilityRole="button"
             accessibilityLabel={t('lang.button')}>
             <MaterialIcons name="translate" size={24} color={colors.primary} />
           </Pressable>
-          <Pressable onPress={() => router.push('/notifications')} style={styles.bell}>
+          <Pressable
+            onPress={() => router.push('/notifications')}
+            style={({ pressed }) => [styles.bell, pressed && pressedStyle]}
+            accessibilityRole="button">
             <MaterialIcons name="notifications-none" size={26} color={colors.primary} />
             {home.unread > 0 ? (
               <View style={styles.badge}>
@@ -111,7 +119,7 @@ export default function HomeScreen() {
                   <Pressable
                     key={s.student_id}
                     onPress={() => setSelectedId(s.student_id)}
-                    style={[styles.tab, selected.student_id === s.student_id && styles.tabOn]}>
+                    style={({ pressed }) => [styles.tab, selected.student_id === s.student_id && styles.tabOn, pressed && pressedStyle]}>
                     <Text style={[styles.tabText, selected.student_id === s.student_id && styles.tabTextOn]}>
                       {s.name}
                     </Text>
@@ -185,15 +193,15 @@ function IncomingCard({ call, onDone }: { call: Ringing; onDone: () => void }) {
         <Text style={styles.incomingSub}>{t(call.call_type === 'video' ? 'home.videoCall' : 'home.audioCall')}</Text>
       </View>
       <Pressable
-        style={[styles.incomingButton, { backgroundColor: colors.danger }]}
+        style={({ pressed }) => [styles.incomingButton, { backgroundColor: colors.danger }, pressed && pressedStyle]}
         onPress={async () => {
           onDone();
-          await supabase.rpc('parent_decline_call', { p_call_id: call.call_id });
+          await api.parent.decline(call.call_id);
         }}>
         <MaterialIcons name="call-end" size={24} color="#fff" />
       </Pressable>
       <Pressable
-        style={[styles.incomingButton, { backgroundColor: '#fff' }]}
+        style={({ pressed }) => [styles.incomingButton, { backgroundColor: '#fff' }, pressed && pressedStyle]}
         onPress={() => {
           onDone();
           router.push({ pathname: '/call', params: { id: call.call_id } });
@@ -212,10 +220,10 @@ function StudentCard({ student }: { student: Student }) {
   async function callMe() {
     setBusy(true);
     setMsg(null);
-    const { data, error } = await supabase.rpc('parent_call_me', { p_student_id: student.student_id });
+    const { data, error } = await api.parent.callMe<{ ok: boolean; error?: string }>(student.student_id);
     setBusy(false);
     if (error) return setMsg({ text: error.message, ok: false });
-    if (!data.ok) return setMsg({ text: data.error, ok: false });
+    if (!data.ok) return setMsg({ text: data.error ?? '', ok: false });
     setMsg({ text: t('home.sent', { name: student.name }), ok: true });
   }
 
@@ -233,8 +241,12 @@ function StudentCard({ student }: { student: Student }) {
       <Pressable
         disabled={busy}
         onPress={callMe}
-        style={({ pressed }) => [styles.callMe, (pressed || busy) && { opacity: 0.7 }]}>
-        <MaterialIcons name="notifications-active" size={26} color="#fff" style={{ flexShrink: 0 }} />
+        style={({ pressed }) => [styles.callMe, (pressed || busy) && pressedStyle]}>
+        {busy ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <MaterialIcons name="notifications-active" size={26} color="#fff" style={{ flexShrink: 0 }} />
+        )}
         <Text style={styles.callMeText}>{t('home.askCall', { name: student.name })}</Text>
       </Pressable>
       {msg ? <Message text={msg.text} kind={msg.ok ? 'success' : 'error'} /> : null}
@@ -276,7 +288,7 @@ function when(iso: string, t: T) {
 // The calls of the last 7 days: name, how long, date and time.
 function RecentCalls({ calls }: { calls: RecentCall[] | null }) {
   const t = useT();
-  if (!calls) return null;
+  if (!calls) return <ActivityIndicator style={{ marginTop: 28 }} color={colors.primary} />;
   return (
     <View style={{ marginTop: 28 }}>
       <Text style={styles.section}>{t('home.recent')}</Text>

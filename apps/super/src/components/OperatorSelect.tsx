@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Badge } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 
 // Special value for "kiosks with no zone" in the Kiosks filter.
@@ -19,6 +19,16 @@ type StaffMember = {
   deleted_at: string | null;
 };
 type Option = { id: string | null; label: string; inactive?: boolean };
+
+// Active first, then by Campus ID (those without one last), then by name.
+function byActiveThenId(a: StaffMember, b: StaffMember) {
+  return (
+    Number(b.is_active) - Number(a.is_active) ||
+    Number(!a.login_id) - Number(!b.login_id) ||
+    (a.login_id ?? '').localeCompare(b.login_id ?? '') ||
+    a.full_name.localeCompare(b.full_name)
+  );
+}
 
 export function OperatorSelect({
   label,
@@ -43,13 +53,7 @@ export function OperatorSelect({
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    supabase
-      .from('staff')
-      .select('id, full_name, role, is_active, login_id, deleted_at')
-      .order('is_active', { ascending: false })
-      .order('login_id', { nullsFirst: false })
-      .order('full_name')
-      .then(({ data }) => setStaff((data ?? []) as StaffMember[]));
+    api.staff.operators<StaffMember[]>().then(({ data }) => setStaff((data ?? []).sort(byActiveThenId)));
   }, []);
 
   const options: Option[] = [

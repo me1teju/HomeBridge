@@ -3,7 +3,7 @@
 // kiosk or a parent while testing: camera, microphone, everyone's video, and
 // conference calls. All billing is still done by the server.
 // The same file is in apps/kiosk and apps/parent (copies): change both.
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {
   LocalVideoTrack,
   type Participant,

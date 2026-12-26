@@ -4,15 +4,14 @@ import { Text } from 'react-native';
 import { Button, CardScreen, Field, Message, Title } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
 
 // "Delete my account" (2026-11-20; Apple and Google require it). The parent
-// types their password, confirms, and the server (delete-account Edge Function)
+// types their password, confirms, and the server
 // deletes the login and the parent's details. The student's call history and
 // contact list belong to the college and stay.
 export default function DeleteAccountScreen() {
-  const { signOut } = useAuth();
+  const { deleteAccount } = useAuth();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,17 +28,11 @@ export default function DeleteAccountScreen() {
     if (!sure) return;
 
     setBusy(true);
-    const { error } = await supabase.functions.invoke('delete-account', { body: { password } });
-    if (error) {
-      let msg = 'Could not delete your account. Please try again.';
-      try {
-        const body = await (error as { context?: Response }).context?.json();
-        if (body?.error) msg = body.error;
-      } catch {}
+    const problem = await deleteAccount(password);
+    if (problem) {
       setBusy(false);
-      return setError(msg);
+      setError(problem);
     }
-    await signOut('Your account has been deleted.');
   }
 
   return (

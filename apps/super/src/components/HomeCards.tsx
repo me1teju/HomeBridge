@@ -1,11 +1,11 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui';
 import { isOffline, useNfcState, type CardResult } from '@/lib/cards';
 import { openNfcSettings } from '@/services/cardReader';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors, radius } from '@/lib/theme';
 import { useCardTap } from '@/services/useCardTap';
 
@@ -32,14 +32,13 @@ export function HomeCardTaps() {
     setReading(true);
     setBanner(null);
     try {
-      const { data, error } = await supabase.rpc('lookup_card', { p_uid: uid });
+      const { data: r, error } = await api.staff.lookupCard<CardResult>(uid);
       if (error) {
         return setBanner({
           kind: 'problem',
           text: isOffline(error) ? 'No internet – can’t read this card now' : error.message,
         });
       }
-      const r = data as CardResult;
       if (!r.ok) return setBanner({ kind: 'problem', text: r.message ?? 'This card can’t be read.' });
       const cardUid = r.card_uid ?? uid;
       switch (r.status) {

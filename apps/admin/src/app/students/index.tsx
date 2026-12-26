@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge, Button, Message, Page } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors, radius } from '@/lib/theme';
 import { prettyTokens, type Student } from '@/lib/types';
 
@@ -18,23 +18,14 @@ export default function StudentsListScreen() {
     useCallback(() => {
       let cancelled = false;
       const timer = setTimeout(async () => {
-        let query = supabase
-          .from('students')
-          .select('id, student_code, full_name, balance, is_blocked, blocked_reason, created_at')
-          .is('deleted_at', null)
-          .order('student_code')
-          .limit(PAGE_SIZE);
-
-        // Only letters, numbers, spaces and dashes, so the search can't break the query.
+        // Only letters, numbers, spaces and dashes (the server cleans it the same way).
         const q = search.trim().replace(/[^A-Za-z0-9 -]/g, '');
-        if (q) query = query.or(`student_code.ilike.%${q}%,full_name.ilike.%${q}%`);
-
-        const { data, error } = await query;
+        const { data, error } = await api.staff.students<Student[]>({ q, limit: PAGE_SIZE });
         if (cancelled) return;
         if (error) setError(error.message);
         else {
           setError(null);
-          setRows(data as Student[]);
+          setRows(data);
         }
       }, 250);
       return () => {

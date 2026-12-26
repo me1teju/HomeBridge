@@ -1,11 +1,11 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Badge, Button, Card, Message } from '@/components/ui';
 import { isOffline, type CardResult } from '@/lib/cards';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 import { showCardToast } from '@/services/cardReader';
 import { useCardTap } from '@/services/useCardTap';
@@ -46,17 +46,10 @@ export function StudentCardSection({
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    // The card in use, else the latest blocked one.
-    const { data, error } = await supabase
-      .from('student_cards')
-      .select('card_uid, status, assigned_at, blocked_at, blocked_reason')
-      .eq('student_id', studentId)
-      .order('status') // 'active' before 'blocked'
-      .order('blocked_at', { ascending: false, nullsFirst: true })
-      .limit(1)
-      .maybeSingle();
+    // The card in use, else the latest blocked one (the server picks it).
+    const { data, error } = await api.staff.student<{ card: StudentCard | null }>(studentId);
     if (error) return setMsg({ text: isOffline(error) ? 'No internet: can’t show the card now.' : error.message, ok: false });
-    setCard((data as StudentCard | null) ?? null);
+    setCard(data.card);
   }, [studentId]);
 
   // Reload whenever the page is shown again.
@@ -78,11 +71,10 @@ export function StudentCardSection({
     if (!ok) return;
     setBusy(true);
     setMsg(null);
-    const { data, error } = await supabase.rpc('block_card', { p_roll_number: rollNumber, p_reason: reason });
+    const { data: r, error } = await api.staff.blockCard<CardResult>(rollNumber, reason);
     setBusy(false);
     setChoosing(false);
     if (error) return setMsg({ text: isOffline(error) ? 'No internet. Please try again.' : error.message, ok: false });
-    const r = data as CardResult;
     if (!r.ok) return setMsg({ text: r.message ?? 'Could not block the card.', ok: false });
     setMsg({ text: 'Card blocked.', ok: true });
     load();
@@ -93,10 +85,9 @@ export function StudentCardSection({
     if (!ok) return;
     setBusy(true);
     setMsg(null);
-    const { data, error } = await supabase.rpc('unblock_card', { p_roll_number: rollNumber });
+    const { data: r, error } = await api.super.unblockCard<CardResult>(rollNumber);
     setBusy(false);
     if (error) return setMsg({ text: isOffline(error) ? 'No internet. Please try again.' : error.message, ok: false });
-    const r = data as CardResult;
     if (!r.ok) return setMsg({ text: r.message ?? 'Could not unblock the card.', ok: false });
     setMsg({ text: 'Card unblocked.', ok: true });
     load();

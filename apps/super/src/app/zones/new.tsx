@@ -2,12 +2,12 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { Button, Card, Field, Message, Page } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
-import { cleanZoneId, functionError, isCampusCode, randomPin } from '@/lib/zones';
+import { cleanZoneId, isCampusCode, randomPin } from '@/lib/zones';
 
-// Add a zone: Zone ID + name + 6-digit PIN. The server (create-zone) makes the
-// zone's hidden login and checks everything again.
+// Add a zone: Zone ID + name + 6-digit PIN. The server makes the zone's hidden
+// login and checks everything again.
 export default function NewZoneScreen() {
   const [zoneId, setZoneId] = useState('');
   const [name, setName] = useState('');
@@ -21,12 +21,10 @@ export default function NewZoneScreen() {
     if (!valid || busy) return;
     setBusy(true);
     setError(null);
-    const { data, error } = await supabase.functions.invoke('create-zone', {
-      body: { login_id: zoneId, name, pin },
-    });
+    const { data, error } = await api.super.createZone(zoneId, name, pin);
     setBusy(false);
-    if (error) return setError(await functionError(error, 'Could not create the campus. Please try again.'));
-    router.replace({ pathname: '/zones/[id]', params: { id: (data as { id: string }).id } });
+    if (error) return setError(error.message);
+    router.replace({ pathname: '/zones/[id]', params: { id: data.id } });
   }
 
   return (

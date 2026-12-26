@@ -1,8 +1,9 @@
 // answer-call: a parent answers an incoming call.
 // The database (parent_answer_call, run AS THE PARENT) checks this parent was
-// invited and the call is still on. Then we give them a LiveKit pass.
+// invited and the call is still on. While it's still ringing we also check that the
+// kiosk is in the room. Then we give them a LiveKit pass.
 // Billing starts when they actually join the room (LiveKit webhook).
-import { adminClient, callerClient, cors, dbErrorMessage, joinToken, json, LIVEKIT_URL } from '../_shared/livekit.ts';
+import { adminClient, callerClient, cors, dbErrorMessage, joinToken, json, kioskInRoom, LIVEKIT_URL } from '../_shared/livekit.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -17,7 +18,13 @@ Deno.serve(async (req) => {
 
     // This parent's name as the student saved it (e.g. "Amma"), shown under their video.
     const db = adminClient();
-    const { data: call } = await db.from('calls').select('student_id').eq('id', call_id).single();
+    const { data: call } = await db.from('calls').select('student_id, status').eq('id', call_id).single();
+    // Joining is what starts the student's billing, so a call that is still ringing needs
+    // someone at the other end. The kiosk isn't there if it never got the call (the reply
+    // was lost, the student pressed Back while it was starting, or the app closed).
+    if (call?.status === 'ringing' && !(await kioskInRoom(data.room))) {
+      return json({ error: "The student's kiosk isn't connected. Please wait for them to call again." }, 409);
+    }
     const { data: contact } = call
       ? await db
           .from('student_contacts')

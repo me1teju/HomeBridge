@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { OperatorSelect } from '@/components/OperatorSelect';
 import { Button, Card, Field, Message, Page } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 
 const styles = StyleSheet.create({
@@ -22,15 +22,11 @@ export default function NewKioskScreen() {
     setBusy(true);
     setError(null);
     // The server checks the name isn't already used, and returns the new kiosk's id.
-    const { data, error } = await supabase.rpc('create_kiosk', {
-      p_name: name,
-      p_location: location,
-      p_operator_id: operatorId,
-    });
+    const { data, error } = await api.super.createKiosk(name, location, operatorId);
     setBusy(false);
     if (error) return setError(error.message);
     // Open the new kiosk's page, so its unlock PIN can be set straight away.
-    router.replace({ pathname: '/kiosks/[id]', params: { id: data as string } });
+    router.replace({ pathname: '/kiosks/[id]', params: { id: data } });
   }
 
   return (

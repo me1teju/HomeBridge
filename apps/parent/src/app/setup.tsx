@@ -3,7 +3,7 @@
 // ("Calls may not ring", or "Test call" with ?only=test).
 // Steps this phone has already done are skipped. The last step is a test call
 // that rings through the server exactly like a real call.
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';

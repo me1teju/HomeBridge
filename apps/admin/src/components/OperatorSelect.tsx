@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Badge } from '@/components/ui';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 
 // Special value for "kiosks with no operator" in the Kiosks filter.
@@ -35,12 +35,8 @@ export function OperatorSelect({
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    supabase
-      .from('staff')
-      .select('id, full_name, role, is_active')
-      .order('is_active', { ascending: false })
-      .order('full_name')
-      .then(({ data }) => setStaff((data ?? []) as StaffMember[]));
+    // The server sorts: active first.
+    api.staff.operators<StaffMember[]>().then(({ data }) => setStaff(data ?? []));
   }, []);
 
   const options: Option[] = [

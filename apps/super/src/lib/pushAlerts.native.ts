@@ -1,5 +1,5 @@
 // Push notifications for super users (2026-12-07): recharge-limit alerts reach this phone even
-// when the Super app is closed. The server sends them (push Edge Function, kind 'limit_alert')
+// when the Super app is closed. The server sends them (kind 'limit_alert')
 // to every address saved with super_set_push_token. Tapping one opens Recharge limits.
 //
 // Firebase is loaded lazily and every call is wrapped: in Expo Go and on Super builds made
@@ -7,7 +7,7 @@
 // The browser version (pushAlerts.ts) exports the same names and does nothing.
 import Constants from 'expo-constants';
 import { PermissionsAndroid, Platform } from 'react-native';
-import { supabase } from './supabase';
+import { api } from './api';
 
 type Messaging = typeof import('@react-native-firebase/messaging');
 
@@ -34,9 +34,9 @@ export async function startPushAlerts(): Promise<() => void> {
     }
     const m = f.getMessaging();
     const token = await f.getToken(m);
-    if (token) await supabase.rpc('super_set_push_token', { p_token: token });
+    if (token) await api.super.setPushToken(token);
     return f.onTokenRefresh(m, (t: string) => {
-      supabase.rpc('super_set_push_token', { p_token: t });
+      api.super.setPushToken(t);
     });
   } catch {
     return () => {};
@@ -49,7 +49,7 @@ export async function forgetThisPhone() {
   if (!f) return;
   try {
     const token = await f.getToken(f.getMessaging());
-    if (token) await supabase.rpc('super_clear_push_token', { p_token: token });
+    if (token) await api.super.clearPushToken(token);
   } catch {}
 }
 

@@ -4,13 +4,13 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Message, Page } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
-import { supabase } from '@/lib/supabase';
+import { api } from '@/lib/api';
 import { colors } from '@/lib/theme';
 
 // Super users screen: make super users active or inactive.
 // (Zones are managed on the Zones screen.) An inactive super user is logged out
 // at once. You can't deactivate yourself or the last active super user.
-// Adding a new super user is still done in the Supabase dashboard.
+// Adding a new super user is done on the server itself, not in this app.
 
 type Member = { id: string; full_name: string; is_active: boolean };
 
@@ -20,14 +20,10 @@ export default function SuperUsersScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('staff')
-      .select('id, full_name, is_active')
-      .eq('role', 'super_user')
-      .order('full_name');
+    const { data, error } = await api.super.staff<Member[]>();
     if (error) return setError(error.message);
     setError(null);
-    setMembers((data ?? []) as Member[]);
+    setMembers(data);
   }, []);
 
   useFocusEffect(
@@ -60,7 +56,7 @@ export default function SuperUsersScreen() {
         ))}
       </Card>
 
-      <Text style={styles.help}>To add a new super user, create them in the Supabase dashboard for now.</Text>
+      <Text style={styles.help}>To add a new super user, ask the developer for now.</Text>
     </Page>
   );
 }
@@ -76,7 +72,7 @@ function Row({ m, isMe, onChanged }: { m: Member; isMe: boolean; onChanged: () =
     }
     setBusy(true);
     setMsg(null);
-    const { error } = await supabase.rpc('set_staff_active', { p_staff_id: m.id, p_active: active });
+    const { error } = await api.super.setStaffActive(m.id, active);
     setBusy(false);
     if (error) return setMsg(error.message);
     onChanged();
