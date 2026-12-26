@@ -3,6 +3,8 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { highlight, usePanelKeys } from '@/lib/panelKeys';
+import { usePanelConnected } from '@/lib/panel';
 import { useSession, type Notice } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 import { colors, radius } from '@/lib/theme';
@@ -41,6 +43,12 @@ export default function NotificationsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Pi front panel: OK or BACK goes back.
+  const panel = usePanelConnected();
+  usePanelKeys((key) => {
+    if (key === 'ok' || key === 'back') router.back();
+  });
+
   if (!session) return null;
   const list = session.notifications;
 
@@ -48,7 +56,7 @@ export default function NotificationsScreen() {
     <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} style={styles.back}>
+          <Pressable onPress={() => router.back()} style={[styles.back, panel && highlight]}>
             <Text style={styles.backText}>‹ Back</Text>
           </Pressable>
           <Text style={styles.title}>Messages</Text>

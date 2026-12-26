@@ -1,7 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { type ComponentProps } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { usePanelMenu } from '@/lib/panelKeys';
 import { useSession, type Contact, type Prices } from '@/lib/session';
 import { colors, radius } from '@/lib/theme';
 
@@ -35,6 +37,22 @@ function prettyTokens(n: number | string) {
 // After login: balance, the contacts that have been added (up to 5), notifications, logout.
 export default function HomeScreen() {
   const { session, logout } = useSession();
+
+  // Pi front panel: what UP / DOWN move through, top to bottom.
+  const items: { id: string; press: () => void }[] = [];
+  if (session) {
+    const p = session.prices ?? FALLBACK_PRICES;
+    items.push({ id: 'logout', press: () => logout() });
+    items.push({ id: 'notices', press: () => router.push('/notifications') });
+    for (const c of [...session.contacts].sort((a, b) => a.slot - b.slot)) {
+      for (const type of ['video', 'audio'] as const) {
+        if (Number(session.student.balance) < Number(p[type])) continue;
+        items.push({ id: `${type}-${c.slot}`, press: () => startCall(c.slot, type) });
+      }
+    }
+  }
+  const focus = usePanelMenu(items);
+
   if (!session) return null;
   const { student, contacts } = session;
   const unread = Number(session.unread ?? 0); // only new messages count on this screen
@@ -53,7 +71,7 @@ export default function HomeScreen() {
             <Text style={styles.hello}>Hello, {student.name}</Text>
             <Text style={styles.code}>ID: {student.code}</Text>
           </View>
-          <Pressable onPress={() => logout()} style={styles.logout}>
+          <Pressable ref={focus('logout').ref} onPress={() => logout()} style={[styles.logout, focus('logout').style]}>
             <Text style={styles.logoutText}>Log out</Text>
           </Pressable>
         </View>
@@ -72,8 +90,14 @@ export default function HomeScreen() {
 
         {/* Notifications */}
         <Pressable
+          ref={focus('notices').ref}
           onPress={() => router.push('/notifications')}
-          style={({ pressed }) => [styles.notices, unread > 0 && styles.noticesNew, pressed && { opacity: 0.7 }]}>
+          style={({ pressed }) => [
+            styles.notices,
+            unread > 0 && styles.noticesNew,
+            focus('notices').style,
+            pressed && { opacity: 0.7 },
+          ]}>
           <MaterialIcons
             name={unread > 0 ? 'notifications-active' : 'notifications-none'}
             size={24}
@@ -94,14 +118,26 @@ export default function HomeScreen() {
         ) : (
           [...contacts]
             .sort((a, b) => a.slot - b.slot)
-            .map((c) => <ContactCard key={c.slot} contact={c} balance={balance} prices={prices} />)
+            .map((c) => (
+              <ContactCard key={c.slot} contact={c} balance={balance} prices={prices} focus={focus} />
+            ))
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function ContactCard({ contact, balance, prices }: { contact: Contact; balance: number; prices: Prices }) {
+function ContactCard({
+  contact,
+  balance,
+  prices,
+  focus,
+}: {
+  contact: Contact;
+  balance: number;
+  prices: Prices;
+  focus: ReturnType<typeof usePanelMenu>;
+}) {
   const { slot } = contact;
   return (
     <View style={styles.contact}>
@@ -115,8 +151,18 @@ function ContactCard({ contact, balance, prices }: { contact: Contact; balance: 
       </View>
       {/* Call buttons: greyed out if the balance can't pay the first minute */}
       <View style={styles.callButtons}>
-        <CallButton label="Video" enabled={balance >= Number(prices.video)} onPress={() => startCall(slot, 'video')} />
-        <CallButton label="Audio" enabled={balance >= Number(prices.audio)} onPress={() => startCall(slot, 'audio')} />
+        <CallButton
+          label="Video"
+          enabled={balance >= Number(prices.video)}
+          onPress={() => startCall(slot, 'video')}
+          focus={focus(`video-${slot}`)}
+        />
+        <CallButton
+          label="Audio"
+          enabled={balance >= Number(prices.audio)}
+          onPress={() => startCall(slot, 'audio')}
+          focus={focus(`audio-${slot}`)}
+        />
       </View>
     </View>
   );
@@ -133,15 +179,27 @@ function startCall(slot: number, type: 'video' | 'audio') {
   router.push({ pathname: '/call', params: { slot: String(slot), kind: type } });
 }
 
-function CallButton({ label, enabled, onPress }: { label: string; enabled: boolean; onPress: () => void }) {
+function CallButton({
+  label,
+  enabled,
+  onPress,
+  focus,
+}: {
+  label: string;
+  enabled: boolean;
+  onPress: () => void;
+  focus: { ref?: ComponentProps<typeof Pressable>['ref']; style: object | null };
+}) {
   return (
     <Pressable
+      ref={focus.ref}
       disabled={!enabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.callButton,
         label === 'Audio' && styles.callButtonAudio,
         !enabled && styles.callButtonOff,
+        focus.style,
         pressed && { opacity: 0.7 },
       ]}>
       <MaterialIcons

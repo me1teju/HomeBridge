@@ -20,7 +20,8 @@ import { useKiosk, type LoginMode } from '@/lib/kiosk';
 import { useSession } from '@/lib/session';
 
 const RESTORE_WAIT_MS = 5000;
-const NFC_CHECK_MS = 5000;
+// The Pi's front panel connects just after the page opens, so the browser checks more often.
+const NFC_CHECK_MS = Platform.OS === 'web' ? 500 : 5000;
 
 type Nfc = 'ready' | 'off' | 'missing'; // missing = no NFC on this phone, or not in this app build
 
@@ -141,6 +142,13 @@ export function CardLoginProvider({ children }: { children: ReactNode }) {
     }, RESTORE_WAIT_MS);
     return () => clearTimeout(t);
   }, [restoring, active, session?.id, session?.cardUid]);
+
+  // Pi: a card already in the slot at start-up was reported while we were still looking for a
+  // saved login. Log it in now.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || restoring || sessionRef.current) return;
+    if (cardInSlot.current) onCardRef.current(cardInSlot.current);
+  }, [restoring]);
 
   // A new login (by card or ID) clears the last refusal.
   useEffect(() => {

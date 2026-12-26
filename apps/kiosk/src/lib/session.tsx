@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
+import { isPanelConnected } from './panel';
 import { supabase } from './supabase';
 
 // The student who is logged in at this kiosk right now (or nobody).
@@ -194,7 +195,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session) return;
     const tick = setInterval(() => {
-      if (inCall.current) lastTouch.current = Date.now(); // a call counts as activity
+      // A call counts as activity. So does a card in the Pi's slot: taking it out logs out.
+      if (inCall.current || (session.cardUid && isPanelConnected())) lastTouch.current = Date.now();
       const left = IDLE_LOGOUT_SECONDS - Math.floor((Date.now() - lastTouch.current) / 1000);
       setSecondsLeft(Math.max(0, left));
       if (left <= 0) logout('timeout');

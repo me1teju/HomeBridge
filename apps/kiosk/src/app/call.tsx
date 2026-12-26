@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CallMedia from '@/components/CallMedia';
+import { usePanelConnected } from '@/lib/panel';
+import { highlight, usePanelKeys } from '@/lib/panelKeys';
 import { useSession } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/lib/theme';
@@ -307,13 +309,21 @@ export default function CallScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over]);
 
+  // Pi front panel: BACK ends the call. On the "can't call" and "call ended" screens, OK too.
+  const panel = usePanelConnected();
+  usePanelKeys((key) => {
+    if (error || over) {
+      if (key === 'ok' || key === 'back') goHome();
+    } else if (key === 'back') pressEnd();
+  });
+
   // ---- Screens ----
   if (error) {
     return (
       <SafeAreaView style={[styles.screen, styles.center]}>
         <Text style={styles.endTitle}>Can't call right now</Text>
         <Text style={styles.endSub}>{error}</Text>
-        <Pressable style={styles.backButton} onPress={() => goHome()}>
+        <Pressable style={[styles.backButton, panel && highlight]} onPress={() => goHome()}>
           <Text style={styles.backButtonText}>Back</Text>
         </Pressable>
       </SafeAreaView>
@@ -352,7 +362,7 @@ export default function CallScreen() {
         </Text>
         <Text style={styles.endBalance}>Balance: {tokens(status.balance)} tokens</Text>
         {studentEnded ? null : (
-          <Pressable style={styles.backButton} onPress={() => goHome()}>
+          <Pressable style={[styles.backButton, panel && highlight]} onPress={() => goHome()}>
             <Text style={styles.backButtonText}>OK</Text>
           </Pressable>
         )}
@@ -399,7 +409,7 @@ export default function CallScreen() {
           <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
             {conference ? 'Conference call' : call.contact_name}
           </Text>
-          {addable.length > 0 ? (
+          {addable.length > 0 && !panel ? (
             <Pressable
               style={({ pressed }) => [styles.addButton, pressed && { opacity: 0.7 }]}
               onPress={() => {
@@ -417,6 +427,7 @@ export default function CallScreen() {
             ? `${call.call_type === 'video' ? 'Video' : 'Audio'} call · ${clock(talkSecs)}`
             : `Ringing… ${clock(Math.ceil(ringLeft))} left`}
         </Text>
+        {panel ? <Text style={styles.state}>Use the handset. Press BACK to end.</Text> : null}
         {/* 1-to-1, still ringing: the family member is on another call right now */}
         {!connected && !conference && people[0]?.state === 'ringing' && people[0]?.on_other_call ? (
           <Text style={styles.warning}>{people[0].name} is on another call right now. Still ringing…</Text>
