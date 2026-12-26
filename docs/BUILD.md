@@ -61,6 +61,17 @@ cd apps/admin && npx eas-cli build -p android --profile preview --non-interactiv
 
 Use `preview` for an installable APK. `apps/parent` also has `production` (an app bundle for the Play Store).
 
+## Test builds that talk to your laptop
+
+`apps/parent`, `apps/admin` and `apps/super` have a `laptop-test` profile: an installable APK with the code built in, pointing at a test server on your network.
+
+1. Set `EXPO_PUBLIC_API_URL` in that profile (in the app's `eas.json`) to your laptop's address.
+2. In the app's folder: `npx eas-cli build -p android --profile laptop-test --non-interactive`
+
+Android refuses plain `http` in release builds. The profile sets `HB_ALLOW_HTTP=1`, and `app.config.js` then allows it for that build only; every other profile is unchanged. The address is built into the app, so a new address needs a new build.
+
+These builds replace the installed app of the same name, and must never go to real users.
+
 ## iOS (parent app only)
 
 iOS can't be built on Linux or Windows. Either:

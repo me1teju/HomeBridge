@@ -1,30 +1,40 @@
-# Try the new system with a real phone
+# Test the new system on your own network
 
-Your laptop is the server and the kiosk; an Android phone is the parent. Everything is test data: nothing touches the live system.
+Your laptop is the server. The student page runs on the laptop or on a Raspberry Pi, and an Android phone is the parent. Everything is test data: nothing touches the live system.
 
 ```mermaid
 flowchart LR
-    subgraph laptop["Your laptop"]
-      web["Student web app<br/>(browser)"] --> server["HomeBridge server<br/>+ database"]
-      lk["Call server<br/>(LiveKit)"] --> server
+    subgraph wifi["One ordinary Wi-Fi network"]
+      subgraph laptop["Your laptop"]
+        server["HomeBridge server<br/>+ database"]
+        lk["Call server (LiveKit)"]
+      end
+      student["Student page<br/>(laptop browser or Raspberry Pi)"]
+      phone["Parent app<br/>(Android phone)"]
     end
-    phone["Android phone<br/>(parent app)"] -->|home Wi-Fi| server
-    web <-->|video and sound| lk
+    student -->|"sign in, start call"| server
+    phone -->|"sign in, answer"| server
+    student <-->|video and sound| lk
     phone <-->|video and sound| lk
 ```
 
-The phone and the laptop must be on the same Wi-Fi. Run all commands from the project's top folder.
+## The network rule, first
+
+**The laptop, the Pi and the parent phone must all join the same Wi-Fi as ordinary devices.**
+
+Do not use the parent phone's own hotspot for this. The phone that shares a hotspot can sign in, but **calls connect with no sound or picture**: its audio and video leave through its other connection and never reach the laptop. A second phone joined to that hotspot works.
+
+Guest Wi-Fi often stops devices from seeing each other, so avoid it.
+
+Run all commands from the project's top folder.
 
 ## Start again (after the first time)
 
-Once the app is on the phone and the firewall rules are added, this is all it takes, from the project's top folder:
+1. Laptop: `node scripts/dev-test/run.mjs` (leave it open). Note the address it prints.
+2. Student page: on the laptop open http://localhost:5175. On a Pi see [Raspberry Pi](#raspberry-pi-as-the-student-screen).
+3. Parent phone: open Hello Bheta and sign in.
 
-1. Terminal 1: `node scripts/dev-test/run.mjs` (leave it open).
-2. Terminal 2: `cd apps/parent && npx expo start --dev-client --port 8092` (leave it open).
-3. Laptop: http://localhost:5175. If it asks for a pairing code, type the one from terminal 1, then the student ID.
-4. Phone: open Hello Bheta, enter the address from terminal 1, log in.
-
-To stop: Ctrl+C in both terminals. The test data is kept.
+To stop: Ctrl+C. The test data is kept.
 
 ## 1. Start the test server
 
@@ -32,89 +42,130 @@ To stop: Ctrl+C in both terminals. The test data is kept.
 node scripts/dev-test/run.mjs
 ```
 
-Leave that window open. It prints a **pairing code** and writes the test logins to `infra/.devtest/LOGINS.md`.
+Leave that window open. It prints a **pairing code** and writes the test logins to `infra/.devtest/LOGINS.md`. The parent password contains a space: type it exactly.
 
-It needs `infra/.env` (see [SERVER.md](SERVER.md)), Postgres, Rust, Node 22+, `npm ci` done in `apps/student-web` and `apps/parent`, and `livekit-server` in `infra/.tools/` (download the Linux file from [LiveKit releases](https://github.com/livekit/livekit/releases)). The last one is already there on this laptop.
+It needs:
 
-## 2. Student side, on the laptop
+- `infra/.env` (see [SERVER.md](SERVER.md))
+- Postgres, Rust, Node 22+
+- `npm ci` done in `apps/student-web` and `apps/parent`
+- `livekit-server` in `infra/.tools/` (the Linux file from [LiveKit releases](https://github.com/livekit/livekit/releases))
+
+If your laptop's firewall is on, run the two `sudo ufw allow …` lines the script prints. They open the test ports to your own Wi-Fi only.
+
+## 2. Student side
+
+### On the laptop
 
 1. Open http://localhost:5175 in Chrome.
 2. Type the pairing code. It lasts 10 minutes; `node scripts/dev-test/run.mjs code` gives a new one.
-3. Allow the camera and microphone.
-4. Type the student ID (roll number) from `LOGINS.md`.
+3. Type the student ID (roll number) from `LOGINS.md`.
+4. Allow the camera and microphone when asked.
 
-## 3. Parent app, on the phone
+Use `localhost`, not the laptop's address: a browser blocks the microphone on a plain `http` address.
 
-### Build the app (once)
+### Raspberry Pi as the student screen
 
-This uses Expo's cloud and build credit. The account must be a member of the Expo project `teju_mamidi/parent`; if the build says you have no permission, ask its owner to invite you.
+The page runs on the Pi and talks to the server on your laptop. Once, on the Pi:
 
 ```bash
-cd apps/parent && npx eas-cli login
+sudo apt-get update && sudo apt-get install -y nodejs npm git
 ```
+
+```bash
+git clone --depth 1 https://github.com/me1teju/HomeBridge.git ~/hello-bheta
+```
+
+Then, and again after every restart of the Pi (use your laptop's address):
+
+```bash
+~/hello-bheta/scripts/raspberry-pi/student-web-on-pi.sh http://192.168.1.20:8080
+```
+
+Open http://localhost:5175 in Chromium on the Pi and sign in as above.
+
+- Plug in a USB webcam with a microphone.
+- Without a headset or speaker, sound plays only through an HDMI screen that has speakers.
+- To make the Pi start straight into the page instead, see [RASPBERRY-PI.md](RASPBERRY-PI.md).
+
+## 3. Parent app
+
+Pick one of two builds. Both use Expo's cloud and build credit, and the account must be a member of the Expo project `teju_mamidi/parent`.
+
+| Build | What it needs when running | Use it for |
+|---|---|---|
+| **Test build** (`laptop-test`) | only the server | trying calls like a real app |
+| **Development build** | a second terminal serving the app's code | changing the app's code |
+
+### Test build
+
+1. In `apps/parent/eas.json`, under `laptop-test`, set `EXPO_PUBLIC_API_URL` to your laptop's address, for example `http://192.168.1.20:8080`.
+2. Build:
+
+```bash
+cd apps/parent && npx eas-cli build -p android --profile laptop-test --non-interactive
+```
+
+3. Open the link it prints **on the phone**, install the APK and sign in.
+
+This build allows plain `http` (see [BUILD.md](BUILD.md)). Never give it to real users.
+
+### Development build
 
 ```bash
 cd apps/parent && npx eas-cli build -p android --profile development --non-interactive
 ```
 
-When it finishes, open the link it prints **on the phone**, download the APK and install it (allow "install unknown apps" when asked). It is called "Hello Bheta".
-
-The **development** build loads the app's code from your laptop, so changes to the code or the server address need no new build.
-
-### Let the phone reach the laptop (once)
-
-The test server prints two `sudo ufw allow …` commands. Run both. They open the test ports to your own Wi-Fi only.
-
-### Run it
-
-In a second window:
+Install it, then in a second terminal:
 
 ```bash
 cd apps/parent && npx expo start --dev-client --port 8092
 ```
 
-On the phone, open Hello Bheta, choose **Enter URL manually** and type the address the test server printed (like `http://192.168.29.239:8092`). Then log in with the parent phone number and password from `LOGINS.md`. Go through the "Get ready for calls" screens.
+On the phone choose **Enter URL manually** and type `http://<laptop address>:8092`.
 
-## 4. What to try
+## 4. Make a call
 
-Keep the parent app **open on the phone** for these.
+1. Phone: stay on the app's **home screen**, screen on.
+2. Student page: tap a video call to the parent.
+3. Phone: a card saying the student is calling appears. Answer within 45 seconds.
 
 | Do this | You should see |
 |---|---|
-| Laptop: tap a video call to Amma | The phone shows the call within about 5 seconds |
-| Phone: answer | Picture and sound on both |
-| Watch the laptop | The token balance drops 2.5 at the start of each video minute |
+| Answer | Picture and sound on both |
+| Watch the student page | The balance drops 2.5 at the start of each video minute, 2 for audio |
 | End the call | Both sides close |
-| Audio call | 2 tokens a minute |
 | Call and don't answer | "Missed" after 45 seconds, nothing charged |
-| Phone: "Call me" | A message on the laptop |
-| Turn the phone's Wi-Fi off during a call | The call ends after about 15 seconds |
+| Phone: "Call me" | A message on the student page |
 
 Use headphones on one side, or the two devices howl.
 
-## 5. Ringing when the app is closed
+## 5. Ringing with sound
 
-This needs Google's push service (Firebase).
+Without Google's push service the phone **does not ring aloud**: the call is only a card on the home screen.
 
-1. Open the [Firebase console](https://console.firebase.google.com), project **homebridge2-cfc36**.
+1. Open the [Firebase console](https://console.firebase.google.com) and your project.
 2. Project settings → Service accounts → **Generate new private key**.
-3. Save the file as `infra/.devtest/firebase-service-account.json`. It is a secret: don't share or commit it.
-4. Stop the test server (Ctrl+C) and start it again.
+3. Save it as `infra/.devtest/firebase-service-account.json`. It is a secret: don't share or commit it.
+4. Stop the test server and start it again.
 
-With a development build, ringing while the app is closed may not work, because the app has to reach your laptop to start. Trust only a **preview** (release) build for that, and a preview build needs the server online with `https` ([PRODUCTION.md](PRODUCTION.md)).
+This step has not been tried yet with the test build.
 
 ## If something fails
 
-| Problem | Fix |
+| Problem | Cause and fix |
 |---|---|
-| Phone can't open the address | Same Wi-Fi? Firewall commands run? Guest Wi-Fi often blocks devices from seeing each other |
-| It worked yesterday, not today | The laptop's address changed. Restart both windows and use the new address |
-| "Port … is already in use" | It is already running in another window |
-| Call connects but no picture or sound | Run the second firewall command (the `udp` one) |
+| "Check your internet" when signing in | The phone can't reach the server. In the phone's browser open `http://<laptop address>:8080/readyz`; it should show `{"ok":true}` |
+| Sign-in works, but a call has no sound or picture | The phone is the one sharing the hotspot (see the network rule), or a firewall blocks the `udp` ports |
+| It worked earlier, not now | The laptop's address changed. Restart the server, rerun the Pi script with the new address, and use a new test build |
+| "Port … is already in use" | The server is already running in another window |
+| The Pi stops answering | On the laptop: `ping <Pi address>`. Turn the Pi's Wi-Fi off and on. See [Wi-Fi on the Pi](RASPBERRY-PI.md#wi-fi-on-the-pi) |
 | Start again from nothing | Ctrl+C, then `node scripts/dev-test/run.mjs reset` |
 
-Logs are in `infra/.devtest/` (`server.log`, `livekit.log`, `student-web.log`).
+The server's logs are in `infra/.devtest/` (`server.log`, `livekit.log`, `student-web.log`). In `livekit.log`, `participant active` means that side's audio and video connected.
 
 ## What this does not test
 
-The production server, release builds, iPhone, the Raspberry Pi hardware and weak networks. See [CUTOVER.md](CUTOVER.md) for the checks before going live.
+A public server, phones outside your network, store builds, iPhone, card readers and touch screens. See [PRODUCTION.md](PRODUCTION.md) and [CUTOVER.md](CUTOVER.md).
+
+**A phone on another network can't use a server on your laptop.** For that the server has to run on a public machine with an `https` address ([PRODUCTION.md](PRODUCTION.md)).

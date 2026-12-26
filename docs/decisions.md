@@ -247,3 +247,9 @@ Every decision made so far, with dates and reasons, and the questions still open
 - **Log out forgets the sign-in first**, then tells the server, so a bad connection never leaves a shared staff phone signed in.
 - **History totals say when they are not complete** (more than 5,000 rows). A server endpoint that returns only the sum is still to be built.
 
+## Trying the new system on a local network (2026-12-26)
+
+- **Test builds are their own profile (`laptop-test`)**, not `preview`: they allow plain `http` (only when `HB_ALLOW_HTTP=1`) and carry a local address. Real builds keep refusing `http`.
+- **The student page can run on the Pi with the server elsewhere** (`scripts/raspberry-pi/student-web-on-pi.sh`). The browser sees `localhost`, so camera and microphone work without weakening anything.
+- **A phone that shares the hotspot cannot be the parent in a local test:** sign-in works, audio and video do not.
+- **`answer-call` was deployed to the live Supabase system** (owner's collaborator approved): no charge when nobody is at the kiosk. Before deploying, the live code matched the repo except for that fix.

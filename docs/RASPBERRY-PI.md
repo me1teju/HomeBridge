@@ -1,6 +1,10 @@
 # Student kiosk on a Raspberry Pi
 
-One script, [`scripts/raspberry-pi/setup-kiosk.sh`](../scripts/raspberry-pi/setup-kiosk.sh), sets up everything on the Pi. **It has not been run on a real Pi yet**: it is tested against a stand-in system (`scripts/raspberry-pi/test-setup.sh`). Treat the first Pi as the trial.
+One script, [`scripts/raspberry-pi/setup-kiosk.sh`](../scripts/raspberry-pi/setup-kiosk.sh), sets up everything on the Pi.
+
+**Tried so far** (2026-12-26, Raspberry Pi 5, Raspberry Pi OS 64-bit based on Debian 13): the script ran to the end, the Pi restarted into the student page and paired, and `--uninstall` gave the desktop back. **Not tried:** a call while in this full-screen mode, the card reader, a touch screen and the nightly restart.
+
+For testing against your laptop without locking the Pi down, use [`student-web-on-pi.sh`](../scripts/raspberry-pi/student-web-on-pi.sh) instead ([TESTING.md](TESTING.md#raspberry-pi-as-the-student-screen)). A video call from a Pi set up that way to an Android phone connected.
 
 ```mermaid
 flowchart LR
@@ -26,7 +30,7 @@ flowchart LR
 | RFID card reader, USB, "keyboard" type | It must type the card number in **hex**, then Enter. Many are sold set to decimal |
 | Network cable if possible | Steadier than Wi-Fi |
 
-The page must be online over `https` first ([PRODUCTION.md](PRODUCTION.md)). To try a Pi before that, see [Try it against a laptop](#try-it-against-a-laptop).
+The page must be online over `https` first ([PRODUCTION.md](PRODUCTION.md)). To try a Pi before that, see [Try it against a laptop](#try-the-full-screen-mode-against-a-laptop).
 
 ## 2. Put the system on the card
 
@@ -95,6 +99,30 @@ Then, on the Pi itself:
 4. **Camera permission:** make one call. The browser must not ask a question. If it does, open `chrome://policy` in Chromium: the three addresses should be listed.
 5. **A 10 minute video call.** Watch for stutter and check heat with `vcgencmd measure_temp` (above 80 °C needs better cooling).
 
+## Get the normal desktop back
+
+The page fills the screen and reopens itself if closed. With a keyboard on the Pi press `Ctrl+Alt+T`, or log in from another computer with SSH, then:
+
+```bash
+sudo ~/hello-bheta/scripts/raspberry-pi/setup-kiosk.sh --uninstall
+```
+
+```bash
+sudo reboot
+```
+
+This keeps automatic updates, auto login and the firewall.
+
+## Wi-Fi on the Pi
+
+On the first Pi, the link to a **phone hotspot** was unreliable: for minutes at a time most or all packets were lost, although the signal was strong and the power supply was fine. Turning Wi-Fi power saving off did not fix it on its own; switching the Pi's Wi-Fi off and on brought it back. The cause was not found.
+
+- Prefer a normal router, or a network cable.
+- Check from another computer: `ping <Pi address>` should lose nothing.
+- To try without power saving (until the next restart): `sudo iw dev wlan0 set power_save off`
+- Delete saved networks you don't use, so the Pi can't join the wrong one.
+- If `<name>.local` stops resolving, use the Pi's address.
+
 ## Keep it safe
 
 - Keep the keyboard and USB sockets away from students. A web page cannot lock the Pi: with a keyboard, `Alt+F4` closes the browser.
@@ -102,12 +130,12 @@ Then, on the Pi itself:
 - A kiosk holds no passwords or server keys, only its own sign-in. **If a Pi is lost or stolen:** Super app → Kiosks → that kiosk → switch off. That logs its student out at once.
 - Operator screen on the page: tap "Hello Bheta" five times, then the unlock PIN.
 
-## Try it against a laptop
+## Try the full-screen mode against a laptop
 
-Start the test server on the laptop ([TESTING.md](TESTING.md)); it prints an address such as `http://192.168.29.239:5175`. Then on the Pi:
+Start the test server on the laptop ([TESTING.md](TESTING.md)); it prints an address. Then on the Pi:
 
 ```bash
-sudo ./setup-kiosk.sh --url http://192.168.29.239:5175 --allow-http --pair-code 12345678 --no-reboot-timer
+sudo ./setup-kiosk.sh --url http://192.168.1.20:5175 --allow-http --pair-code 12345678 --no-reboot-timer
 ```
 
 `--allow-http` is for testing only: browsers block the camera on plain `http`, and it lifts that for your one address. Get a code with `node scripts/dev-test/run.mjs code`. Run `--uninstall` afterwards.
