@@ -16,7 +16,9 @@ Branch: `feature/pi-kiosk` (from `main`).
 - Step 0.4 DONE: `docs/pi-panel-protocol.md`.
 - Step 0.5 DONE (2026-12-26): all Wokwi checks matched. Files in `hello-bheta-hardware-box/front-panel-pi/` (branch `feature/pi-kiosk`). Note: the free Wokwi licence is 30-day and says commercial use needs a paid one.
 - Step 0.6 DONE (2026-12-26): all laptop checks passed with the fake panel, incl. blocked card on swap. Files: `scripts/pi/` (bridge, fake panel, test) and kiosk web "Pi mode".
-- Step 0.7: service screen, re-pairing by buttons, "Out of order", updates, Pi-like production build.
+- Step 0.7 DONE (2026-12-26): all laptop checks passed. To repeat: `scripts/pi/build-web.sh`, then `serve.py`, `panel_bridge.py --port socket://127.0.0.1:8766`, `fake_panel.py`, Chrome kiosk with its own profile on http://localhost:8080.
+- Step 0.8: edge cases in simulation (Wi-Fi off mid-call, Chrome killed mid-call, kiosk unpaired).
+- Still to do: choose the USB sound card and camera by name (step 5.3).
 - Found: the existing app also idle-logs-out card logins; skipped only while a front panel is connected.
 
 ## A new laptop needs

@@ -92,7 +92,7 @@ function Menu({ onPair, onClose }: { onPair: () => void; onClose: () => void }) 
   const items = [
     { id: 'close', label: 'Close', press: onClose },
     { id: 'pair', label: 'Re-pair kiosk', press: onPair },
-    { id: 'reload', label: 'Reload app', press: () => window.location.reload() },
+    { id: 'reload', label: 'Reload app', press: () => window.location.assign('/') }, // not reload(): that could restart a call
     { id: 'restart', label: 'Restart kiosk', press: restartKiosk },
   ];
   const focus = useOverlayMenu(items, onClose);
