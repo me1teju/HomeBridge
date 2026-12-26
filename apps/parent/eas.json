@@ -37,6 +37,18 @@
       "ios": {
         "simulator": true
       }
+    },
+    "laptop-test": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "channel": "laptop-test",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://CHANGE-ME:8080",
+        "HB_ALLOW_HTTP": "1"
+      }
     }
   }
 }

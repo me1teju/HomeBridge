@@ -100,6 +100,9 @@ Sign in to the Super app and set up the authenticator it asks for.
 - Every new table: row level security on, no write rights for the apps. Rules in `CLAUDE.md`.
 - Turn on two-factor sign-in for your Supabase account.
 
-## Fixes waiting to be deployed
+## Call fixes: what is live
 
-Two call fixes on this branch touch this system: `supabase/functions/answer-call` and `_shared/livekit.ts` (no charge when nobody is at the kiosk), and the kiosk app's retry of a failed End. **Merging the code does not deploy them.** Deploy the functions (step 5) and publish the kiosk update when you are ready.
+| Fix | State |
+|---|---|
+| No charge when nobody is at the kiosk (`answer-call`) | **Deployed 2026-12-26.** One thing to watch: a parent who answers while the kiosk is not connected is told so after about 10 seconds |
+| The kiosk app retries a failed End and logs out an idle student | **Not published.** Send the kiosk update when you are ready |
