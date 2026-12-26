@@ -13,6 +13,8 @@ import * as Ring from '../../modules/call-ring';
 // The parent's side of a call. Parents are never charged; the student's
 // tokens are counted by the server from the moment this phone joins.
 
+const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function clock(secs: number) {
   const s = Math.max(0, Math.floor(secs));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -24,7 +26,9 @@ function goHome() {
 }
 
 export default function CallScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // Anyone can make a link that opens this screen, so only a real call ID counts.
+  const { id: given } = useLocalSearchParams<{ id: string }>();
+  const id = given && CALL_ID.test(given) ? given : undefined;
   const [call, setCall] = useState<AnsweredCall | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);

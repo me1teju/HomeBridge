@@ -1,6 +1,6 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Message, pressedStyle } from '@/components/ui';
@@ -38,17 +38,22 @@ export default function HomeScreen() {
 
   // Backup to the ringing: while the app is open, show calls that are ringing for me.
   const [ringing, setRinging] = useState<Ringing[]>([]);
-  useEffect(() => {
-    if (!home) return;
-    const check = async () => {
-      const { data } = await api.parent.ringing<Ringing[]>();
-      // Leave out a call this phone is already in (it would look like it's ringing again).
-      setRinging((data ?? []).filter((r) => !answeredHere(r.call_id)));
-    };
-    check();
-    const t = setInterval(check, 4000);
-    return () => clearInterval(t);
-  }, [home]);
+  // Only while this screen is in front: the card is shown here alone, and during a
+  // call the checks would compete with the video.
+  const loaded = !!home;
+  useFocusEffect(
+    useCallback(() => {
+      if (!loaded) return;
+      const check = async () => {
+        const { data } = await api.parent.ringing<Ringing[]>();
+        // Leave out a call this phone is already in (it would look like it's ringing again).
+        setRinging((data ?? []).filter((r) => !answeredHere(r.call_id)));
+      };
+      check();
+      const t = setInterval(check, 4000);
+      return () => clearInterval(t);
+    }, [loaded]),
+  );
 
   if (!home) return null;
   const students = home.students;

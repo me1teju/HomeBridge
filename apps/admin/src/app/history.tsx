@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge, Button, Card, Message, Page } from '@/components/ui';
 import { DatePickerField } from '@/components/DatePickerField';
@@ -15,6 +15,9 @@ import { prettyPhone, prettyTokens } from '@/lib/types';
 // call token total; "Cards" tab.)
 
 const PAGE_SIZE = 50;
+// The most rows the server gives at once: a total over this many would be too low.
+const TOTAL_LIMIT = 5000;
+const TOO_MANY = 'Not the full total: only the newest 5,000 are added up. Choose a shorter period.';
 
 type Tab = 'recharges' | 'contacts' | 'calls' | 'cards';
 const TABS: Tab[] = ['recharges', 'contacts', 'calls', 'cards'];
@@ -157,8 +160,8 @@ export default function HistoryScreen() {
   const [contacts, setContacts] = useState<ContactRow[] | null>(null);
   const [calls, setCalls] = useState<CallRow[] | null>(null);
   const [cardEvents, setCardEvents] = useState<CardEventRow[] | null>(null);
-  const [total, setTotal] = useState<{ count: number; cash: number } | null>(null);
-  const [callTotal, setCallTotal] = useState<{ count: number; tokens: number } | null>(null);
+  const [total, setTotal] = useState<{ count: number; cash: number; capped: boolean } | null>(null);
+  const [callTotal, setCallTotal] = useState<{ count: number; tokens: number; capped: boolean } | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,18 +191,25 @@ export default function HistoryScreen() {
   );
 
   // Cash total for the whole period (not just the rows shown), leaving out undone recharges.
+  // A slow reply for an earlier filter must not replace the newer total.
+  const askedCash = useRef(0);
+  const askedCalls = useRef(0);
   const fetchTotal = useCallback(async () => {
-    const filter = { from: start, to: end, student_id: studentId, staff_id: operatorId, limit: 5000 };
+    const mine = ++askedCash.current;
+    const filter = { from: start, to: end, student_id: studentId, staff_id: operatorId, limit: TOTAL_LIMIT };
     const { data } = await api.staff.history.recharges<RechargeRow[]>(filter);
+    if (mine !== askedCash.current) return;
     const kept = (data ?? []).filter((r) => r.recharge_reversals.length === 0);
-    setTotal({ count: kept.length, cash: kept.reduce((s, r) => s + r.amount, 0) });
+    setTotal({ count: kept.length, cash: kept.reduce((s, r) => s + r.amount, 0), capped: (data?.length ?? 0) >= TOTAL_LIMIT });
   }, [start, end, studentId, operatorId]);
 
   // Tokens earned from calls in the whole period (not just the rows shown).
   const fetchCallTotal = useCallback(async () => {
-    const { data } = await api.staff.history.calls<CallRow[]>({ from: start, to: end, student_id: studentId, limit: 5000 });
+    const mine = ++askedCalls.current;
+    const { data } = await api.staff.history.calls<CallRow[]>({ from: start, to: end, student_id: studentId, limit: TOTAL_LIMIT });
+    if (mine !== askedCalls.current) return;
     const list = data ?? [];
-    setCallTotal({ count: list.length, tokens: list.reduce((s, c) => s + Number(c.tokens_charged), 0) });
+    setCallTotal({ count: list.length, tokens: list.reduce((s, c) => s + Number(c.tokens_charged), 0), capped: list.length >= TOTAL_LIMIT });
   }, [start, end, studentId]);
 
   // Reload when the screen is shown, and (after a short pause) when a filter changes.
@@ -304,6 +314,7 @@ export default function HistoryScreen() {
           <Text style={styles.totalSmall}>
             {total.count} recharge{total.count === 1 ? '' : 's'} (undone ones not counted)
           </Text>
+          {total.capped ? <Text style={styles.totalSmall}>{TOO_MANY}</Text> : null}
         </Card>
       ) : null}
 
@@ -313,6 +324,7 @@ export default function HistoryScreen() {
           <Text style={styles.totalSmall}>
             from calls · {callTotal.count} call{callTotal.count === 1 ? '' : 's'} in this period
           </Text>
+          {callTotal.capped ? <Text style={styles.totalSmall}>{TOO_MANY}</Text> : null}
         </Card>
       ) : null}
 

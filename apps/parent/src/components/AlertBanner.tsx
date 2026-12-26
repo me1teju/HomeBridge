@@ -2,7 +2,7 @@
 // alerts that arrive while the app is open (Android only shows its own
 // notification when the app is closed or in the background).
 // Tap it to open Notifications; it hides itself after 8 seconds.
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';

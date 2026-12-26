@@ -240,3 +240,10 @@ Every decision made so far, with dates and reasons, and the questions still open
 - **Recharges are numbered** (`request_id`, table `recharge_requests`): the apps resend the same number after a lost reply or a 5xx, and the server adds the money once.
 - Pairing and campus PIN tries are counted before they are checked; IPv6 is limited per /64; switching a kiosk off ends its sessions; the server listens on `127.0.0.1` unless `BIND_ADDR` says otherwise; the web page has a Content-Security-Policy.
 - Not done: the kiosk unlock PIN hash is still sent to the kiosk at bcrypt cost 6; student sessions still end after 2 idle minutes in the browser only; parent phone numbers are still not verified.
+
+## App hardening after an audit (2026-12-26)
+
+- **Addresses the apps ask for are checked in one place** (`packages/api-client/src/http.ts`): only letters, numbers, `-` and `_` between slashes. Some values come from links anyone can make (`homebridge://call?id=…`); before this, such a link could make the parent app log itself out. The call screen also accepts only a real call ID.
+- **Log out forgets the sign-in first**, then tells the server, so a bad connection never leaves a shared staff phone signed in.
+- **History totals say when they are not complete** (more than 5,000 rows). A server endpoint that returns only the sum is still to be built.
+

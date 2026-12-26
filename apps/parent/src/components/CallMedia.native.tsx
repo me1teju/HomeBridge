@@ -13,7 +13,7 @@ import {
   VideoTrack,
   type TrackReferenceOrPlaceholder,
 } from '@livekit/react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { ConnectionState, LocalVideoTrack, ParticipantEvent, RoomEvent, Track, type Participant } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, PanResponder, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';

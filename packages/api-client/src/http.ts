@@ -5,6 +5,13 @@ const STORE_KEY = 'hb-session';
 const EARLY_SECONDS = 30;
 const NO_NETWORK = 'No internet connection. Please check and try again.';
 const GENERIC = 'Something went wrong. Please try again.';
+/**
+ * Every address the apps ask for: plain words and IDs between slashes (the query
+ * goes separately). Some IDs come from links that anyone can make, so a value
+ * with `..`, `?`, `#`, `%` or similar is refused before anything is sent: it
+ * could otherwise turn one request into another (e.g. into "log out").
+ */
+const SAFE_PATH = /^\/v1(\/[A-Za-z0-9_-]+)+$/;
 
 export type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -147,6 +154,22 @@ export function createHttp(options: HttpOptions) {
 
   const refresh = async () => (await exchangeRefresh()).session;
 
+  /**
+   * Log out: forget the sign-in first, then tell the server, so a slow or dead
+   * connection never leaves a shared phone signed in.
+   */
+  async function signOut(path: string) {
+    const session = await load();
+    if (!session) return;
+    await clear();
+    let token = session.access_token;
+    if (session.expiresAt - Date.now() / 1000 <= EARLY_SECONDS) {
+      const reply = await exchange('POST', `${base}/v1/auth/refresh`, { refresh_token: session.refresh_token }, null);
+      token = (reply.data as Partial<Tokens> | null)?.access_token ?? token;
+    }
+    await exchange('POST', `${base}${path}`, {}, token);
+  }
+
   async function accessToken(): Promise<string | null> {
     const session = await load();
     if (!session) return null;
@@ -160,6 +183,7 @@ export function createHttp(options: HttpOptions) {
     path: string,
     { query, body, signedIn = true }: { query?: Query; body?: unknown; signedIn?: boolean } = {},
   ): Promise<Result<T>> {
+    if (!SAFE_PATH.test(path)) return { data: null, error: { message: GENERIC, status: 400 } };
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== null && value !== undefined && value !== '') search.set(key, String(value));
@@ -197,6 +221,7 @@ export function createHttp(options: HttpOptions) {
     request,
     accessToken,
     refresh,
+    signOut,
     getSession: load,
     setSession: (tokens: Tokens) => save(tokens, 'SIGNED_IN'),
     clearSession: clear,

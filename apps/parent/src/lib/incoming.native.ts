@@ -335,12 +335,18 @@ export async function openNotificationSettings() {
   }
 }
 
+// The push listeners of the last login: removed before new ones are added, or
+// every login would add another set and each push would be handled twice.
+let stopListening: (() => void)[] = [];
+
 // Save this phone's push address so the server can reach it.
 export async function registerForPush() {
   try {
     const m = getMessaging();
     await requestPermission(m);
     const token = await getToken(m);
+    stopListening.forEach((stop) => stop());
+    stopListening = [];
     if (Platform.OS === 'ios') {
       // iPhone rings through Apple's VoIP push: save its VoIP address together
       // with the Firebase one (the server uses it only while both still match).
@@ -348,23 +354,27 @@ export async function registerForPush() {
       const save = (voip: string | null) => api.parent.setPushToken(fcm, voip);
       await save(Ring.voipToken());
       Ring.onVoipToken((voip) => save(voip || null));
-      onTokenRefresh(m, (t: string) => {
-        fcm = t;
-        return save(Ring.voipToken());
-      });
+      stopListening.push(
+        onTokenRefresh(m, (t: string) => {
+          fcm = t;
+          return save(Ring.voipToken());
+        }),
+      );
     } else {
       await api.parent.setPushToken(token);
-      onTokenRefresh(m, (t: string) => api.parent.setPushToken(t));
+      stopListening.push(onTokenRefresh(m, (t: string) => api.parent.setPushToken(t)));
     }
     // Pushes while the app is open. Android doesn't show alerts itself then,
     // so missed-call alerts go to the in-app banner. (No token alerts to parents.)
-    onMessage(m, async (msg) => {
-      await handlePush(msg);
-      const type = msg.data?.type;
-      if (type === 'missed_call' && msg.notification?.title) {
-        alertListener?.({ title: msg.notification.title, body: msg.notification.body ?? '' });
-      }
-    });
+    stopListening.push(
+      onMessage(m, async (msg) => {
+        await handlePush(msg);
+        const type = msg.data?.type;
+        if (type === 'missed_call' && msg.notification?.title) {
+          alertListener?.({ title: msg.notification.title, body: msg.notification.body ?? '' });
+        }
+      }),
+    );
   } catch (e) {
     console.warn('Push registration failed', e);
   }

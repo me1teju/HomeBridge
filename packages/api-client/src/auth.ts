@@ -15,11 +15,8 @@ export function authApi(http: Http) {
     setSession: (tokens: Tokens) => http.setSession(tokens),
     onChange: http.onChange,
     refresh: () => http.refresh(),
-    /** Tells the server, then forgets the session even if it can't be reached. */
-    async signOut() {
-      if (await http.getSession()) await http.request('POST', '/v1/auth/logout', { body: {} });
-      await http.clearSession();
-    },
+    /** Forgets the session at once, then tells the server (even if it can't be reached). */
+    signOut: () => http.signOut('/v1/auth/logout'),
 
     zoneLogin: (campusId: string, pin: string) => signIn('/v1/auth/zone/login', { campus_id: campusId, pin }),
     superLogin: (email: string, password: string) =>

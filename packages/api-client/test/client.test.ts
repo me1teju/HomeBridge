@@ -298,3 +298,49 @@ test('a recharge repeated after a lost answer keeps its number', async () => {
   assert.notEqual(numbers[3], numbers[2]);
   assert.notEqual(numbers[4], numbers[3], 'a refusal is an answer too');
 });
+
+// A call ID can arrive from a link any web page or app may open (homebridge://call?id=…),
+// so a value placed in a path must never change which address is asked.
+test('a value that would change the address is refused, and nothing is sent', async () => {
+  const s = await server(() => [200, null]);
+  const client = await signedIn(s.url, 600);
+  for (const id of ['../../auth/logout?', '..%2F..%2Fauth%2Flogout%3F', 'x/../../auth/logout#', 'a?b=1', '..', '', 'a\\..\\b']) {
+    const { data, error } = await client.parent.answer(id);
+    assert.equal(data, null, id);
+    assert.equal(error?.status, 400, id);
+  }
+  assert.equal(s.seen.length, 0, s.seen.map((r) => r.path).join(" "));
+
+  const ok = await client.parent.answer('3f2b8c1e-9a4d-4f6e-8b2a-1c5d7e9f0a12');
+  assert.equal(ok.error, null);
+  assert.equal(s.seen[0].path, '/v1/parent/calls/3f2b8c1e-9a4d-4f6e-8b2a-1c5d7e9f0a12/answer');
+});
+
+// Staff phones are shared: on a bad connection, "Log out" must not leave the person
+// signed in while the app waits for the server.
+test('log out forgets the session before the server answers', async () => {
+  let release!: () => void;
+  const waiting = new Promise<void>((done) => (release = done));
+  const s = await server(async () => {
+    await waiting;
+    return [200, null];
+  });
+  const client = await signedIn(s.url, 600);
+  const leaving = client.auth.signOut();
+  await new Promise((done) => setTimeout(done, 30));
+  const stillThere = await client.auth.getSession();
+  release();
+  await leaving;
+  assert.equal(stillThere, null);
+  assert.match(s.seen[0].auth ?? '', /^Bearer /);
+});
+
+test('logging out with an expired access token still ends the sign-in on the server', async () => {
+  const fresh = jwt(900, 'fresh');
+  const s = await server((r) => (r.path === '/v1/auth/refresh' ? [200, { access_token: fresh, refresh_token: 'r2' }] : [200, null]));
+  const client = await signedIn(s.url, -60);
+  await client.auth.signOut();
+  assert.equal(s.seen.at(-1)!.path, '/v1/auth/logout');
+  assert.equal(s.seen.at(-1)!.auth, `Bearer ${fresh}`);
+  assert.equal(await client.auth.getSession(), null);
+});

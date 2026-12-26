@@ -3,7 +3,7 @@
 // said "Don't allow" the first time). Opened from the status row at the top of home.
 // Checked again whenever the parent comes back from Android's settings.
 // The list and the "Turn on" actions are in lib/setup.native.ts (callChecks, turnOn).
-import { MaterialIcons } from '@expo/vector-icons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
